@@ -32,11 +32,11 @@ The installation copies the script into Git's hooks directory and preserves an e
 
 ## Create or repair a linked worktree
 
-From the main checkout, create a topic branch and worktree from the selected base. Pass a different path to place it elsewhere.
+Name each topic branch `<type>/<description>`. Choose the type for the work, for example `ci/release-from-tag` for a release workflow or `fix/inventory-restore` for a bug fix. Create the branch and its worktree from the updated `release` branch in the main checkout.
 
 ```bash
-git worktree add -b topic/example "../ShareControl example" release
-cd "../ShareControl example"
+git worktree add -b ci/release-from-tag "../ShareControl release from tag" release
+cd "../ShareControl release from tag"
 ls -ld .local
 ```
 
@@ -54,7 +54,7 @@ ls -ld .local
 
 If you integrated the script into an existing hook, substitute the path of your saved copy in the `bash` command.
 
-After the PR is merged, close the linked project in the IDE and run `git worktree remove "../ShareControl example"` from the main checkout. Git removes the checkout and its link. The main `.local/` directory retains the shared files. If Git reports uncommitted work, inspect the worktree before removing it.
+After the PR is merged, close the linked project in the IDE and run `git worktree remove "../ShareControl release from tag"` from the main checkout. Git removes the checkout and its link. The main `.local/` directory retains the shared files. If Git reports uncommitted work, inspect the worktree before removing it.
 
 ## Disable sharing
 
