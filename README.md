@@ -31,9 +31,13 @@ Changes to shared modules such as `core/`, `messages/`, `updates/` and `commands
 
 ## Tagged releases
 
-A pull request tests the development JAR and sample release `v3.0.0` for each selected adapter in the same checkout. To build the Paper sample locally, run `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar` on JDK 25.
+The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in the history of `release`. A pull request tests the development JAR and sample release `v3.0.0` for each selected adapter in the same checkout. To build the Paper sample locally, run `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar` on JDK 25.
 
 To run the development check locally, use `./gradlew check :paper:verifyDevOnPaper` with JDK 25 and Node.js 24 on your path.
+
+A tag run always verifies the full matrix. After every adapter passes, it publishes one tested JAR and one SHA-256 file per adapter in the same GitHub Release. For Paper, download both files to the same directory and run `sha256sum --check ShareControl-Paper.jar.sha256`. If publication is interrupted, rerun the failed job to reuse the verified artifacts. It preserves matching assets and stops on a checksum conflict.
+
+Keep the release tag on its original commit during publication. GitHub checks the tag and publishes the draft in separate requests.
 
 ## Project documents
 
