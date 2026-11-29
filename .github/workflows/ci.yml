@@ -10,15 +10,27 @@ permissions:
   contents: read
 
 jobs:
-  commitlint:
+  checks:
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      has-adapters: ${{ steps.select.outputs.has-adapters }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - name: Check documentation and agent instructions
+        run: |
+          node .ai/tools/check.mjs
+          node --test .ai/tools/routing.test.mjs
+      - name: Test release verification scripts
+        run: |
+          node --test .github/scripts/release/*.test.mjs
+          bash .github/scripts/release/version-from-tag.test.sh
       - name: Lint commit messages
         env:
           FROM_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -32,37 +44,6 @@ jobs:
             # A newly created release branch has no previous tip.
             npm run commitlint -- --last
           fi
-
-  ai-checks:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - name: Check documentation and agent instructions
-        run: |
-          node .ai/tools/check.mjs
-          node --test .ai/tools/routing.test.mjs
-
-  plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.select.outputs.matrix }}
-      has-adapters: ${{ steps.select.outputs.has-adapters }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - name: Test release verification scripts
-        run: |
-          node --test .github/scripts/release/*.test.mjs
-          bash .github/scripts/release/version-from-tag.test.sh
       - name: Select adapters
         id: select
         env:
@@ -72,29 +53,22 @@ jobs:
         run: node .github/scripts/release/adapter-matrix.mjs changed "$BASE" "$HEAD_SHA" "$RANGE"
 
   adapters:
-    needs: plan
-    if: needs.plan.outputs.has-adapters == 'true'
+    needs: checks
+    if: needs.checks.outputs.has-adapters == 'true'
     uses: ./.github/workflows/check-adapters.yml
     with:
-      matrix: ${{ needs.plan.outputs.matrix }}
+      matrix: ${{ needs.checks.outputs.matrix }}
       release-version: ${{ github.event_name == 'pull_request' && '3.0.0' || '' }}
 
   build:
-    needs: [commitlint, ai-checks, plan, adapters]
+    needs: [checks, adapters]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require every check to pass
         env:
-          COMMITLINT: ${{ needs.commitlint.result }}
-          AI_CHECKS: ${{ needs.ai-checks.result }}
-          PLAN: ${{ needs.plan.result }}
-          SELECTED: ${{ needs.plan.outputs.has-adapters }}
-          ADAPTERS: ${{ needs.adapters.result }}
-        run: |
-          [[ "$COMMITLINT" == success && "$AI_CHECKS" == success && "$PLAN" == success ]]
-          if [[ "$SELECTED" == true ]]; then
-            [[ "$ADAPTERS" == success ]]
-          else
-            [[ "$SELECTED" == false && "$ADAPTERS" == skipped ]]
-          fi
+          PASSED: >-
+            ${{ needs.checks.result == 'success' &&
+                ((needs.checks.outputs.has-adapters == 'true' && needs.adapters.result == 'success') ||
+                 (needs.checks.outputs.has-adapters == 'false' && needs.adapters.result == 'skipped')) }}
+        run: test "$PASSED" = true
