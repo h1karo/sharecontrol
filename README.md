@@ -25,4 +25,4 @@ Copy `platforms/paper/build/libs/ShareControl-Paper.jar` to the stopped Paper se
 - [Architecture](docs/architecture/README.md) — Gradle projects, game rules, platform adapters and command handling.
 - [Product specifications](docs/specs/README.md) — agreed player and administrator behavior by topic.
 - [Branches and worktrees](docs/development/worktrees.md) — topic branches, shared local files and pull requests.
-- [Kotlin conventions](docs/development/kotlin.md) and [testing conventions](docs/development/testing.md) — guidance for contributors.
+- [Kotlin](docs/development/kotlin.md), [testing](docs/development/testing.md) and [commit conventions](docs/development/commits.md) — guidance for contributors.

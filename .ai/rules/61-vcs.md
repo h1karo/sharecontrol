@@ -2,9 +2,10 @@
 {
   "routing": "Git status or diff, branch and worktree changes, staging, commits, backports, history cleanup or publication",
   "scope": {
-    "paths": [".gitignore", ".gitattributes", ".gitmodules", "docs/development/worktrees.md", "scripts/hooks/**"],
+    "paths": [".gitignore", ".gitattributes", ".gitmodules", "docs/development/commits.md", "docs/development/worktrees.md", "scripts/hooks/**"],
     "commands": ["^\\s*(?:&\\s+)?git(?:\\.exe)?(?:\\s|$)", "^\\s*(?:&\\s+)?gh(?:\\.exe)?\\s+pr(?:\\s|$)"]
-  }
+  },
+  "includes": ["docs/development/commits.md"]
 }
 ---
 # Version control
@@ -13,7 +14,7 @@
 
 - For a diff review, proposed commit split or message, inspect the checkout read-only. A request to create a local commit covers the staging needed for that commit. Amending an existing commit, changing published history and pushing each require scope covering that effect. [Collaboration](70-collaboration.md)
 - Before changing Git state, inspect the branch, staged patch, unstaged patch and relevant untracked files. Treat each as separately owned. Preserve earlier staging and later edits, including when both affect the same file. Use the [commit guard](../skills/sharecontrol-vcs-commit-guard/SKILL.md) to choose what Git will actually commit.
-- Keep each commit focused on one change that can be reviewed or reverted together. Keep tests and documentation with the behaviour they describe. Follow the repository's short English imperative subjects. Include a body when the reason for a change would otherwise be lost. Select checks for the affected behaviour. [Testing and review](40-testing-and-review.md)
+- Follow the [commit conventions](../../docs/development/commits.md) when grouping changes or writing a message. Select checks for the affected behaviour. [Testing and review](40-testing-and-review.md)
 
 ## Branches and worktrees
 
