@@ -64,9 +64,10 @@ jobs:
     steps:
       - name: Require every check to pass
         env:
-          COMMITLINT: ${{ needs.commitlint.result }}
-          AI_CHECKS: ${{ needs.ai-checks.result }}
-          GRADLE: ${{ needs.gradle.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "commitlint=$COMMITLINT ai-checks=$AI_CHECKS gradle=$GRADLE"
-          [[ "$COMMITLINT" == success && "$AI_CHECKS" == success && "$GRADLE" == success ]]
+          echo "Required job results: $RESULTS"
+          [[ -n "$RESULTS" ]] || exit 1
+          for result in $RESULTS; do
+            [[ "$result" == success ]] || exit 1
+          done
