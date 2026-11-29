@@ -1,0 +1,11 @@
+{
+  "name": "sharecontrol-dev-tools",
+  "private": true,
+  "scripts": {
+    "commitlint": "commitlint"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0"
+  }
+}
