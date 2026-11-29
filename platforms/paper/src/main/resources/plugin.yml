@@ -1,0 +1,4 @@
+name: ShareControl
+version: '${pluginVersion}'
+main: ru.h1karo.sharecontrol.paper.ShareControlPlugin
+api-version: '26.3'

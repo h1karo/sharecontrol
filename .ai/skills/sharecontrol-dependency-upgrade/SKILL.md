@@ -1,0 +1,13 @@
+---
+name: sharecontrol-dependency-upgrade
+description: Assess or apply a dependency upgrade batch, or prepare a ShareControl plugin version against the build and consumers in the target checkout.
+---
+
+# Prepare a version or dependency change
+
+Identify the revision and the requested outcome. For an inventory or plan, inspect the active build and existing resolution evidence. For an implementation, apply the requested batch and its necessary consumer changes. To prepare a plugin version, start with the plugin's version declaration and check the value in the packaged descriptor and JAR. Follow it into publication and update selection when those consumers exist at that revision. A plugin version and its supported server API versions have distinct consumers. [Build and release](../../rules/20-build-and-release.md) · [Contract drift](../sharecontrol-contract-drift/SKILL.md)
+
+1. **Inventory.** For each candidate, record the declared and resolved versions where known, source of truth, direct consumers and scope (compile, test, packaged runtime or server-provided). Include build plugins, wrappers and CI toolchains when affected. Select Wrapper tasks from the checked-out revision. If the available dependency graph is incomplete, identify the resolver check needed.
+2. **Decide the batch.** Consult primary release notes and compatibility information for the proposed versions. Keep the source and date behind support claims. Check compatibility with the branch's compiler, JVM, server API and packaging. Group changes that require one another. Keep optional upgrades and major platform transitions visible as separate decisions. Identify an undo path, the inputs needed to verify the batch and unresolved prerequisites.
+3. **Apply and verify.** For execution, edit the authoritative declarations, existing locks and affected consumers. Inspect the resolved graph when transitive selection changes. When packaging changes, check the actual JAR for required runtime libraries and server-provided APIs. Run the focused behaviour check, using the named server build for a server-compatibility claim. If an update fails partway, inspect the actual diff and preserve existing user changes when reconciling it. [Verification](../sharecontrol-verify/SKILL.md)
+4. **Report.** Give the exact proposed or applied versions, compatibility evidence, checks, and any remaining release decision. For a new-version implementation plan, contribute these decisions and checks to the [development plan](../sharecontrol-plan/SKILL.md). Save a standalone upgrade report under `.local/reports/` when requested. Tagging and publication follow the [VCS rule](../../rules/61-vcs.md). [Local artifacts](../../rules/65-local-artifact-storage.md)

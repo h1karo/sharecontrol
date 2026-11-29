@@ -1,0 +1,85 @@
+# Testing conventions
+
+Choose evidence from the behavior and caller that changed. Check the module build script for the configured tests. The planned JVM tests use JUnit Jupiter. [Release criteria](../release/criteria.md)
+
+For a stage-readiness claim, compare evidence with every acceptance criterion in that stage. For an isolated change, cover the affected caller-visible contracts.
+
+## Choose evidence
+
+Identify the caller-visible contract, a plausible consequential defect, and existing protection before adding a test. Add a case when it supplies a distinct signal. A new file, class, or production edit does not automatically need a test. Test mapping, validation, configured wiring, and lifecycle behavior when they express a project contract. Types and static checks establish only the guarantees they cover.
+
+Use the lowest-cost stable seam that exercises the behavior truthfully. Choose an independent expected result from a requirement, invariant, known example, or literal. When no available seam provides useful evidence, record the material behavior that remains unverified and identify the validation or infrastructure it needs.
+
+Preserve the production entry point and its guards. To check a permission denial, invoke the command with a sender who lacks permission and observe whether target lookup ran. A test-only constructor, flag or service locator that skips authorization would invalidate that check. Inject a collaborator such as a clock or store at the boundary where production code uses it.
+
+## Test levels
+
+| Claim | Evidence and scope |
+| --- | --- |
+| A Kotlin rule's decision for known facts | A JVM test calls the rule or use case directly and checks ordinary inputs plus inputs that change the outcome. This covers the decision exercised by that call. |
+| Plugin configuration or server behavior | Load the plugin through its manifest and configured modules on the target server build. Exercise the ordinary command or event entry point and check the final world, inventory, recipient, cancellation, or other visible effect. Record the server build and JAR version. |
+| Persisted data and restart behavior | Exercise the production codec and storage boundary. Check a saved record from a supported version and malformed data. Reopen the store or restart through the relevant server boundary when the claim concerns durability. |
+
+Calling a listener directly exercises its handler. To establish that Paper registered the listener and that cancellation by another plugin preserves a mark, trigger the event on the target build and inspect the block and mark afterwards. [Architecture](../architecture/README.md)
+
+A round trip with a new encoder and decoder checks consistency between them. An independently saved record can expose a format mistake that both share.
+
+## Regression evidence and isolation
+
+Capture the regression's starting state, action, and final observable state. A reproduction claim needs an observed failure on the affected revision, followed by a pass on the fix. Confirm that the failure came from the intended defect. A realistic isolated mutation can demonstrate test sensitivity when the affected revision is unavailable. Report it as sensitivity evidence, without claiming reproduction on the affected revision. A green-only focused check confirms current behavior. New feature tests may begin green because the reproduction requirement applies to regression claims.
+
+Tie evidence to the final tree. After the main case passes, consider nearby failures such as denial, cancellation, stale data, shutdown, or retries when they affect the same contract. For event-order regressions, check the final effect at the boundary that owns it. A negative case satisfies unrelated preconditions and distinguishes the reason for denial. Use an observer that would see the forbidden action. A positive control through that observer shows it can detect the action.
+
+Keep tests for different players, worlds, and runs independent. Use explicit values that distinguish the scenario and disposable server or storage fixtures. Restore owned files, directories, timers, subscriptions, and process-wide state even when a test fails. Control asynchronous completion at its owning boundary. Use explicit dependent steps when costly setup is intentionally shared.
+
+## Reviewing evidence
+
+Identify the base and checked revisions or describe the local diff under review. For each finding, give its location, the conditions that reach it and the observable consequence. Distinguish checks you ran, reports you inspected and scenarios that still need verification. For a server run, record the server build and the plugin JAR tested. The [verification skill](../../.ai/skills/sharecontrol-verify/SKILL.md) helps choose checks.
+
+When handing off a result for reuse, record the command, relevant environment and the content it tested. A commit SHA identifies a clean checkout. For uncommitted work, identify whether the check ran on an export of the index or on working files. Record a tree ID for the exported index or a content hash for the relevant working inputs, including new files, both sides of renames and which paths were absent. Before reusing the result, compare the command, environment and inputs. Rerun the affected check if they changed, cannot be identified or are more work to reconstruct than the check itself.
+
+## Time and time zones
+
+For timestamp or calendar decisions, inject a `Clock`, use a fixed instant and explicit zone, and derive related fixtures from it. In this test the expected dates are known independently. The clock reads January 1 in UTC while New York is still on December 31.
+
+```kotlin
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+internal class ClockZoneTest {
+    @Test
+    fun datesUseTheClockZone() {
+        val utc = Clock.fixed(Instant.parse("2025-01-01T00:30:00Z"), ZoneOffset.UTC)
+        val newYork = utc.withZone(ZoneId.of("America/New_York"))
+
+        assertEquals(LocalDate.of(2025, 1, 1), LocalDate.now(utc))
+        assertEquals(LocalDate.of(2024, 12, 31), LocalDate.now(newYork))
+    }
+}
+```
+
+Compare stored timestamps and absolute deadlines as `Instant`s. Measure an in-process timeout with a monotonic source such as `System.nanoTime()`. Provide a controllable ticker at the owning boundary and advance it across the exact threshold in tests. Keep monotonic readings inside the process that produced them.
+
+When daylight-saving rules affect local parsing or scheduling, test the zone's real rules. In `Europe/Berlin`, `2025-03-30T02:30` has zero valid offsets and `2025-10-26T02:30` has two. Inspect `zone.rules.getValidOffsets(localDateTime)` and assert the application's policy for a gap or overlap. A fixed offset does not exercise a transition.
+
+If the behavior reads the JVM default zone, save `TimeZone.getDefault()` and restore it in `finally` after `TimeZone.setDefault(...)`. Coordinate parallel JUnit readers and writers of this process-wide value with `@ResourceLock(Resources.TIME_ZONE)` or isolate the test in its own JVM. An injected clock with an explicit zone avoids shared state.
+
+## Test doubles
+
+Choose collaborators from the claim the test makes. Keep the subject real and arrange only the dependencies the scenario exercises.
+
+| Need | Choice | ShareControl example |
+| --- | --- | --- |
+| An ordinary deterministic value or fast implementation | Use the real object. | Pass an actual inspection result to the formatter and check the message it produces. |
+| Known input from a collaborator | Stub its answer and assert the result or final state. | Supply a marked block from a store and check the origin returned by inspection. |
+| A required or forbidden interaction | Observe the meaningful call through the ordinary entry point. | Deny `/sc update check` and verify that the command never reads the cache or starts an update request. |
+| State across several actions | Use a small fake with explicit state. | An in-memory mark store can support a core decision scenario. Use the production codec and storage boundary for serialization or restart claims. |
+
+Verify exact call counts or order when the requirement includes them, such as a forbidden lookup or exactly one delivery. For a value-returning workflow, assert its result or final state first.
+
+Observe the same operation that production code calls. For example, when a join notification should be silent, arrange an eligible cached update, deny notification permission and check delivery for that player. Grant permission in a control case and verify that the same observer sees exactly one notice.

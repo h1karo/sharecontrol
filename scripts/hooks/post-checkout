@@ -1,0 +1,55 @@
+#!/bin/bash
+
+# Git uses 0 for a path checkout and 1 for a checkout of a commit or branch.
+[[ ${3:-} == 1 ]] || exit 0
+
+worktree=$(git rev-parse --show-toplevel) || exit 0
+worktree=$(cd -- "$worktree" && pwd -P) || exit 0
+
+# Git lists the main worktree first, even when invoked in a linked worktree.
+{
+    IFS= read -r -d '' main_record && IFS= read -r -d '' main_state
+} < <(git worktree list --porcelain -z) || exit 0
+[[ $main_record == 'worktree '* && $main_state != bare ]] || exit 0
+main=$(cd -- "${main_record#worktree }" && pwd -P) || exit 0
+
+local_pathspec=':(top).local'
+if [[ $OSTYPE == msys* || $OSTYPE == cygwin* || $(git config --bool --get core.ignorecase) == true ]]; then
+    shopt -s nocasematch
+    local_pathspec=':(top,icase).local'
+fi
+
+shared="$main/.local"
+local_dir="$worktree/.local"
+case "$worktree" in
+    "$main"|"$shared"|"$shared"/*) exit 0 ;;
+esac
+[[ ! -e $local_dir && ! -L $local_dir ]] || exit 0
+
+can_share_local() (
+    cd -- "$1" || exit 1
+    tracked=$(git ls-files -- "$local_pathspec") || exit 1
+    [[ -z $tracked ]] && git check-ignore --quiet -- .local
+)
+
+can_share_local "$worktree" || exit 0
+(
+    # worktree add can set Git variables that point to the new checkout.
+    unset $(git rev-parse --local-env-vars)
+    can_share_local "$main"
+) || exit 0
+
+[[ ! -L $shared && ( ! -e $shared || -d $shared ) ]] || exit 0
+mkdir -p -- "$shared" || exit 0
+[[ -d $shared && ! -L $shared ]] || exit 0
+
+# Let ln use the source basename inside the worktree. If .local appeared in
+# the meantime, ln cannot replace it or insert a link inside it.
+# Git for Windows otherwise allows MSYS to copy the directory in place of a link.
+if ! error=$(MSYS=winsymlinks:nativestrict ln -s -- "$shared" "$worktree/" 2>&1); then
+    if [[ ! -e $local_dir && ! -L $local_dir ]]; then
+        printf 'ShareControl: could not link .local in %s\n%s\n' "$worktree" "$error" >&2
+    fi
+fi
+
+exit 0

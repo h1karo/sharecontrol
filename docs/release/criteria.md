@@ -1,0 +1,60 @@
+# Release Criteria
+
+These gates define the evidence required to accept and support the planned features. Record results from the actual packaged JAR and named server build. The [architecture](../architecture/README.md) defines ownership and call flow. The [roadmap](../../ROADMAP.md) determines platform and game-version support order.
+
+## Bootstrap gate
+
+- Confirm that the bootstrap contains an empty `:core` project and a `:paper` JAR with a `plugin.yml` descriptor and minimal `JavaPlugin` entry point.
+- Build with the repository Gradle Wrapper on JDK 25. Record the wrapper command, build result, and produced JAR.
+- Inspect the JAR to confirm the descriptor points to the intended entry point and the packaged Kotlin runtime and plugin resources are present.
+- Install that JAR on the selected Paper 26.3 build with Java 25. Confirm successful enable and clean server shutdown. Record the exact Paper build, Java version, and JAR SHA-256.
+- A passing result records startup compatibility for that exact Paper build and Java version.
+
+## First gameplay gate
+
+Use the [block mark specification](../specs/block-marks.md) for the player-visible outcomes.
+
+Use a test world with a naturally generated diamond ore as an ordinary-block control. Place a second diamond ore in Creative and verify its mark by inspection after saving, unloading the chunk, and restarting the server.
+
+- With the protected-break policy, a Survival player without bypass permission cannot remove the marked ore. The ore and mark remain in place.
+- With the dismantle policy, an allowed Survival break removes the marked block and yields neither items nor experience. Mining the unmarked control with the same ordinary iron pickaxe yields its normal diamond and experience.
+- If another plugin cancels placement, no new mark is written. If another plugin cancels a break, the block and its mark remain.
+- Replacing a marked block at the same position does not leave a stale mark. Identical coordinates in different worlds remain independent.
+- `/sc inspect` checks permission before crosshair target lookup and mark reads. A denied inspection sends one denial and performs neither read.
+- An authorized `/sc inspect` reports marked, unmarked, material-mismatch, and unavailable states distinctly. It reads only and leaves the mark unchanged.
+
+## Structure and world-mechanics gate
+
+- Verify marks across chunk unload and a normal saved restart.
+- Exercise multipart blocks, replacement, supported explosions, and supported piston movement. Check every affected position and compare marked blocks with ordinary blocks in the same operation.
+- A mark follows a supported movement only after the world operation succeeds. A cancelled or failed operation preserves the source state. If a mechanic can move, transform, or grant a resource from protected state and its mark behavior is not implemented, reject that affected operation before a world change or resource grant. Unrelated world actions continue normally.
+- Test chunk-boundary movement explicitly. If both chunks cannot be handled safely, the operation leaves the structure in place.
+
+## Profile and transfer gate
+
+- Change between the supported game modes with two players. Each player retains independent sets, including empty slots, armor, offhand, selected slot, experience, and item data.
+- A cancelled mode change leaves the original inventory in place. A change with an unreadable target profile or occupied temporary interface slots is rejected before inventory mutation.
+- Exercise logout and rejoin during a transition, death, and repeated application of the same transition. Reconciliation restores one consistent profile without duplicating or losing items. Ambiguous data stays available for recovery, and transfer remains blocked until it is resolved.
+- Check every implemented transfer path, including drop, pickup, shared containers, and supported entity or mechanism interactions. A denied transfer leaves both source and destination in the expected state. Ordinary Survival-to-Survival transfers continue to work.
+- Exercise [chest access](../specs/container-access.md) with a Creative player with and without the relevant bypass and a Survival player. Observe whether the inventory opens in each case.
+
+## Configuration, administration, messages, and updates gate
+
+- Check each permission’s grant, denial, and declared default. A denied command operation performs no target lookup, storage read, cache access, or service call. Inspection, setting a mark, removing a mark, protected-break bypass, update checks, and update notifications remain independently grantable.
+- Validate settings and message catalogs before activating them. Invalid configuration leaves the current active values intact. A successful reload replaces validated values together and preserves existing marks and profiles.
+- Check RU and EN catalogs for matching required keys and named arguments, locale fallback, per-recipient locale selection, and output formatting. Ordinary command replies have no prefix. A command permission denial and a standalone chat notice each have one prefix. Action-bar and log output follow their channel rules.
+- `/sc update check` distinguishes an available compatible update, current version, no compatible artifact, and unavailable source. It selects against platform, game, JVM, and release channel. Concurrent requests with identical selection inputs share an in-flight request.
+- Exercise an unavailable source and timeout while gameplay remains available. A join notification checks its separate permission and reads only a completed cached result. A cache miss starts no network request. Deliver asynchronous command replies on the server thread. Discard a delayed reply after the recipient leaves or the plugin stops.
+- Confirm update checks and notifications report compatible artifacts without installing them. Installation and restart follow the server owner’s update process.
+
+## Release evidence
+
+The first supported Paper release requires all applicable gates to pass. Keep one tested JAR as each release candidate through publication. Capture this evidence for every candidate.
+
+- the platform implementation and exact server build exercised, plus the Java version.
+- the candidate JAR filename and SHA-256.
+- which acceptance gates and gameplay scenarios passed, with failures and exclusions.
+- the compatible platform, game, JVM, and release-channel values encoded for artifact selection.
+- storage recovery results for chunk data and profile transitions, where those features are included.
+
+Publish a support claim for a platform, server build, and JVM combination after the same JAR bytes pass the applicable server checks. Gameplay compatibility requires those server checks for the claimed combination.

@@ -1,0 +1,28 @@
+# ShareControl
+
+ShareControl is a Minecraft server plugin for worlds where builders use Creative alongside Survival players. A builder should be able to place a bridge that others can use without turning its Creative blocks into Survival resources. Switching game modes should restore the player's inventory for that mode.
+
+## Development status
+
+The bootstrap builds a loadable Paper plugin from the `:core` and `:paper` Gradle projects. ShareControl `0.0.0-dev` was checked on Paper 26.3 build 265 with Java 25. The check covered plugin enablement and shutdown.
+
+The first gameplay milestone tracks Creative placement and lets a moderator inspect a block after a restart. A world can keep a marked block in place or allow it to be dismantled without dropping items or experience. Inventory isolation and protection against indirect transfers are later milestones. [Release criteria](docs/release/criteria.md)
+
+## Build and load the plugin
+
+Install a JDK 25 and set `JAVA_HOME` to that JDK. CI uses Eclipse Temurin 25. In IntelliJ IDEA, select the same installation as the Project SDK and Gradle JVM, use the Gradle Wrapper and delegate builds to Gradle. Run the Wrapper from the repository root.
+
+| Platform | Command |
+| --- | --- |
+| Linux or macOS | `./gradlew check :paper:shadowJar` |
+| Windows PowerShell | `.\gradlew.bat check :paper:shadowJar` |
+
+Copy `platforms/paper/build/libs/ShareControl-Paper.jar` to the stopped Paper server's `plugins/` directory. Start the server with Java 25 and check the console for `Enabling ShareControl v0.0.0-dev`. Use `stop` in the server console for a clean shutdown.
+
+## Project documents
+
+- [Release roadmap](ROADMAP.md) — planned server platforms and versions.
+- [Architecture](docs/architecture/README.md) — Gradle projects, game rules, platform adapters and command handling.
+- [Product specifications](docs/specs/README.md) — agreed player and administrator behavior by topic.
+- [Branches and worktrees](docs/development/worktrees.md) — topic branches, shared local files and pull requests.
+- [Kotlin conventions](docs/development/kotlin.md) and [testing conventions](docs/development/testing.md) — guidance for contributors.
