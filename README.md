@@ -31,7 +31,7 @@ Changes to shared modules such as `core/`, `messages/`, `updates/` and `commands
 
 ## Tagged releases
 
-The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in the history of `release`. A pull request tests the development JAR and sample release `v3.0.0` for each selected adapter in the same checkout. To build the Paper sample locally, run `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar` on JDK 25.
+The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in the history of `release`. A pull request tests the development JAR and sample release `3.0.0` for each selected adapter in the same checkout. To build the Paper sample locally, run `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar` on JDK 25.
 
 To run the development check locally, use `./gradlew check :paper:verifyDevOnPaper` with JDK 25 and Node.js 24 on your path.
 
