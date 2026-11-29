@@ -56,6 +56,11 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Test the adapter catalog and Paper verification scripts
+        run: node --test .github/scripts/release/adapter-matrix.test.mjs scripts/release/check-paper.test.mjs
       - name: Check and package the Paper plugin
         run: ./gradlew check :paper:shadowJar
       - name: Check the development version after a release tag

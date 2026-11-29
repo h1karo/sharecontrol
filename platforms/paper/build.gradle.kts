@@ -35,3 +35,16 @@ tasks.shadowJar {
 tasks.jar {
     enabled = false
 }
+
+tasks.register<Exec>("verifyDevOnPaper") {
+    group = "verification"
+    description = "Loads the development JAR on each supported Paper version and checks startup and shutdown."
+    val developmentVersion = project.version.toString()
+    val pluginJar = tasks.shadowJar.flatMap { it.archiveFile }
+    inputs.file(pluginJar)
+    workingDir(rootProject.projectDir)
+    commandLine("node", "scripts/release/check-paper.mjs", pluginJar.get().asFile, developmentVersion)
+    doFirst {
+        check(developmentVersion.endsWith("-dev")) { "Expected a development version, got $developmentVersion" }
+    }
+}

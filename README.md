@@ -23,7 +23,11 @@ An ordinary build uses the highest release version tagged in the history of the 
 
 Copy `platforms/paper/build/libs/ShareControl-Paper.jar` to the stopped Paper server's `plugins/` directory. Start the server with Java 25 and check the version on the `Enabling ShareControl` console line. Use `stop` in the server console for a clean shutdown.
 
-The pinned compile-time Paper API in the [version catalogue](gradle/libs.versions.toml) sets the minimum API version in `plugin.yml`. Choose an API compatible with the oldest supported server when extending the matrix.
+## Adapter checks
+
+Each entry in the [adapter matrix](platforms/adapters.json) names a Gradle project under `platforms/`, its output JAR, its Java version and the Minecraft versions to test. Paper tests resolve the latest stable build for that exact Minecraft version through the [PaperMC Downloads Service](https://docs.papermc.io/misc/downloads-service/), verify its SHA-256 and record the build in the job log. The pinned compile-time Paper API in the [version catalogue](gradle/libs.versions.toml) sets the minimum API version in `plugin.yml`. Choose an API compatible with the oldest supported server when extending the matrix.
+
+To run the development check locally, use `./gradlew check :paper:verifyDevOnPaper` with JDK 25 and Node.js 24 on your path.
 
 To build the Paper sample locally, run `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar` on JDK 25.
 

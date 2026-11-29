@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { getPaperJar } from './paper-server.mjs';
+
+const minecraft = '26.12';
+const endpoint = `https://fill.papermc.io/v3/projects/paper/versions/${minecraft}/builds`;
+
+async function scratch(t) {
+    const directory = await mkdtemp(join(tmpdir(), 'sharecontrol-paper-test-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    return directory;
+}
+
+function build(id, bytes = `server-build-${id}`, channel = 'STABLE') {
+    const download = {
+        url: `https://fill-data.papermc.io/paper-${id}.jar`,
+        checksums: { sha256: createHash('sha256').update(bytes).digest('hex') },
+    };
+    return { id, channel, downloads: { 'server:default': download } };
+}
+
+function unexpectedRequest(url) {
+    assert.fail(`Unexpected request for ${url}`);
+}
+
+test('selects the highest stable build for exactly the requested version and identifies both requests', async t => {
+    const directory = await scratch(t);
+    const destination = join(directory, 'server.jar');
+    const stable = build(11);
+    const { url, checksums } = stable.downloads['server:default'];
+    const requests = [];
+    const request = async (address, options) => {
+        requests.push(address);
+        assert.match(options.headers['User-Agent'], /^ShareControl\S* \(https:\/\/github\.com\/h1karo\/sharecontrol\)$/);
+        assert.equal(options.redirect, 'error');
+        if (address === endpoint) return Response.json([build(12, 'alpha', 'ALPHA'), build(9), stable]);
+        if (address === url) return new Response('server-build-11');
+        unexpectedRequest(address);
+    };
+
+    assert.deepEqual(await getPaperJar(minecraft, destination, { request }), { minecraft, id: 11, url, sha256: checksums.sha256 });
+    assert.deepEqual(requests, [endpoint, url]);
+    assert.equal(await readFile(destination, 'utf8'), 'server-build-11');
+});
+
+test('fails when the selected Minecraft version has no stable build', async t => {
+    const directory = await scratch(t);
+    const request = async url => {
+        assert.equal(url, endpoint);
+        return Response.json([build(12, 'experimental', 'BETA')]);
+    };
+
+    await assert.rejects(
+        getPaperJar(minecraft, join(directory, 'server.jar'), { request }),
+        /No stable Paper build for Minecraft 26\.12/,
+    );
+});
+
+test('rejects unusable Fill responses without falling back to an older build', async t => {
+    const directory = await scratch(t);
+    const cases = [
+        ['HTTP error', new Response('busy', { status: 503 }), /HTTP 503/],
+        ['invalid JSON', new Response('<html>unexpected document</html>'), SyntaxError],
+        ['error object', Response.json({ ok: false }), /Invalid PaperMC build list/],
+        ['invalid build id', Response.json([build(null)]), /Invalid PaperMC build list/],
+        ['duplicate build id', Response.json([build(1), build(1)]), /Invalid PaperMC build list/],
+        ['missing download', Response.json([build(1), { id: 2, channel: 'STABLE' }]), /Invalid Paper .* download metadata/],
+        ['invalid hash', Response.json([build(1), {
+            id: 2,
+            channel: 'STABLE',
+            downloads: { 'server:default': {
+                ...build(2).downloads['server:default'],
+                checksums: { sha256: 'f00' },
+            } },
+        }]), /Invalid Paper .* download metadata/],
+        ['unexpected download origin', Response.json([{
+            id: 2,
+            channel: 'STABLE',
+            downloads: { 'server:default': {
+                ...build(2).downloads['server:default'],
+                url: 'https://elsewhere.example/paper.jar',
+            } },
+        }]), /Invalid Paper .* download metadata/],
+    ];
+    for (const [name, response, expected] of cases) {
+        await t.test(name, async () => {
+            const request = async url => {
+                assert.equal(url, endpoint);
+                return response;
+            };
+            await assert.rejects(getPaperJar(minecraft, join(directory, 'server.jar'), { request }), expected);
+        });
+    }
+});
+
+test('a failed download leaves a run pinned, retries its build and rechecks reused bytes', async t => {
+    const directory = await scratch(t);
+    const cacheDirectory = join(directory, 'cache');
+    const server = join(cacheDirectory, 'paper', minecraft, 'server.jar');
+    const stable = build(17);
+    const { url } = stable.downloads['server:default'];
+    const initial = async address => {
+        if (address === endpoint) return Response.json([stable]);
+        if (address === url) return new Response('corrupt download');
+        unexpectedRequest(address);
+    };
+
+    await assert.rejects(
+        getPaperJar(minecraft, join(directory, 'first.jar'), { cacheDirectory, request: initial }),
+        /Paper 26\.12-17 SHA-256 mismatch/,
+    );
+    await assert.rejects(readFile(server), { code: 'ENOENT' });
+    const retry = async address => {
+        assert.equal(address, url, 'retry must use the recorded build without asking for latest again');
+        return new Response('server-build-17');
+    };
+    const selected = await getPaperJar(minecraft, join(directory, 'retry.jar'), { cacheDirectory, request: retry });
+    assert.equal(selected.id, 17);
+    assert.equal(await readFile(server, 'utf8'), 'server-build-17');
+    const nextRunInJob = await getPaperJar(minecraft, join(directory, 'sibling.jar'), {
+        cacheDirectory, request: unexpectedRequest,
+    });
+    assert.deepEqual(nextRunInJob, selected);
+
+    await writeFile(server, 'corrupt cached copy');
+    await assert.rejects(
+        getPaperJar(minecraft, join(directory, 'bad-cache.jar'), { cacheDirectory, request: unexpectedRequest }),
+        /Paper 26\.12-17 SHA-256 mismatch/,
+    );
+});
+
+test('concurrent verifiers of a Minecraft version converge on one pinned build', async t => {
+    const directory = await scratch(t);
+    const cacheDirectory = join(directory, 'cache');
+    const bothDiscovering = Promise.withResolvers();
+    let discoveries = 0;
+    const request = async address => {
+        if (address === endpoint) {
+            const candidate = build(++discoveries);
+            if (discoveries === 2) bothDiscovering.resolve();
+            await bothDiscovering.promise;
+            return Response.json([candidate]);
+        }
+        const download = address.match(/^https:\/\/fill-data\.papermc\.io\/paper-([12])\.jar$/);
+        if (download) return new Response(`server-build-${download[1]}`);
+        unexpectedRequest(address);
+    };
+    const first = join(directory, 'first.jar');
+    const second = join(directory, 'second.jar');
+    const [left, right] = await Promise.all([
+        getPaperJar(minecraft, first, { cacheDirectory, request }),
+        getPaperJar(minecraft, second, { cacheDirectory, request }),
+    ]);
+
+    assert.deepEqual(left, right);
+    assert.equal(await readFile(first, 'utf8'), `server-build-${left.id}`);
+    assert.equal(await readFile(second, 'utf8'), `server-build-${left.id}`);
+});
+
+test('a caller-provided Paper JAR must match the stable build digest', async t => {
+    const directory = await scratch(t);
+    const cachedJar = join(directory, 'local.jar');
+    const destination = join(directory, 'server.jar');
+    const request = async url => {
+        assert.equal(url, endpoint);
+        return Response.json([build(17)]);
+    };
+    await writeFile(cachedJar, 'server-build-17');
+    assert.equal((await getPaperJar(minecraft, destination, { cachedJar, request })).id, 17);
+
+    await writeFile(cachedJar, 'server-build-16');
+    await assert.rejects(getPaperJar(minecraft, destination, { cachedJar, request }), /SHA-256 mismatch/);
+});
