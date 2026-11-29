@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, rm, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
@@ -13,6 +13,34 @@ const verifiedArtifactName = /^verified-(.+)-([1-9][0-9]*)-([0-9a-f]{64})$/u;
 
 function sha256(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
+}
+
+export async function prepareDownloadedArtifacts(adapters, directory) {
+    const files = await readdir(directory, { withFileTypes: true });
+    const jarNames = adapters.map(({ jar }) => jar);
+    for (const name of jarNames) {
+        if (!files.some(file => file.isFile() && file.name === name)) {
+            throw new Error(`Missing verified JAR: ${name}`);
+        }
+    }
+    if (files.length !== jarNames.length) {
+        throw new Error('Expected exactly the selected adapter JARs in the download directory');
+    }
+
+    const expected = [];
+    for (const name of jarNames) {
+        const jar = await readFile(join(directory, name));
+        const digest = sha256(jar);
+        const checksumName = `${name}.sha256`;
+        const checksum = Buffer.from(`${digest} *${name}\n`);
+        await writeFile(join(directory, checksumName), checksum, { flag: 'wx' });
+        expected.push(
+            { name, size: jar.length, digest },
+            { name: checksumName, size: checksum.length, digest: sha256(checksum) },
+        );
+        console.log(`Downloaded ${name} with SHA-256 ${digest}`);
+    }
+    return expected;
 }
 
 function releaseAssets(jarName, testedSha256, jar, checksum) {

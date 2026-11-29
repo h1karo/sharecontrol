@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { githubRepository, publishRelease, publishVerifiedRelease } from './publish.mjs';
+import { githubRepository, prepareDownloadedArtifacts, publishRelease, publishVerifiedRelease } from './publish.mjs';
 
 const tag = 'v3.0.0';
 const commit = '1311f0526486fc82632385ebd8b33bbe7fec901a';
@@ -86,6 +89,12 @@ function fakeRepository({ draft, assets = [], remoteCommit = commit } = {}) {
     };
 
     return { github, store, writes };
+}
+
+async function publishDownloadedRelease(github, adapters, directory) {
+    const expected = await prepareDownloadedArtifacts(adapters, directory);
+    const assets = await Promise.all(expected.map(async asset => ({ ...asset, bytes: await readFile(join(directory, asset.name)) })));
+    await publishRelease(github, tag, commit, assets);
 }
 
 test('publishes after verifying both uploaded assets and preserves them on retry', async () => {
@@ -232,6 +241,51 @@ function withVerification(repository, candidates) {
     };
     return downloads;
 }
+
+async function downloadDirectory(testContext, assets) {
+    const directory = await mkdtemp(join(tmpdir(), 'sharecontrol-publish-'));
+    testContext.after(() => rm(directory, { recursive: true, force: true }));
+    for (const [name, bytes] of assets) {
+        await writeFile(join(directory, name), bytes);
+    }
+    return directory;
+}
+
+test('publishes every downloaded adapter with its generated checksum', async context => {
+    const { github, writes } = fakeRepository();
+    const legacyFiles = buildFiles(legacy, 'verified legacy build');
+    const directory = await downloadDirectory(context, [[paper.jar, jar], [legacy.jar, legacyFiles.jar]]);
+
+    await publishDownloadedRelease(github, [paper, legacy], directory);
+    const expectedAssets = [
+        [paper.jar, jar], [checksumAsset.name, checksum],
+        [legacy.jar, legacyFiles.jar], [`${legacy.jar}.sha256`, legacyFiles.checksum],
+    ];
+    const expectedWrites = ['create draft', ...expectedAssets.map(([name]) => `upload ${name}`), 'publish'];
+    assert.deepEqual(writes, expectedWrites);
+    const actualAssets = await Promise.all((await github.listAssets(1)).map(
+        async ({ id, name }) => [name, await github.downloadAsset(id)],
+    ));
+    assert.deepEqual(actualAssets, expectedAssets);
+});
+
+test('rejects a missing downloaded adapter before staging checksums or recovering a draft', async context => {
+    const { github, writes } = fakeRepository({
+        draft: true,
+        assets: [jarAsset, { ...checksumAsset, bytes: Buffer.alloc(0), state: 'starter' }],
+    });
+    const directory = await downloadDirectory(context, [[paper.jar, jar]]);
+
+    await assert.rejects(publishDownloadedRelease(github, [paper, legacy], directory), /Missing verified JAR: ShareControl-Paper-Legacy.jar/);
+    assert.deepEqual(await readdir(directory), [paper.jar]);
+    assert.deepEqual(writes, []);
+});
+
+test('rejects additional downloaded files before writing a checksum', async context => {
+    const directory = await downloadDirectory(context, [[paper.jar, jar], [legacy.jar, jar]]);
+    await assert.rejects(prepareDownloadedArtifacts([paper], directory), /Expected exactly the selected adapter JARs/);
+    assert.deepEqual((await readdir(directory)).sort(), [paper.jar, legacy.jar].sort());
+});
 
 test('publishes every adapter from its newest available attempt and retries without release writes', async () => {
     const repository = fakeRepository();
