@@ -19,6 +19,7 @@ jobs:
     outputs:
       matrix: ${{ steps.release.outputs.matrix }}
       version: ${{ steps.release.outputs.version }}
+      commit: ${{ steps.release.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,6 +35,7 @@ jobs:
         run: |
           version=$(bash .github/scripts/release/version-from-tag.sh "$TAG")
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           node .github/scripts/release/adapter-matrix.mjs all
 
   adapters:
@@ -44,21 +46,45 @@ jobs:
       release-version: ${{ needs.prepare.outputs.version }}
 
   publish:
-    needs: adapters
+    needs: [prepare, adapters]
     runs-on: ubuntu-latest
     permissions:
-      actions: read
       contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      TESTED_COMMIT: ${{ needs.prepare.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - name: Download the verified JARs
+        uses: actions/download-artifact@v8
         with:
-          node-version: '24'
-      - name: Publish every verified adapter for the existing tag
+          path: verified
+          pattern: '*.jar'
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify downloaded artifacts and locate the release
+        id: inspect
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { prepare } = require('./.github/scripts/release/publish.mjs')
+            await prepare({ github, context, core })
+      - name: Open the release draft
+        id: draft
+        if: steps.inspect.outputs.release-id == ''
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+      - name: Verify and publish assets by release ID
+        uses: actions/github-script@v9
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: node .github/scripts/release/publish.mjs "$TAG" verified
+          RELEASE_ID: ${{ steps.inspect.outputs.release-id || steps.draft.outputs.id }}
+          EXPECTED_ASSETS: ${{ steps.inspect.outputs.assets }}
+        with:
+          script: |
+            const { publish } = require('./.github/scripts/release/publish.mjs')
+            await publish({ github, context })

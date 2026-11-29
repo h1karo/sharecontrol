@@ -37,7 +37,7 @@ To run the development check locally, use `./gradlew check :paper:verifyDevOnPap
 
 CI checks commit messages, documentation and development builds on pull requests and pushes to `release`. A tag run validates the tag, verifies the full adapter matrix and publishes one tested JAR and one SHA-256 file per adapter in the same GitHub Release. For Paper, download both files to the same directory and run `sha256sum --check ShareControl-Paper26.3.jar.sha256`.
 
-If publication is interrupted, rerun the failed job to reuse the verified artifacts. It preserves matching assets and stops on a checksum conflict. A rerun uses the workflow from the original commit. To test a workflow fix, tag the commit containing the fix.
+If publication is interrupted, rerun the failed job to reuse the verified artifacts. The publisher checks the files already attached to the release, uploads missing files to that same release ID and preserves matching files. A checksum conflict stops the upload. A rerun uses the workflow from the original commit. To test a workflow fix, tag the commit containing the fix.
 
 Keep the release tag on its original commit during publication. GitHub checks the tag and publishes the draft in separate requests.
 

@@ -72,3 +72,18 @@ jobs:
                 ((needs.checks.outputs.has-adapters == 'true' && needs.adapters.result == 'success') ||
                  (needs.checks.outputs.has-adapters == 'false' && needs.adapters.result == 'skipped')) }}
         run: test "$PASSED" = true
+      - name: Download sample release JARs
+        if: github.event_name == 'pull_request' && needs.checks.outputs.has-adapters == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*.jar'
+          path: verified
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Check that each selected JAR is downloadable
+        if: github.event_name == 'pull_request' && needs.checks.outputs.has-adapters == 'true'
+        env:
+          JARS: ${{ join(fromJSON(needs.checks.outputs.matrix).include.*.jar, ' ') }}
+        run: |
+          for jar in $JARS; do test -s "verified/$jar"; done

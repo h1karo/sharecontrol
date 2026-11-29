@@ -44,12 +44,19 @@ jobs:
           CHECK_SHARED: ${{ matrix.checkShared }}
           RELEASE_VERSION: ${{ inputs.release-version }}
         run: bash .github/scripts/release/verify.sh
-      - name: Upload the verified release JAR and checksum
+      - name: Upload the verified JAR
         if: inputs.release-version != ''
+        id: upload
         uses: actions/upload-artifact@v7
         with:
-          name: verified-${{ matrix.id }}-${{ github.run_attempt }}-${{ steps.verify.outputs.sha256 }}
-          path: |
-            platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
-            platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}.sha256
+          name: ${{ matrix.jar }}
+          path: platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
+          archive: false
+          overwrite: true
           if-no-files-found: error
+      - name: Confirm the uploaded JAR matches the server-tested JAR
+        if: inputs.release-version != ''
+        env:
+          TESTED_DIGEST: ${{ steps.verify.outputs.sha256 }}
+          ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+        run: test -n "$TESTED_DIGEST" && test "$ARTIFACT_DIGEST" = "$TESTED_DIGEST"
