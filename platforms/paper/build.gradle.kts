@@ -37,15 +37,19 @@ tasks.jar {
     enabled = false
 }
 
-tasks.register<Exec>("verifyDevOnPaper") {
-    group = "verification"
-    description = "Loads the development JAR on each supported Paper version and checks startup and shutdown."
-    val developmentVersion = project.version.toString()
-    val pluginJar = tasks.shadowJar.flatMap { it.archiveFile }
-    inputs.file(pluginJar)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "scripts/release/check-paper.mjs", pluginJar.get().asFile, developmentVersion)
-    doFirst {
-        check(developmentVersion.endsWith("-dev")) { "Expected a development version, got $developmentVersion" }
+listOf("verifyOnServer", "verifyDevOnPaper").forEach { taskName ->
+    tasks.register<Exec>(taskName) {
+        group = "verification"
+        description = "Loads the built JAR on each supported Paper version and checks startup and shutdown."
+        val releaseVersion = providers.gradleProperty("releaseVersion").orNull
+        val expectedVersion = releaseVersion ?: project.version.toString()
+        val expectDevelopment = releaseVersion == null || taskName == "verifyDevOnPaper"
+        val pluginJar = tasks.shadowJar.flatMap { it.archiveFile }
+        inputs.file(pluginJar)
+        workingDir(rootProject.projectDir)
+        commandLine("node", "scripts/release/check-paper.mjs", pluginJar.get().asFile, expectedVersion)
+        doFirst {
+            check(!expectDevelopment || expectedVersion.endsWith("-dev")) { "Expected a development version, got $expectedVersion" }
+        }
     }
 }

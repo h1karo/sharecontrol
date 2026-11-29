@@ -39,8 +39,6 @@ jobs:
         id: verify
         env:
           ADAPTER: ${{ matrix.id }}
-          JAR_NAME: ${{ matrix.jar }}
-          MINECRAFT_VERSIONS: ${{ join(matrix.versions, ' ') }}
           CHECK_SHARED: ${{ matrix.checkShared }}
           RELEASE_VERSION: ${{ inputs.release-version }}
         run: bash .github/scripts/release/verify.sh
