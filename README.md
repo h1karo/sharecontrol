@@ -6,7 +6,7 @@ This repository covers ShareControl 3.0.0 and later.
 
 ## Development status
 
-The bootstrap builds a loadable Paper plugin from the `:core` and `:paper` Gradle projects. ShareControl `0.0.0-dev` was checked on Paper 26.3 build 265 with Java 25. The check covered plugin enablement and shutdown.
+The bootstrap builds a loadable Paper plugin from the `:core` and `:paper` Gradle projects. CI checks that Paper enables and disables the plugin on each Minecraft version listed for the adapter. [Adapter matrix](platforms/adapters.json)
 
 The first gameplay milestone tracks Creative placement and lets a moderator inspect a block after a restart. A world can keep a marked block in place or allow it to be dismantled without dropping items or experience. Inventory isolation and protection against indirect transfers are later milestones. [Release criteria](docs/release/criteria.md)
 
@@ -25,7 +25,9 @@ Copy `platforms/paper/build/libs/ShareControl-Paper.jar` to the stopped Paper se
 
 ## Adapter checks
 
-Each entry in the [adapter matrix](platforms/adapters.json) names a Gradle project under `platforms/`, its output JAR, its Java version and the Minecraft versions to test. Paper tests resolve the latest stable build for that exact Minecraft version through the [PaperMC Downloads Service](https://docs.papermc.io/misc/downloads-service/), verify its SHA-256 and record the build in the job log. The pinned compile-time Paper API in the [version catalogue](gradle/libs.versions.toml) sets the minimum API version in `plugin.yml`. Choose an API compatible with the oldest supported server when extending the matrix.
+Each entry in the [adapter matrix](platforms/adapters.json) names a Gradle project under `platforms/`, its output JAR, its Java version and the Minecraft versions to test. For each selected adapter, CI builds each plugin variant once and runs the same JAR on every listed version. Paper tests resolve the latest stable build for that exact Minecraft version through the [PaperMC Downloads Service](https://docs.papermc.io/misc/downloads-service/), verify its SHA-256 and record the build in the job log. The pinned compile-time Paper API in the [version catalogue](gradle/libs.versions.toml) sets the minimum API version in `plugin.yml`. Choose an API compatible with the oldest supported server when extending the matrix.
+
+Changes to shared modules such as `core/`, `messages/`, `updates/` and `commands/`, or to common build infrastructure, select every adapter. Changes confined to an adapter select its own versions. Changes confined to `docs/` or the root README run only the repository checks. To add an adapter, register its Gradle project as `:<id>` in `platforms/<id>/`, list its JAR and supported versions in the matrix, and provide `scripts/release/check-<id>.mjs` to exercise it on its server.
 
 To run the development check locally, use `./gradlew check :paper:verifyDevOnPaper` with JDK 25 and Node.js 24 on your path.
 

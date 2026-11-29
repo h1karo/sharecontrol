@@ -38,3 +38,11 @@ allprojects {
     group = "ru.h1karo.sharecontrol"
     version = projectVersion
 }
+
+val platformsDirectory = rootDir.resolve("platforms").toPath()
+val sharedProjects = subprojects.filterNot { it.projectDir.toPath().startsWith(platformsDirectory) }
+tasks.register("checkShared") {
+    group = "verification"
+    description = "Runs checks for the root project and shared modules."
+    dependsOn(tasks.check, sharedProjects.map { "${it.path}:check" })
+}
