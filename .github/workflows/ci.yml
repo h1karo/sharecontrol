@@ -5,14 +5,12 @@ on:
     branches: [release]
   push:
     branches: [release]
-  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   commitlint:
-    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -72,65 +70,23 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RANGE: ${{ github.event_name == 'pull_request' && 'three-dot' || 'two-dot' }}
-        run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            node .github/scripts/release/adapter-matrix.mjs all
-          else
-            node .github/scripts/release/adapter-matrix.mjs changed "$BASE" "$HEAD_SHA" "$RANGE"
-          fi
-      - name: Validate the release version and ancestry
+        run: node .github/scripts/release/adapter-matrix.mjs changed "$BASE" "$HEAD_SHA" "$RANGE"
+      - name: Validate the sample release version
         id: version
-        if: github.event_name == 'pull_request' || github.ref_type == 'tag'
+        if: github.event_name == 'pull_request'
         env:
-          TAG: ${{ github.event_name == 'pull_request' && 'v3.0.0' || github.ref_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          version=$(bash .github/scripts/release/version-from-tag.sh "$TAG" "$PR_BASE")
+          version=$(bash .github/scripts/release/version-from-tag.sh v3.0.0 "$PR_BASE")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   adapters:
-    name: Check ${{ matrix.id }} (${{ join(matrix.versions, ', ') }})
     needs: plan
     if: needs.plan.outputs.has-adapters == 'true'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: ${{ matrix.java }}
-          cache: gradle
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - name: Build and test on the supported Minecraft versions
-        id: verify
-        env:
-          ADAPTER: ${{ matrix.id }}
-          JAR_NAME: ${{ matrix.jar }}
-          MINECRAFT_VERSIONS: ${{ join(matrix.versions, ' ') }}
-          CHECK_SHARED: ${{ matrix.checkShared }}
-          RELEASE_VERSION: ${{ needs.plan.outputs.release-version }}
-        run: bash .github/scripts/release/verify.sh
-      - name: Check the development version after a release tag
-        if: matrix.id == 'paper'
-        run: bash .github/scripts/release/dev-version.test.sh
-      - name: Upload the verified release JAR and checksum
-        if: needs.plan.outputs.release-version != ''
-        uses: actions/upload-artifact@v7
-        with:
-          name: verified-${{ matrix.id }}-${{ github.run_attempt }}-${{ steps.verify.outputs.sha256 }}
-          path: |
-            platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
-            platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}.sha256
-          if-no-files-found: error
+    uses: ./.github/workflows/check-adapters.yml
+    with:
+      matrix: ${{ needs.plan.outputs.matrix }}
+      release-version: ${{ needs.plan.outputs.release-version }}
 
   build:
     needs: [commitlint, ai-checks, plan, adapters]
@@ -145,14 +101,9 @@ jobs:
           SELECTED: ${{ needs.plan.outputs.has-adapters }}
           ADAPTERS: ${{ needs.adapters.result }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ "$COMMITLINT" == skipped ]]
-          else
-            [[ "$COMMITLINT" == success ]]
-          fi
-          [[ "$AI_CHECKS" == success && "$PLAN" == success ]]
+          [[ "$COMMITLINT" == success && "$AI_CHECKS" == success && "$PLAN" == success ]]
           if [[ "$SELECTED" == true ]]; then
             [[ "$ADAPTERS" == success ]]
           else
-            [[ "$GITHUB_REF_TYPE" != tag && "$SELECTED" == false && "$ADAPTERS" == skipped ]]
+            [[ "$SELECTED" == false && "$ADAPTERS" == skipped ]]
           fi

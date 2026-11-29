@@ -1,0 +1,55 @@
+name: Check adapters
+
+on:
+  workflow_call:
+    inputs:
+      matrix:
+        description: Selected adapter matrix as JSON
+        required: true
+        type: string
+      release-version:
+        description: Validated version for a release or PR sample
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  adapters:
+    name: Check ${{ matrix.id }} (${{ join(matrix.versions, ', ') }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: gradle
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Build and test on the supported Minecraft versions
+        id: verify
+        env:
+          ADAPTER: ${{ matrix.id }}
+          JAR_NAME: ${{ matrix.jar }}
+          MINECRAFT_VERSIONS: ${{ join(matrix.versions, ' ') }}
+          CHECK_SHARED: ${{ matrix.checkShared }}
+          RELEASE_VERSION: ${{ inputs.release-version }}
+        run: bash .github/scripts/release/verify.sh
+      - name: Upload the verified release JAR and checksum
+        if: inputs.release-version != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-${{ matrix.id }}-${{ github.run_attempt }}-${{ steps.verify.outputs.sha256 }}
+          path: |
+            platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
+            platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}.sha256
+          if-no-files-found: error

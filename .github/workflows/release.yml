@@ -12,13 +12,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
+  prepare:
+    name: Validate tag and select all adapters
     if: ${{ !github.event.deleted }}
-    uses: ./.github/workflows/ci.yml
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.release.outputs.matrix }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - id: release
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(bash .github/scripts/release/version-from-tag.sh "$TAG")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          node .github/scripts/release/adapter-matrix.mjs all
+
+  adapters:
+    needs: prepare
+    uses: ./.github/workflows/check-adapters.yml
+    with:
+      matrix: ${{ needs.prepare.outputs.matrix }}
+      release-version: ${{ needs.prepare.outputs.version }}
 
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: verify
+    needs: adapters
     runs-on: ubuntu-latest
     permissions:
       actions: read

@@ -4,13 +4,6 @@ set -euo pipefail
 libs="platforms/$ADAPTER/build/libs"
 read -r -a versions <<< "${MINECRAFT_VERSIONS:?expected supported Minecraft versions}"
 checks=(":$ADAPTER:check")
-if [[ "$CHECK_SHARED" == true ]]; then
-  checks+=(:checkShared)
-fi
-
-if [[ -f "scripts/release/check-$ADAPTER.test.mjs" ]]; then
-  node --test "scripts/release/check-$ADAPTER.test.mjs"
-fi
 
 verify_jar() {
   local plugin_version=$1
@@ -24,6 +17,15 @@ verify_jar() {
 }
 
 if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+  if [[ "$CHECK_SHARED" == true ]]; then
+    checks+=(:checkShared)
+  fi
+  if [[ -f "scripts/release/check-$ADAPTER.test.mjs" ]]; then
+    node --test "scripts/release/check-$ADAPTER.test.mjs"
+  fi
+  if [[ "$ADAPTER" == paper ]]; then
+    bash .github/scripts/release/dev-version.test.sh
+  fi
   ./gradlew "${checks[@]}" ":$ADAPTER:shadowJar"
   development=$(./gradlew -q --console=plain ":$ADAPTER:properties" --property version | sed -n 's/^version: //p')
   [[ "$development" == *-dev ]] || { echo "Expected a development version, got $development" >&2; exit 1; }
