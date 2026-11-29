@@ -5,7 +5,7 @@
     "paths": [".gitignore", ".gitattributes", ".gitmodules", "docs/development/commits.md", "docs/development/worktrees.md", "scripts/hooks/**"],
     "commands": ["^\\s*(?:&\\s+)?git(?:\\.exe)?(?:\\s|$)", "^\\s*(?:&\\s+)?gh(?:\\.exe)?\\s+pr(?:\\s|$)"]
   },
-  "includes": ["docs/development/commits.md"]
+  "includes": ["docs/development/commits.md", "docs/development/worktrees.md#create-or-repair-a-linked-worktree"]
 }
 ---
 # Version control
@@ -18,7 +18,7 @@
 
 ## Branches and worktrees
 
-Keep the main checkout on `release` and fast-forward it after merges. Develop each change in a separate topic branch and worktree based on the current `release`. Merge a pull request into `release` after the required CI build passes. For a PR review, take the base from its actual target. Check the refs and repository configuration before choosing a comparison base.
+Keep the main checkout on `release` and fast-forward it after merges. Develop each change in a separate topic branch and worktree based on the current `release`. Follow the [topic branch naming convention](../../docs/development/worktrees.md#create-or-repair-a-linked-worktree). Merge a pull request into `release` after the required CI build passes. For a PR review, take the base from its actual target. Check the refs and repository configuration before choosing a comparison base.
 
 Before switching branches, check `git status --short --branch` and `git worktree list --porcelain`. A new worktree starts from a commit. If it needs an uncommitted change, select and verify the exact patch to transfer. Preserve other people's branches, checkouts and working files. For implementation in the new worktree, check that its revision contains the expected instructions and that `.agents/skills` resolves there. For a review handoff, pass the selected instruction source alongside the worktree revision. Use the shared `.local/` directory for private plans. See the [worktree setup and branch workflow](../../docs/development/worktrees.md). [Local artifacts](65-local-artifact-storage.md)
 
