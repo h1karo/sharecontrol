@@ -21,7 +21,7 @@ Install a JDK 25 and set `JAVA_HOME` to that JDK. CI uses Eclipse Temurin 25. In
 
 An ordinary build uses the highest release version tagged in the history of the checked-out commit and increments its patch number. For example, after `v3.1.4` the development version is `3.1.5-dev`. Before the first qualifying tag, or in a source archive without Git history, the version is `3.0.0-dev`. Use a full Git checkout with tags to build against the complete release history.
 
-Copy `platforms/paper/build/libs/ShareControl-Paper.jar` to the stopped Paper server's `plugins/` directory. Start the server with Java 25 and check the version on the `Enabling ShareControl` console line. Use `stop` in the server console for a clean shutdown.
+Copy `platforms/paper/build/libs/ShareControl-Paper26.3.jar` to the stopped Paper server's `plugins/` directory, replacing any previous ShareControl JAR. The filename includes the Minecraft version of the Paper API used to build the plugin. Start the server with Java 25 and check the plugin version on the `Enabling ShareControl` console line. Use `stop` in the server console for a clean shutdown.
 
 ## Adapter checks
 
@@ -35,7 +35,7 @@ The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in 
 
 To run the development check locally, use `./gradlew check :paper:verifyDevOnPaper` with JDK 25 and Node.js 24 on your path.
 
-A tag run always verifies the full matrix. After every adapter passes, it publishes one tested JAR and one SHA-256 file per adapter in the same GitHub Release. For Paper, download both files to the same directory and run `sha256sum --check ShareControl-Paper.jar.sha256`. If publication is interrupted, rerun the failed job to reuse the verified artifacts. It preserves matching assets and stops on a checksum conflict.
+A tag run always verifies the full matrix. After every adapter passes, it publishes one tested JAR and one SHA-256 file per adapter in the same GitHub Release. For Paper, download both files to the same directory and run `sha256sum --check ShareControl-Paper26.3.jar.sha256`. If publication is interrupted, rerun the failed job to reuse the verified artifacts. It preserves matching assets and stops on a checksum conflict.
 
 Keep the release tag on its original commit during publication. GitHub checks the tag and publishes the draft in separate requests.
 

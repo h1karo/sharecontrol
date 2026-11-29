@@ -5,7 +5,7 @@ import { githubRepository, publishRelease, publishVerifiedRelease } from './publ
 
 const tag = 'v3.0.0';
 const commit = '1311f0526486fc82632385ebd8b33bbe7fec901a';
-const paper = { id: 'paper', jar: 'ShareControl-Paper.jar' };
+const paper = { id: 'paper', jar: 'ShareControl-Paper26.3.jar' };
 const legacy = { id: 'paper-legacy', jar: 'ShareControl-Paper-Legacy.jar' };
 
 function buildFiles(adapter, text) {
