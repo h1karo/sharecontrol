@@ -2,6 +2,8 @@
 
 ShareControl is a Minecraft server plugin for worlds where builders use Creative alongside Survival players. A builder should be able to place a bridge that others can use without turning its Creative blocks into Survival resources. Switching game modes should restore the player's inventory for that mode.
 
+This repository covers ShareControl 3.0.0 and later.
+
 ## Development status
 
 The bootstrap builds a loadable Paper plugin from the `:core` and `:paper` Gradle projects. ShareControl `0.0.0-dev` was checked on Paper 26.3 build 265 with Java 25. The check covered plugin enablement and shutdown.
@@ -17,7 +19,11 @@ Install a JDK 25 and set `JAVA_HOME` to that JDK. CI uses Eclipse Temurin 25. In
 | Linux or macOS | `./gradlew check :paper:shadowJar` |
 | Windows PowerShell | `.\gradlew.bat check :paper:shadowJar` |
 
-Copy `platforms/paper/build/libs/ShareControl-Paper.jar` to the stopped Paper server's `plugins/` directory. Start the server with Java 25 and check the console for `Enabling ShareControl v0.0.0-dev`. Use `stop` in the server console for a clean shutdown.
+An ordinary build uses the highest release version tagged in the history of the checked-out commit and increments its patch number. For example, after `v3.1.4` the development version is `3.1.5-dev`. Before the first qualifying tag, or in a source archive without Git history, the version is `3.0.0-dev`. Use a full Git checkout with tags to build against the complete release history.
+
+Copy `platforms/paper/build/libs/ShareControl-Paper.jar` to the stopped Paper server's `plugins/` directory. Start the server with Java 25 and check the version on the `Enabling ShareControl` console line. Use `stop` in the server console for a clean shutdown.
+
+To build the Paper sample locally, run `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar` on JDK 25.
 
 ## Project documents
 

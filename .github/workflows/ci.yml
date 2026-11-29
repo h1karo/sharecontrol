@@ -49,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -56,6 +58,8 @@ jobs:
           cache: gradle
       - name: Check and package the Paper plugin
         run: ./gradlew check :paper:shadowJar
+      - name: Check the development version after a release tag
+        run: bash .github/scripts/release/dev-version.test.sh
 
   build:
     needs: [commitlint, ai-checks, gradle]

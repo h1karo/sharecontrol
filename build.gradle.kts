@@ -4,7 +4,37 @@ plugins {
     alias(libs.plugins.shadow) apply false
 }
 
+val releaseVersion = providers.gradleProperty("releaseVersion").orNull
+val releaseVersionPattern = Regex("""([3-9]|[1-9][0-9]+)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)""")
+if (releaseVersion != null) {
+    require(releaseVersionPattern.matches(releaseVersion)) {
+        "releaseVersion must be X.Y.Z with a major version of 3 or higher (received $releaseVersion)"
+    }
+}
+
+val projectVersion = releaseVersion ?: run {
+    val latestRelease = if (rootDir.resolve(".git").exists()) {
+        providers.exec {
+            workingDir(rootDir)
+            commandLine("git", "for-each-ref", "--merged=HEAD", "--format=%(refname:lstrip=2)", "refs/tags/v*")
+        }.standardOutput.asText.get().lineSequence()
+            .mapNotNull { releaseVersionPattern.matchEntire(it.removePrefix("v")) }
+            .maxWithOrNull(compareBy(
+                { it.groupValues[1].toBigInteger() },
+                { it.groupValues[2].toBigInteger() },
+                { it.groupValues[3].toBigInteger() },
+            ))
+    } else null
+
+    if (latestRelease == null) {
+        "3.0.0-dev"
+    } else {
+        val (major, minor, patch) = latestRelease.destructured
+        "$major.$minor.${patch.toBigInteger().inc()}-dev"
+    }
+}
+
 allprojects {
     group = "ru.h1karo.sharecontrol"
-    version = "0.0.0-dev"
+    version = projectVersion
 }
