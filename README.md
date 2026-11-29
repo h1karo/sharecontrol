@@ -29,9 +29,11 @@ Each entry in the [adapter matrix](platforms/adapters.json) names a Gradle proje
 
 Changes to shared modules such as `core/`, `messages/`, `updates/` and `commands/`, or to common build infrastructure, select every adapter. Changes confined to an adapter select its own versions. Changes confined to `docs/` or the root README run only the repository checks. To add an adapter, register its Gradle project as `:<id>` in `platforms/<id>/`, list its JAR and supported versions in the matrix, and provide `scripts/release/check-<id>.mjs` to exercise it on its server.
 
-To run the development check locally, use `./gradlew check :paper:verifyDevOnPaper` with JDK 25 and Node.js 24 on your path.
+## Tagged releases
 
-To build the Paper sample locally, run `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar` on JDK 25.
+A pull request tests the development JAR and sample release `v3.0.0` for each selected adapter in the same checkout. To build the Paper sample locally, run `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar` on JDK 25.
+
+To run the development check locally, use `./gradlew check :paper:verifyDevOnPaper` with JDK 25 and Node.js 24 on your path.
 
 ## Project documents
 
