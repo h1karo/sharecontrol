@@ -4,6 +4,8 @@ ShareControl uses [Conventional Commits 1.0.0](https://www.conventionalcommits.o
 
 ## Write the message
 
+To check a message locally or reproduce the PR check, see [Developer tools](tools.md#check-commit-messages).
+
 Start with a type, an optional scope in parentheses, a colon and a space, then the subject. For example, `docs: explain how to load the Paper plugin` and `fix(paper): preserve marks when a block break is cancelled` are complete messages.
 
 - Choose a lowercase type from the table below. Add a lowercase noun as the scope when it identifies the affected module, subsystem or tool, such as `core`, `paper` or `gradle`.

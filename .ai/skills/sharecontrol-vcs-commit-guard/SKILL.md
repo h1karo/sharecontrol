@@ -9,7 +9,7 @@ description: Propose a commit split or message, or create and verify a requested
 
 From the intended checkout, use `git --no-optional-locks status --short --branch`, `git diff --cached`, `git diff` and `git ls-files --others --exclude-standard`. Read any new file proposed for inclusion. Identify the requested outcome, related tests or documentation and any unrelated work. For an amend, backport or series, establish the relevant parent, base and range first. [Version control](../../rules/61-vcs.md)
 
-Use the target checkout's [commit conventions](../../../docs/development/commits.md) to group the changes and draft the complete message for each commit.
+Use the target checkout's [commit conventions](../../../docs/development/commits.md) to group the changes and draft the complete message for each commit. Before creating the commit, run the [local commit message check](../../../docs/development/tools.md#check-commit-messages) on that text.
 
 **For a proposal, stop after inspection.** Return each proposed message with its files or hunks. Explain any split that affects how the changes can be reviewed or reverted. Leave the index, refs and working files as found.
 
