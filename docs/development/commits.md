@@ -11,6 +11,7 @@ Start with a type, an optional scope in parentheses, a colon and a space, then t
 - Choose a lowercase type from the table below. Add a lowercase noun as the scope when it identifies the affected module, subsystem or tool, such as `core`, `paper` or `gradle`.
 - Write the subject in English. Start with a lowercase imperative verb and omit the final period. Keep the entire header, including the prefix, within 72 characters.
 - Use the header alone by default. Add a body when reviewers need the reason for a choice, a constraint or a trade-off. Use the imperative when describing the change. Separate the body and any footers from the preceding section with a blank line. Wrap body and footer lines at 72 characters.
+- In the body, count a Markdown link by its visible text. For example, `[release notes](https://example.org/releases)` contributes 13 characters to the line. Count bare URLs, code spans containing literal link syntax, and footer lines at their full source width.
 - Put optional GitHub issue references in a footer, for example `Refs: #42`.
 - Mark an incompatible change to an existing contract with `!` before the colon or a `BREAKING CHANGE:` footer, or both. Describe what breaks in the subject or footer. When users must migrate, give them the replacement command, configuration key or data conversion.
 

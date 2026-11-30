@@ -1,11 +1,53 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
+
+function addLabelWidths(node, widths) {
+  const text = node.type === "html" ? "" : node.value ?? node.alt ?? "";
+  for (const [i, line] of text.split("\n").entries()) {
+    const sourceLine = Math.min(node.position.start.line + i, node.position.end.line);
+    widths[sourceLine - 1] += line.length;
+  }
+  for (const child of node.children ?? []) {
+    addLabelWidths(child, widths);
+  }
+}
+
+function measureBodyLinks(node, body, widths) {
+  if (node.type === "link" || node.type === "linkReference") {
+    const { start, end } = node.position;
+    const source = body.slice(start.offset, end.offset).split("\n");
+    for (const [i, line] of source.entries()) {
+      widths[start.line - 1 + i] -= line.length;
+    }
+    addLabelWidths(node, widths);
+    return;
+  }
+  for (const child of node.children ?? []) {
+    measureBodyLinks(child, body, widths);
+  }
+}
+
 export default {
   extends: ["@commitlint/config-conventional"],
   defaultIgnores: false,
   ignores: [(message) => /^Merge (?:pull request #\d+ from |(?:remote-tracking )?branch(?:es)? |tag )/.test(message)],
   plugins: [{
     rules: {
-      "message-width": ({ raw }) => {
-        const index = raw.split(/\r?\n/).findIndex((line) => line.length > 72);
+      "message-width": ({ raw, body }) => {
+        const lines = raw.split(/\r?\n/);
+        const widths = lines.map((line) => line.length);
+        if (body) {
+          const bodyLines = body.split("\n");
+          const bodyWidths = bodyLines.map((line) => line.length);
+          measureBodyLinks(fromMarkdown(body), body, bodyWidths);
+          // Commitlint can omit lines such as GPG diagnostics from the parsed body.
+          let sourceLine = 0;
+          for (const [i, line] of bodyLines.entries()) {
+            sourceLine = lines.indexOf(line, sourceLine + 1);
+            if (sourceLine < 0) break;
+            widths[sourceLine] = bodyWidths[i];
+          }
+        }
+        const index = widths.findIndex((width) => width > 72);
         return [index < 0, `line ${index + 1} exceeds 72 characters`];
       },
       "subject-start": ({ subject }) => [
@@ -19,7 +61,7 @@ export default {
     },
   }],
   rules: {
-    // The project limit also covers URLs and email trailers.
+    // message-width checks all three sections and reports the source line.
     "header-max-length": [0],
     "body-max-line-length": [0],
     "footer-max-line-length": [0],
