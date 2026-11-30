@@ -14,7 +14,7 @@ See the [roadmap](ROADMAP.md) for planned platforms and versions.
 
 1. Download `ShareControl-Paper26.3.jar` from [GitHub Releases](https://github.com/h1karo/sharecontrol/releases) or [build it from source](#build-from-source).
 2. Run `stop` in the Paper server console. Once the server has stopped, copy the JAR into its `plugins/` directory, replacing any previous ShareControl JAR.
-3. Start the server with Java 25. Look for `Enabling ShareControl` in the console and confirm the plugin version.
+3. Start the server with Java 25 and wait for `Done` in the console. Check that the `Enabling ShareControl` line shows the expected plugin version and that no ShareControl errors appeared during startup.
 
 ## Build from source
 
