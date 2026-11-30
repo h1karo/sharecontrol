@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 dependencyResolutionManagement {
     repositories {
         mavenCentral()
