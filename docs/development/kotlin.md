@@ -33,7 +33,7 @@ inspect(target)
 
 - Group related properties, operations and their helpers by purpose. Keep accessors with their property and annotations and KDoc with their declaration. Kotlin evaluates property initializers and `init` blocks in source order. Preserve that order when arranging a class. Keep parameter names and positions stable for callers of an existing primary constructor.
 - Keep short signatures, calls and chains on one line when ktlint permits it. When a parameter or argument list spans lines, put one entry per line with the closing parenthesis on the next line. For calls to Kotlin functions or constructors, name arguments when adjacent values of the same type would otherwise be hard to distinguish.
-- For a multiline call chain, start each continuation with `.` or `?.`. When a chain changes purpose, or a call contains several nested constructors or transformations, extract a `val` close to its use and name the intermediate result.
+- When wrapping a call chain, start continuation lines with `.` or `?.` where ktlint allows a line break. After a multiline trailing lambda, keep the next call on the same line as the closing brace, as in `}.distinct()`. When a chain changes purpose, or a call contains several nested constructors or transformations, extract a `val` close to its use and name the intermediate result.
 - Expand a lambda into separate steps if it both decides and applies an effect. Give nested lambda parameters explicit names when `it` becomes ambiguous. Split nested scope functions if the reader would need to work out which `this` a call uses.
 
 ## Types, dependencies, and ownership
