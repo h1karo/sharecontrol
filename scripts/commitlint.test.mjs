@@ -16,6 +16,8 @@ for (const [name, message, errorLine] of [
   ["link after GPG diagnostic", body(`Read docs.\ngpg: note\n${link}`)],
   ["multiline label", body("[`x\n" + "a".repeat(73) + "`](url)"), 4],
   ["line break entity in label", body("[a&NewLine;" + "b".repeat(73) + "](url)"), 3],
+  ["entity before physical newline", body("[" + "a".repeat(71) + "&NewLine;bc\nx](url)"), 3],
+  ["two 72-character label lines", body("[" + "a".repeat(70) + "&NewLine;bc\n" + "x".repeat(72) + "](url)")],
   ["bare URL", body(url), 3],
   ["literal link in code", body("`" + link + "`"), 3],
   ["link in footer", body(`Read ${link}.\n\nReviewed-by: ${link}`), 5],

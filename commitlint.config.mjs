@@ -1,13 +1,22 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { decodeString } from "micromark-util-decode-string";
 
-function addLabelWidths(node, widths) {
+function addLabelWidths(node, body, widths) {
   const text = node.type === "html" ? "" : node.value ?? node.alt ?? "";
-  for (const [i, line] of text.split("\n").entries()) {
-    const sourceLine = Math.min(node.position.start.line + i, node.position.end.line);
-    widths[sourceLine - 1] += line.length;
+  const { start, end } = node.position;
+  if (text) {
+    const parts = text.split("\n");
+    const source = body.slice(start.offset, end.offset).split("\n");
+    let offset = 0;
+    for (const [i, line] of source.entries()) {
+      // Character references can add newlines to the label on one source line.
+      const count = node.type === "text" ? decodeString(line).split("\n").length : 1;
+      widths[start.line - 1 + i] += parts.slice(offset, offset + count).join("").length;
+      offset += count;
+    }
   }
   for (const child of node.children ?? []) {
-    addLabelWidths(child, widths);
+    addLabelWidths(child, body, widths);
   }
 }
 
@@ -18,7 +27,7 @@ function measureBodyLinks(node, body, widths) {
     for (const [i, line] of source.entries()) {
       widths[start.line - 1 + i] -= line.length;
     }
-    addLabelWidths(node, widths);
+    addLabelWidths(node, body, widths);
     return;
   }
   for (const child of node.children ?? []) {
