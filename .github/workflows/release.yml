@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - name: Check Kotlin license headers
+        run: node .github/scripts/check-kotlin-headers.mjs
       - id: release
         env:
           TAG: ${{ github.ref_name }}

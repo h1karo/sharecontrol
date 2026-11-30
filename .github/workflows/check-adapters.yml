@@ -55,6 +55,11 @@ jobs:
           CHECK_SHARED: ${{ matrix.checkShared }}
           RELEASE_VERSION: ${{ inputs.release-version }}
         run: bash .github/scripts/release/verify.sh
+      - name: Compare the packaged license with the repository license
+        env:
+          JAR: platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
+        shell: bash
+        run: unzip -p "$JAR" META-INF/LICENSE | cmp LICENSE -
       - name: Upload Kotlin coverage report
         uses: actions/upload-artifact@v7
         with:
