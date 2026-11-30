@@ -11,5 +11,8 @@ trim_trailing_whitespace = true
 [*.{yml,yaml}]
 indent_size = 2
 
+[*.{kt,kts}]
+ktlint_code_style = ktlint_official
+
 [*.bat]
 end_of_line = crlf

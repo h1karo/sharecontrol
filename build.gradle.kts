@@ -1,5 +1,6 @@
 plugins {
     base
+    alias(libs.plugins.ktlint)
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.shadow) apply false
 }
@@ -12,29 +13,45 @@ if (releaseVersion != null) {
     }
 }
 
-val projectVersion = releaseVersion ?: run {
-    val latestRelease = if (rootDir.resolve(".git").exists()) {
-        providers.exec {
-            workingDir(rootDir)
-            commandLine("git", "for-each-ref", "--merged=HEAD", "--format=%(refname:lstrip=2)", "refs/tags/v*")
-        }.standardOutput.asText.get().lineSequence()
-            .mapNotNull { releaseVersionPattern.matchEntire(it.removePrefix("v")) }
-            .maxWithOrNull(compareBy(
-                { it.groupValues[1].toBigInteger() },
-                { it.groupValues[2].toBigInteger() },
-                { it.groupValues[3].toBigInteger() },
-            ))
-    } else null
+val projectVersion =
+    releaseVersion ?: run {
+        val latestRelease =
+            if (rootDir.resolve(".git").exists()) {
+                providers
+                    .exec {
+                        workingDir(rootDir)
+                        commandLine("git", "for-each-ref", "--merged=HEAD", "--format=%(refname:lstrip=2)", "refs/tags/v*")
+                    }.standardOutput.asText
+                    .get()
+                    .lineSequence()
+                    .mapNotNull { releaseVersionPattern.matchEntire(it.removePrefix("v")) }
+                    .maxWithOrNull(
+                        compareBy(
+                            { it.groupValues[1].toBigInteger() },
+                            { it.groupValues[2].toBigInteger() },
+                            { it.groupValues[3].toBigInteger() },
+                        ),
+                    )
+            } else {
+                null
+            }
 
-    if (latestRelease == null) {
-        "3.0.0-dev"
-    } else {
-        val (major, minor, patch) = latestRelease.destructured
-        "$major.$minor.${patch.toBigInteger().inc()}-dev"
+        if (latestRelease == null) {
+            "3.0.0-dev"
+        } else {
+            val (major, minor, patch) = latestRelease.destructured
+            "$major.$minor.${patch.toBigInteger().inc()}-dev"
+        }
     }
-}
+
+val ktlintVersion = libs.versions.ktlint
 
 allprojects {
+    apply(plugin = "org.jlleitschuh.gradle.ktlint")
+    ktlint {
+        version.set(ktlintVersion)
+    }
+
     group = "ru.h1karo.sharecontrol"
     version = projectVersion
 }
