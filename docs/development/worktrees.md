@@ -4,6 +4,18 @@ Keep the main checkout on `release`. Before starting a task and after merging it
 
 The main checkout stores private files in its ignored `.local/` directory. An optional `post-checkout` hook links `.local` in linked worktrees to that directory. Edits to shared files are visible from each checkout. Keep worktrees outside the shared directory so the link does not lead back into the worktree. A fresh clone or CI checkout builds without `.local/` or the hook. Separate clones have separate private files.
 
+## Write the pull request
+
+Before opening a PR, read the full diff from the merge base with the actual target branch to the proposed head (`git diff <target>...HEAD`). Use that diff to write both the title and description. When review changes the scope, update both before merging.
+
+Write the title as one English phrase answering “What will merging this PR change?” Start with a capitalized imperative verb, name the concrete outcome, and omit the commit prefix and final period. Reuse a commit subject only when it independently meets these rules and covers the whole diff. For example, a branch adding Kotlin analysis and coverage reporting could be titled `Add Kotlin quality checks and test coverage to CI`.
+
+Use the [PR template](../../.github/PULL_REQUEST_TEMPLATE.md) for every description, including PRs opened from the command line. Fill in these three sections in English, in order.
+
+- **Summary** — Explain the overall outcome, who it affects and why it matters in one or two sentences.
+- **Changes** — List the material changes in the full diff, grouped by outcome. Include any compatibility impact or migration steps here.
+- **Verification** — Give the commands or manual checks performed and their observed results. Identify relevant checks still pending or skipped and explain why. If no checks ran, say so and give the reason.
+
 ## Install the hook
 
 Use Git Bash on Windows or a shell on macOS or Linux. From the main checkout at a revision you trust, run the following in Bash. Git for Windows needs a filesystem and account that can create native directory symlinks. Windows Developer Mode can provide that permission without elevation.
