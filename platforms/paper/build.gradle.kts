@@ -10,6 +10,7 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     compileOnly(libs.paper.api)
+    testImplementation(libs.paper.api)
 }
 
 val paperApi = libs.versions.paper.get()
@@ -35,6 +36,10 @@ tasks.shadowJar {
 
 tasks.jar {
     enabled = false
+}
+
+tasks.test {
+    systemProperty("sharecontrol.version", project.version.toString())
 }
 
 listOf("verifyOnServer", "verifyDevOnPaper").forEach { taskName ->

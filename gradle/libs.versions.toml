@@ -1,9 +1,13 @@
 [versions]
+junit = "6.1.2"
 kotlin = "2.4.21"
 paper = "26.3.build.265-stable"
 shadow = "9.6.1"
 
 [libraries]
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 
 [plugins]

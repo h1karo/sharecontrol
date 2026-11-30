@@ -1,0 +1,20 @@
+package ru.h1karo.sharecontrol.paper
+
+import org.bukkit.configuration.file.YamlConfiguration
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+internal class PluginDescriptorTest {
+    @Test
+    fun descriptorDefinesThePaperEntryPointAndExpandedVersion() {
+        val descriptorResource = checkNotNull(javaClass.getResourceAsStream("/plugin.yml")) { "Missing plugin.yml" }
+        val descriptor = YamlConfiguration()
+        descriptorResource.bufferedReader().use(descriptor::load)
+
+        assertEquals("ShareControl", descriptor.getString("name"))
+        assertEquals(ShareControlPlugin::class.java.name, descriptor.getString("main"))
+        assertEquals("26.3", descriptor.getString("api-version"))
+
+        assertEquals(System.getProperty("sharecontrol.version"), descriptor.getString("version"))
+    }
+}

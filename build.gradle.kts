@@ -46,3 +46,17 @@ tasks.register("checkShared") {
     description = "Runs checks for the root project and shared modules."
     dependsOn(tasks.check, sharedProjects.map { "${it.path}:check" })
 }
+
+subprojects {
+    pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+        dependencies {
+            add("testImplementation", platform(libs.junit.bom))
+            add("testImplementation", libs.junit.jupiter)
+            add("testRuntimeOnly", libs.junit.platform.launcher)
+        }
+
+        tasks.withType<Test>().configureEach {
+            useJUnitPlatform()
+        }
+    }
+}
