@@ -1,7 +1,7 @@
 [
   {
     "id": "paper",
-    "jar": "ShareControl-Paper.jar",
+    "jar": "ShareControl-Paper26.3.jar",
     "java": 25,
     "versions": ["26.3"]
   }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
@@ -173,7 +173,7 @@ async function run() {
 
     const pluginJar = resolve(jarArgument);
     const options = {
-        cacheDirectory: values['cache-dir'] ? resolve(values['cache-dir']) : undefined,
+        cacheDirectory: values['cache-dir'] ?? process.env.SHARECONTROL_SERVER_CACHE,
         cachedJar: cachedJar ? resolve(cachedJar) : undefined,
     };
     const temporary = await mkdtemp(join(tmpdir(), 'sharecontrol-paper-check-'));
@@ -185,6 +185,9 @@ async function run() {
             const directory = join(temporary, minecraft);
             await mkdir(directory);
             await checkOnMinecraft(minecraft, directory, pluginJar, pluginDigest, version, options);
+        }
+        if (process.env.SHARECONTROL_DIGEST_OUTPUT) {
+            await appendFile(process.env.SHARECONTROL_DIGEST_OUTPUT, `sha256=${pluginDigest}\n`);
         }
     } finally {
         await rm(temporary, { recursive: true, force: true });

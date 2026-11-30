@@ -9,7 +9,7 @@ import { readAdapters, validateAdapters } from '../../../scripts/release/adapter
 import { changedPaths, selectAdapters, validateAdapterInventory } from './adapter-matrix.mjs';
 
 const scriptPath = fileURLToPath(new URL('./adapter-matrix.mjs', import.meta.url));
-const paper = { id: 'paper', jar: 'ShareControl-Paper.jar', java: 25, versions: ['26.3'] };
+const paper = { id: 'paper', jar: 'ShareControl-Paper26.3.jar', java: 25, versions: ['26.3'] };
 const velocity = { id: 'velocity', jar: 'ShareControl-Velocity.jar', java: 25, versions: ['1.21.4', '1.21.5'] };
 
 function runGit(cwd, ...args) {
@@ -63,8 +63,8 @@ test('reads the canonical catalog relative to the module and returns validated d
 test('validates catalog structure, safe names, collisions, and supported versions', () => {
     assert.throws(() => validateAdapters({ include: [paper] }), /top-level array/);
     assert.throws(() => validateAdapters([{ ...paper, id: '../paper' }]), /unsafe adapter id/);
-    assert.throws(() => validateAdapters([{ ...paper, jar: '../ShareControl-Paper.jar' }]), /unsafe JAR filename/);
-    assert.throws(() => validateAdapters([{ ...paper, jar: 'ShareControl-Paper.jar/../other.jar' }]), /unsafe JAR filename/);
+    assert.throws(() => validateAdapters([{ ...paper, jar: `../${paper.jar}` }]), /unsafe JAR filename/);
+    assert.throws(() => validateAdapters([{ ...paper, jar: `${paper.jar}/../other.jar` }]), /unsafe JAR filename/);
     assert.throws(() => validateAdapters([{ ...paper, versions: ['26.3', '26.3'] }]), /more than once/);
     assert.throws(() => validateAdapters([{ ...paper, versions: ['26.3/../../other'] }]), /safe dotted server versions/);
     assert.throws(() => validateAdapters([{ ...paper, versions: new Array(1) }]), /safe dotted server versions/);

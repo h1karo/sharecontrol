@@ -12,12 +12,13 @@ dependencies {
     compileOnly(libs.paper.api)
 }
 
+val paperApi = libs.versions.paper.get()
+val paperApiVersion = checkNotNull(Regex("(\\d+\\.\\d+(?:\\.\\d+)?)\\.build\\.[1-9]\\d*-stable").matchEntire(paperApi)) {
+    "Expected a pinned stable Paper API version, got $paperApi"
+}.groupValues[1]
+
 tasks.processResources {
     val pluginVersion = project.version.toString()
-    val paperApi = libs.versions.paper.get()
-    val paperApiVersion = checkNotNull(Regex("(\\d+\\.\\d+(?:\\.\\d+)?)\\.build\\.[1-9]\\d*-stable").matchEntire(paperApi)) {
-        "Expected a pinned stable Paper API version, got $paperApi"
-    }.groupValues[1]
     inputs.property("pluginVersion", pluginVersion)
     inputs.property("paperApiVersion", paperApiVersion)
     filesMatching("plugin.yml") {
@@ -26,7 +27,7 @@ tasks.processResources {
 }
 
 tasks.shadowJar {
-    archiveFileName.set("ShareControl-Paper.jar")
+    archiveFileName.set("ShareControl-Paper${paperApiVersion}.jar")
     filesMatching("META-INF/*.kotlin_module") {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
     }
@@ -36,15 +37,19 @@ tasks.jar {
     enabled = false
 }
 
-tasks.register<Exec>("verifyDevOnPaper") {
-    group = "verification"
-    description = "Loads the development JAR on each supported Paper version and checks startup and shutdown."
-    val developmentVersion = project.version.toString()
-    val pluginJar = tasks.shadowJar.flatMap { it.archiveFile }
-    inputs.file(pluginJar)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "scripts/release/check-paper.mjs", pluginJar.get().asFile, developmentVersion)
-    doFirst {
-        check(developmentVersion.endsWith("-dev")) { "Expected a development version, got $developmentVersion" }
+listOf("verifyOnServer", "verifyDevOnPaper").forEach { taskName ->
+    tasks.register<Exec>(taskName) {
+        group = "verification"
+        description = "Loads the built JAR on each supported Paper version and checks startup and shutdown."
+        val releaseVersion = providers.gradleProperty("releaseVersion").orNull
+        val expectedVersion = releaseVersion ?: project.version.toString()
+        val expectDevelopment = releaseVersion == null || taskName == "verifyDevOnPaper"
+        val pluginJar = tasks.shadowJar.flatMap { it.archiveFile }
+        inputs.file(pluginJar)
+        workingDir(rootProject.projectDir)
+        commandLine("node", "scripts/release/check-paper.mjs", pluginJar.get().asFile, expectedVersion)
+        doFirst {
+            check(!expectDevelopment || expectedVersion.endsWith("-dev")) { "Expected a development version, got $expectedVersion" }
+        }
     }
 }
