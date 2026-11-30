@@ -9,7 +9,8 @@
       ".local/{plans,briefs}/**",
       ".github/PULL_REQUEST_TEMPLATE*"
     ]
-  }
+  },
+  "includes": ["docs/development/worktrees.md#write-the-pull-request"]
 }
 ---
 # Change Workflow
@@ -21,3 +22,4 @@
 5. For review or PR preparation, identify the base from the request or actual target branch. Include new files that belong to the task. Explain the change in observable behavior and attach check results for that tree state. When release publication is requested, use the verified artifact under the [delivery rules](20-build-and-release.md).
 6. When a shared identifier changes, trace its declarations and consumers, including persisted records, catalogs, fixtures, tests and documentation. Use the [contract drift procedure](../skills/sharecontrol-contract-drift/SKILL.md) when a value crosses files or modules. For a regression, record a reproducible final-state check against the reported starting conditions. If a concurrency or persistence boundary is involved, identify the lifecycle or serialization boundary that the evidence exercised.
 7. For gameplay or administrator-facing changes, select the relevant topic and follow the [product specifications rule](10-product-specifications.md).
+8. When creating or updating a PR, write its title and description from the full diff against its target. Follow the [pull request format](../../docs/development/worktrees.md#write-the-pull-request).
