@@ -4,7 +4,7 @@ ShareControl is designed for shared worlds where Creative builders and Survival 
 
 ## Build and startup boundary
 
-Platform-independent Gradle projects live at the repository root. The current `:core` project lives in `core/`. Server adapters live under `platforms/`, starting with `:paper` in `platforms/paper/`. When introduced, the `:commands`, `:messages` and `:updates` projects will sit alongside `:core`. The [product specifications](../specs/README.md) define the behavior shared across adapters.
+Platform-independent Gradle projects live at the repository root. The current `:core` project lives in `core/`. Server adapters live under `platforms/`, starting with `:paper` in `platforms/paper/`. The independent `:updates` project also lives at the root. The planned `:commands` and `:messages` projects will sit alongside it. The [product specifications](../specs/README.md) define the behavior shared across adapters.
 
 The bootstrap project set is `:core` and `:paper`, built with Kotlin/JVM, the Gradle Wrapper, and JDK 25. `:core` starts empty. `:paper` contains a `plugin.yml` descriptor and a minimal `JavaPlugin` entry point. Its bootstrap behavior covers plugin enable and clean shutdown. As services arrive, the entry point will assemble them through constructors. Paper 26.3 is the first server target.
 
@@ -18,7 +18,7 @@ For block placement, record a mark only after the final event outcome accepts th
 
 ## Module responsibilities and dependencies
 
-The bootstrap contains `:core` and `:paper`. The first gameplay milestone extends those modules with block-mark behavior and inspection. The planned complete module set adds `:commands`, `:messages`, and `:updates` for shared command behavior, localization, and release checks.
+The bootstrap contains `:core` and `:paper`. The first gameplay milestone extends those modules with block-mark behavior and inspection. The `:updates` module supplies compatible release checks. The planned complete module set adds `:commands` and `:messages` for shared command behavior and localization.
 
 | Module | Responsibility |
 | --- | --- |
@@ -26,7 +26,7 @@ The bootstrap contains `:core` and `:paper`. The first gameplay milestone extend
 | `:paper` | Plugin startup and shutdown, construction and registration, event conversion, permission lookup, configuration, world access, PDC codecs, message delivery, and server-thread scheduling. |
 | `:commands` | Shared command tree and scenarios. It checks authorization before looking up targets or calling services, then passes results to message formatting. |
 | `:messages` | Maps typed results to RU/EN catalog keys and formats them for an output context and recipient locale. |
-| `:updates` | Reads release metadata, selects a compatible artifact, performs version checks, coalesces requests, and stores completed results. Its dependencies stay within the JDK and release-client libraries. |
+| `:updates` | Reads release metadata and selects a compatible artifact. A later milestone adds request coalescing and caching. Its dependencies stay within the JDK and release-client libraries. |
 
 The planned complete dependency graph appears below.
 

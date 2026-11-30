@@ -1,0 +1,79 @@
+[
+  {
+    "id": 103,
+    "tag_name": "v1.2.3",
+    "draft": false,
+    "prerelease": false,
+    "body": "Release 1.2.3\n\n<!-- sharecontrol-release-schema: 1 -->",
+    "assets": [
+      {
+        "id": 1003,
+        "name": "sharecontrol-release.json"
+      },
+      {
+        "id": 2003,
+        "name": "ShareControl-Paper.jar"
+      }
+    ]
+  },
+  {
+    "id": 104,
+    "tag_name": "v1.2.4",
+    "draft": false,
+    "prerelease": false,
+    "body": "Release 1.2.4\n\n<!-- sharecontrol-release-schema: 1 -->",
+    "assets": [
+      {
+        "id": 1004,
+        "name": "sharecontrol-release.json"
+      },
+      {
+        "id": 2004,
+        "name": "ShareControl-Paper.jar"
+      }
+    ]
+  },
+  {
+    "id": 102,
+    "tag_name": "v1.2.2",
+    "draft": false,
+    "prerelease": false,
+    "body": "<!-- sharecontrol-release-schema: 1 -->",
+    "assets": [
+      {
+        "id": 1002,
+        "name": "sharecontrol-release.json"
+      },
+      {
+        "id": 2002,
+        "name": "ShareControl-Paper.jar"
+      }
+    ]
+  },
+  {
+    "id": 264,
+    "tag_name": "v2.6.4",
+    "draft": false,
+    "prerelease": false,
+    "body": "Historical release with no compatibility metadata.",
+    "assets": [
+      {
+        "id": 4264,
+        "name": "ShareControl-Paper.jar"
+      }
+    ]
+  },
+  {
+    "id": 125,
+    "tag_name": "v1.2.5-rc.1",
+    "draft": false,
+    "prerelease": true,
+    "body": "<!-- sharecontrol-release-schema: 1 -->",
+    "assets": [
+      {
+        "id": 1005,
+        "name": "sharecontrol-release.json"
+      }
+    ]
+  }
+]

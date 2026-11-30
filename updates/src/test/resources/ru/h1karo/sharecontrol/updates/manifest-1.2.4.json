@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "1.2.4",
+  "channel": "stable",
+  "artifacts": [
+    {
+      "file": "ShareControl-Paper.jar",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "platform": "paper",
+      "minimumJava": 25,
+      "testedEnvironments": [
+        {
+          "minecraftVersion": "26.3",
+          "paperBuild": 266,
+          "javaRuntime": "25.0.1+8-LTS"
+        }
+      ]
+    }
+  ]
+}

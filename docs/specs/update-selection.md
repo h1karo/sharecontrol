@@ -1,0 +1,27 @@
+# Compatible release checks
+
+A check takes the installed ShareControl version, platform, Minecraft version,
+Paper build ID, Java feature version and release channel. The initial target is
+Paper 26.3 build 265 with Java 25 or later on the stable channel.
+
+The release producer attaches `sharecontrol-release.json` and includes
+`<!-- sharecontrol-release-schema: 1 -->` in the GitHub Release body.
+The [sample manifest](../../updates/src/test/resources/ru/h1karo/sharecontrol/updates/manifest-1.2.3.json)
+defines the version 1 field names. Its example digest covers the five UTF-8 bytes
+of `sample`. Each tested environment records one exact
+Minecraft version, build ID and Java runtime. Selection compares the running
+JVM with the artifact's separate `minimumJava` feature number. The release tag must equal
+the manifest version prefixed with `v`. Each declared filename must match an
+uploaded release asset. When GitHub supplies a SHA-256 digest, both sources
+must agree.
+
+A check skips GitHub drafts, prereleases and historical releases that have
+neither the manifest nor the marker. It inspects stable releases in descending
+SemVer order. A valid incompatible release allows the search to continue. An
+incomplete publication or unreadable source encountered before a match returns
+a source failure, so an administrator can distinguish it from a completed
+search that found no compatible build.
+
+For a match newer than the installation, the result identifies the version,
+filename and SHA-256 from the release. An equal or newer installation is current.
+The check reads metadata only.

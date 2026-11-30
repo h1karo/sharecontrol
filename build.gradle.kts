@@ -64,6 +64,7 @@ allprojects {
 dependencies {
     kover(project(":core"))
     kover(project(":paper"))
+    kover(project(":updates"))
 }
 
 val platformsDirectory = rootDir.resolve("platforms").toPath()
