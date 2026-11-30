@@ -1,6 +1,7 @@
 [versions]
 detekt = "2.0.0-alpha.7"
 junit = "6.1.2"
+kover = "0.9.11"
 ktlint = "1.8.0"
 ktlintGradle = "14.2.0"
 kotlin = "2.4.21"
@@ -15,6 +16,7 @@ paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 
 [plugins]
 detekt = { id = "dev.detekt", version.ref = "detekt" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }

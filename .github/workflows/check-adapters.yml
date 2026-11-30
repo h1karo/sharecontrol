@@ -35,6 +35,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - name: Generate Kotlin coverage report
+        id: coverage
+        env:
+          CHECK_SHARED: ${{ matrix.checkShared }}
+          ADAPTER: ${{ matrix.id }}
+        run: |
+          if [[ "$CHECK_SHARED" == true ]]; then
+            ./gradlew :koverXmlReport :koverHtmlReport
+            echo "path=build/reports/kover" >> "$GITHUB_OUTPUT"
+          else
+            ./gradlew ":$ADAPTER:koverXmlReport" ":$ADAPTER:koverHtmlReport"
+            echo "path=platforms/$ADAPTER/build/reports/kover" >> "$GITHUB_OUTPUT"
+          fi
       - name: Run ktlint, detekt, JUnit and server verification
         id: verify
         env:
@@ -42,6 +55,12 @@ jobs:
           CHECK_SHARED: ${{ matrix.checkShared }}
           RELEASE_VERSION: ${{ inputs.release-version }}
         run: bash .github/scripts/release/verify.sh
+      - name: Upload Kotlin coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.id }}
+          path: ${{ steps.coverage.outputs.path }}
+          if-no-files-found: error
       - name: Upload the verified JAR
         if: inputs.release-version != ''
         id: upload

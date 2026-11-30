@@ -1,5 +1,6 @@
 plugins {
     base
+    alias(libs.plugins.kover)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.detekt) apply false
     alias(libs.plugins.kotlin.jvm) apply false
@@ -57,6 +58,11 @@ allprojects {
     version = projectVersion
 }
 
+dependencies {
+    kover(project(":core"))
+    kover(project(":paper"))
+}
+
 val platformsDirectory = rootDir.resolve("platforms").toPath()
 val sharedProjects = subprojects.filterNot { it.projectDir.toPath().startsWith(platformsDirectory) }
 tasks.register("checkShared") {
@@ -68,6 +74,7 @@ tasks.register("checkShared") {
 subprojects {
     pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
         apply(plugin = "dev.detekt")
+        apply(plugin = "org.jetbrains.kotlinx.kover")
 
         tasks.named("check") {
             dependsOn("detektMain", "detektTest")
@@ -81,6 +88,19 @@ subprojects {
 
         tasks.withType<Test>().configureEach {
             useJUnitPlatform()
+            if (File.separatorChar == '\\' && temporaryDir.path.any { it.code > 127 }) {
+                // Windows can lose non-ASCII characters in absolute paths passed as Java agent options.
+                doFirst {
+                    val provider = jvmArgumentProviders.single { it is Named && it.name == "koverArgumentsProvider" }
+                    val arguments =
+                        provider.asArguments().map { argument ->
+                            val settings = File(argument.substringAfter("=file:")).relativeTo(workingDir)
+                            "${argument.substringBefore("=file:")}=file:$settings"
+                        }
+                    jvmArgumentProviders.remove(provider)
+                    jvmArgs(arguments)
+                }
+            }
         }
     }
 }

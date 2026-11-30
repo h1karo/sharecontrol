@@ -2,7 +2,7 @@
 
 All Kotlin/JVM modules use JUnit Jupiter. Put tests under the module's `src/test/kotlin`. Run `./gradlew test` for all modules or `./gradlew :paper:test` for the Paper adapter. [Release criteria](../release/criteria.md)
 
-CI runs each selected adapter's `check` and verifies its JAR on the supported server. Shared changes and release tags also run `:checkShared` once for the root and shared modules. Each Kotlin module's `check` runs JUnit, ktlint and detekt, including type-aware analysis of production and test code. Run `./gradlew ktlintFormat` to apply formatting locally.
+CI runs each selected adapter's `check` and verifies its JAR on the supported server. Shared changes and release tags also run `:checkShared` once for the root and shared modules. Each Kotlin module's `check` runs JUnit, ktlint and detekt, including type-aware analysis of production and test code. CI also uploads Kover HTML and XML coverage reports, scoped to the selected adapter or aggregated across modules when shared code changes. Run `./gradlew check` to check all modules, `./gradlew :koverHtmlReport :koverXmlReport` for combined coverage, or `./gradlew ktlintFormat` to apply formatting locally.
 
 For a stage-readiness claim, compare evidence with every acceptance criterion in that stage. For an isolated change, cover the affected caller-visible contracts.
 
