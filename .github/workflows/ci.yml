@@ -42,6 +42,7 @@ jobs:
         run: |
           if [ "$FROM_SHA" = "$TO_SHA" ]; then exit 0; fi
           npm ci --ignore-scripts
+          node --test scripts/commitlint.test.mjs
           if [ "$FROM_SHA" != "0000000000000000000000000000000000000000" ]; then
             npm run commitlint -- --from "$FROM_SHA" --to "$TO_SHA"
           else
