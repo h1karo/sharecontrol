@@ -1,6 +1,6 @@
 # Container access
 
-Planned for the profile and transfer milestone. [Development status](../../README.md#development-status)
+Planned for the profile and transfer milestone. [Release criteria](../release/criteria.md#profile-and-transfer-gate)
 
 ## Opening a chest
 
