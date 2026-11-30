@@ -261,6 +261,31 @@ internal class WorldPolicyConfigReaderTest {
     }
 
     @Test
+    fun wrongPolicyCollectionsAreReportedWithoutRenderingTheirContents() {
+        val wrongValues =
+            listOf(
+                "[list-diagnostic-content]" to "list-diagnostic-content",
+                "{key: map-diagnostic-content}" to "map-diagnostic-content",
+            )
+
+        for ((yamlValue, diagnosticContent) in wrongValues) {
+            val failure =
+                assertInvalid(
+                    """
+                    config-version: 1
+                    defaults:
+                      marked-block-break: $yamlValue
+                    worlds: {}
+                    """.trimIndent(),
+                )
+
+            assertEquals("defaults.marked-block-break", failure.path)
+            assertTrue(failure.message.orEmpty().contains("expected a string"))
+            assertFalse(failure.message.orEmpty().contains(diagnosticContent))
+        }
+    }
+
+    @Test
     fun recoverySnapshotProtectsMarksAndSuspendsCreativeAdmission() {
         val recovery = WorldPolicySnapshot.recovery()
 

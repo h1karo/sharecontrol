@@ -8,6 +8,8 @@ import ru.h1karo.sharecontrol.paper.access.BukkitPermissionRegistrar
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
 import ru.h1karo.sharecontrol.paper.bootstrap.CreativeAdmission
+import ru.h1karo.sharecontrol.paper.bootstrap.SavedPlayerMode
+import ru.h1karo.sharecontrol.paper.bootstrap.readInitialPlayerMode
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigException
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.config.WorldPolicySnapshot
@@ -36,7 +38,14 @@ class ShareControlPlugin : JavaPlugin() {
     }
 
     private fun registerCreativeAdmission() {
-        server.pluginManager.registerEvents(CreativeAdmission { activeSettings.creativeAdmissionEnabled }, this)
+        val admission =
+            CreativeAdmission(
+                { activeSettings.creativeAdmissionEnabled },
+                { server.readInitialPlayerMode() },
+                SavedPlayerMode(server.levelDirectory, server.onlineMode),
+                logger,
+            )
+        server.pluginManager.registerEvents(admission, this)
     }
 
     private fun loadInitialSettings(reader: WorldPolicyConfigReader): WorldPolicySnapshot =

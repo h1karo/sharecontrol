@@ -124,13 +124,15 @@ class WorldPolicyConfigReader {
     ): BlockRules {
         val breakPolicy =
             if ("marked-block-break" in section) {
+                val pathToPolicy = "$path.marked-block-break"
                 val value =
                     section["marked-block-break"]
-                        ?: invalid("$path.marked-block-break", "cannot be null")
-                when (value) {
+                        ?: invalid(pathToPolicy, "cannot be null")
+                val policyName = value as? String ?: invalid(pathToPolicy, "expected a string")
+                when (policyName) {
                     "protect" -> MarkedBlockBreakPolicy.PROTECT
                     "dismantle-without-rewards" -> MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS
-                    else -> invalid("$path.marked-block-break", "unsupported value '$value'")
+                    else -> invalid(pathToPolicy, "unsupported value '$policyName'")
                 }
             } else {
                 inheritedBreakPolicy
