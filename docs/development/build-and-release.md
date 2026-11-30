@@ -12,9 +12,18 @@ Each entry in the [adapter matrix](../../platforms/adapters.json) names a Gradle
 
 Changes to shared modules such as `core/`, `messages/`, `updates/` and `commands/`, or to common build infrastructure, select every adapter. Changes confined to an adapter select its own versions. Changes confined to `docs/` or the root README run only the repository checks. To add an adapter, register its Gradle project as `:<id>` in `platforms/<id>/` and list its JAR and supported versions in the matrix. Its `verifyOnServer` task builds the JAR and runs `scripts/release/check-<id>.mjs` on each supported server. CI shares the server build between both plugin versions through `SHARECONTROL_SERVER_CACHE`. On success, the verifier writes `sha256=<tested JAR digest>` to `SHARECONTROL_DIGEST_OUTPUT` when set.
 
+### Local Paper checks
+
+With JDK 25 and Node.js 24 on your path, run these commands from the repository root.
+
+1. Run `./gradlew check :paper:verifyOnServer` to check all modules and verify that Paper enables the development JAR and shuts down cleanly.
+2. Run `./gradlew -PreleaseVersion=3.0.0 :paper:verifyOnServer` to repeat the server check with a JAR built as version `3.0.0`.
+
+See the [testing conventions](testing.md) for how CI selects module checks.
+
 ## Tagged releases
 
-The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in the history of `release`. A pull request tests the development JAR and sample release `3.0.0` for each selected adapter in the same checkout. To run the same Paper checks locally, use `./gradlew check :paper:verifyOnServer` for the development build and `./gradlew -PreleaseVersion=3.0.0 :paper:verifyOnServer` for the sample release. Both commands require JDK 25 and Node.js 24 on your path.
+The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in the history of `release`. A pull request tests the development JAR and sample release `3.0.0` for each selected adapter in the same checkout.
 
 CI checks commit messages, documentation and development builds on pull requests and pushes to `release`. A tag run validates the tag, verifies the full adapter matrix and publishes one tested JAR and one SHA-256 file per adapter in the same GitHub Release. For Paper, download both files to the same directory and run `sha256sum --check ShareControl-Paper26.3.jar.sha256`.
 
