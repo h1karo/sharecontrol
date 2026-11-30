@@ -28,7 +28,9 @@ jobs:
         with:
           node-version: '24'
       - name: Check Kotlin license headers
-        run: node .github/scripts/check-kotlin-headers.mjs
+        uses: apache/skywalking-eyes/header@a196742f472feaffafea537ce5a2a4c3c53a8de4 # v0.9.0
+        with:
+          token: ''
       - name: Check documentation and agent instructions
         run: |
           node .ai/tools/check.mjs

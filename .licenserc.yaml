@@ -1,0 +1,13 @@
+header:
+  paths:
+    - "**/*.kt"
+    - "**/*.kts"
+  license-location-threshold: 1
+  license:
+    copyright-owner: ShareControl
+    content: |
+      SPDX-FileCopyrightText: [year] [owner]
+      SPDX-License-Identifier: GPL-3.0-or-later
+    pattern: |
+      ^SPDX-FileCopyrightText: .+?
+      SPDX-License-Identifier: GPL-3\.0-or-later( |$)
