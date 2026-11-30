@@ -1,0 +1,43 @@
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    target-branch: release
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: build
+      include: scope
+    pull-request-branch-name:
+      prefix: chore
+      separator: /
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: release
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: ci
+      include: scope
+    pull-request-branch-name:
+      prefix: ci
+      separator: /
+
+  - package-ecosystem: npm
+    directory: /
+    target-branch: release
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: build
+      include: scope
+    pull-request-branch-name:
+      prefix: chore
+      separator: /
