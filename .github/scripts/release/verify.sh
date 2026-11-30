@@ -3,11 +3,11 @@ set -euo pipefail
 
 export SHARECONTROL_SERVER_CACHE="$RUNNER_TEMP/sharecontrol-servers"
 checks=(":$ADAPTER:check")
+if [[ "$CHECK_SHARED" == true ]]; then
+  checks+=(:checkShared)
+fi
 
 if [[ "$GITHUB_REF_TYPE" != tag ]]; then
-  if [[ "$CHECK_SHARED" == true ]]; then
-    checks+=(:checkShared)
-  fi
   if [[ -f "scripts/release/check-$ADAPTER.test.mjs" ]]; then
     node --test "scripts/release/check-$ADAPTER.test.mjs"
   fi
