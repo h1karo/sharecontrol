@@ -232,6 +232,12 @@ test("project routes cover the planned Gradle release and design documents", () 
   assert.ok(plugin.output.includes(rulePath("34-runtime-and-updates.md")), plugin.output);
   assert.ok(plugin.output.includes(rulePath("30-kotlin-and-modules.md")), plugin.output);
 
+  const buildScript = runProject("select", "--file", "build.gradle.kts");
+  assert.equal(buildScript.status, 0, buildScript.output);
+  for (const name of ["20-build-and-release.md", "30-kotlin-and-modules.md"]) {
+    assert.ok(buildScript.output.includes(rulePath(name)), buildScript.output);
+  }
+
   const roadmap = runProject("select", "--file", "ROADMAP.md");
   assert.equal(roadmap.status, 0, roadmap.output);
   for (const name of ["20-build-and-release.md", "40-testing-and-review.md", "60-change-workflow.md"]) {

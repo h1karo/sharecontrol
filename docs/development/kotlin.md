@@ -2,6 +2,40 @@
 
 Use these conventions for Kotlin/JVM code in the modules included by the Gradle build. The [architecture](../architecture/README.md) describes their intended responsibilities and the [code map](../../.ai/metadata/20-code-map.md) identifies the entry points.
 
+## Readability
+
+Apply these conventions to new or changed Kotlin source, tests and Gradle Kotlin DSL scripts.
+
+### Control flow and spacing
+
+- Use braces for standalone `if`, `for`, `while` and `do` bodies. Put the opening brace at the end of the header and the body on the following line, even for a single statement. Keep `else`, `catch`, `finally` and the closing `while` of a `do` loop attached to their construct.
+- After a standalone control-flow construct, leave one blank line if another statement follows in the same block. Before the construct, separate it from the previous statement unless one or two adjacent statements directly prepare it. Always keep the blank line between completed constructs, including consecutive guards or loops. Put the blank line before any comment belonging to the next step.
+- Use one blank line when the operation changes purpose, for example between validating input, reading a block mark and applying the decision. Keep statements that perform one step together. An `if`, `when` or `try` used as a value, a trailing lambda and an Elvis exit such as `val target = findTarget() ?: return` follow the layout of the surrounding expression.
+
+### Conditions and evaluation order
+
+- Keep Boolean checks in conditions, return values, assignments and lambdas simple enough for one line of at most 120 characters, including indentation and surrounding syntax. Use at most three short predicates, counting checks joined by `&&` or `||` across parentheses. Refactor at either limit if the expression would grow further, or earlier if mixed operators hide which rule takes precedence.
+- Give a group of checks a name that says what it decides. Use successive guards for alternatives that lead to the same early exit. If a body can continue, splitting the alternatives into independent branches could run it twice. Put an overriding case ahead of the general case when that is the required decision order.
+- Preserve which calls and property getters run, how often and in what order. Keep a lookup after its permission, null or type check so short-circuiting and smart casts still apply. Kotlin's Boolean `and` and `or` evaluate both operands. Keep operations inside the same exception, cancellation, resource and lock boundaries, including the order of lock acquisition.
+
+For example, a command that needs a target can express the permission check before the lookup. A denied call then performs no target lookup.
+
+```kotlin
+if (!canInspect(sender)) {
+    return
+}
+
+val target = findTarget(sender) ?: return
+inspect(target)
+```
+
+### Declarations and calls
+
+- Group related properties, operations and their helpers by purpose. Keep accessors with their property and annotations and KDoc with their declaration. Kotlin evaluates property initializers and `init` blocks in source order. Preserve that order when arranging a class. Keep parameter names and positions stable for callers of an existing primary constructor.
+- Keep short signatures, calls and chains on one line when ktlint permits it. When a parameter or argument list spans lines, put one entry per line with the closing parenthesis on the next line. For calls to Kotlin functions or constructors, name arguments when adjacent values of the same type would otherwise be hard to distinguish.
+- For a multiline call chain, start each continuation with `.` or `?.`. When a chain changes purpose, or a call contains several nested constructors or transformations, extract a `val` close to its use and name the intermediate result.
+- Expand a lambda into separate steps if it both decides and applies an effect. Give nested lambda parameters explicit names when `it` becomes ambiguous. Split nested scope functions if the reader would need to work out which `this` a call uses.
+
 ## Types, dependencies, and ownership
 
 - Use Kotlin types to express meaningful states and outcomes. Represent a valid missing value separately from a failed read when callers must make different decisions. Prefer exhaustive `when` expressions for fixed outcome sets and handle each outcome at its consumers.

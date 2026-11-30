@@ -10,7 +10,7 @@ For a file or command, use `node .ai/tools/routing.mjs select --file platforms/p
 | Changing agent instructions, metadata, skills, routing or validation | [Maintaining agent instructions](05-instruction-maintenance.md) |
 | Changing or implementing an agreed player- or administrator-visible product behavior | [Product Specifications](10-product-specifications.md) |
 | JDK, dependencies, Gradle builds, Paper packaging, CI, compatibility or release delivery | [Build, Compatibility, and Release](20-build-and-release.md) |
-| Kotlin code, packages, module boundaries, failure contracts, state ownership or service wiring | [Kotlin and Module Boundaries](30-kotlin-and-modules.md) |
+| Kotlin code and readability, packages, module boundaries, failure contracts, state ownership or service wiring | [Kotlin and Module Boundaries](30-kotlin-and-modules.md) |
 | Game actions, event cancellation, drops, experience or indirect mechanics | [Game Events and Outcomes](31-game-events.md) |
 | Block marks, inventory snapshots, stored formats, data migration or recovery | [Storage and Profiles](32-storage-and-profiles.md) |
 | Command input, permissions, catalogues, formatting or message delivery | [Commands, Permissions, and Messages](33-commands-and-messages.md) |
