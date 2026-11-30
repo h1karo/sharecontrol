@@ -1,6 +1,7 @@
 plugins {
     base
     alias(libs.plugins.ktlint)
+    alias(libs.plugins.detekt) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.shadow) apply false
 }
@@ -66,6 +67,12 @@ tasks.register("checkShared") {
 
 subprojects {
     pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+        apply(plugin = "dev.detekt")
+
+        tasks.named("check") {
+            dependsOn("detektMain", "detektTest")
+        }
+
         dependencies {
             add("testImplementation", platform(libs.junit.bom))
             add("testImplementation", libs.junit.jupiter)

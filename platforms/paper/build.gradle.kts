@@ -36,7 +36,8 @@ tasks.shadowJar {
 }
 
 tasks.jar {
-    enabled = false
+    // Gradle uses the thin JAR on the test analysis classpath.
+    destinationDirectory.set(layout.buildDirectory.dir("intermediates/jar"))
 }
 
 tasks.test {

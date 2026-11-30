@@ -2,7 +2,7 @@
 
 All Kotlin/JVM modules use JUnit Jupiter. Put tests under the module's `src/test/kotlin`. Run `./gradlew test` for all modules or `./gradlew :paper:test` for the Paper adapter. [Release criteria](../release/criteria.md)
 
-Run `./gradlew ktlintFormat` to apply formatting locally.
+Each Kotlin module's `check` runs JUnit, ktlint and detekt, including type-aware analysis of production and test code. Run `./gradlew ktlintFormat` to apply formatting locally.
 
 For a stage-readiness claim, compare evidence with every acceptance criterion in that stage. For an isolated change, cover the affected caller-visible contracts.
 
