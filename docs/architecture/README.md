@@ -6,7 +6,7 @@ ShareControl is designed for shared worlds where Creative builders and Survival 
 
 Platform-independent Gradle projects live at the repository root. The current `:core` project lives in `core/`. Server adapters live under `platforms/`, starting with `:paper` in `platforms/paper/`. When introduced, the `:commands`, `:messages` and `:updates` projects will sit alongside `:core`. The [product specifications](../specs/README.md) define the behavior shared across adapters.
 
-The bootstrap project set is `:core` and `:paper`, built with Kotlin/JVM, the Gradle Wrapper, and JDK 25. `:core` starts empty. `:paper` contains a `plugin.yml` descriptor and a minimal `JavaPlugin` entry point. Its bootstrap behavior covers plugin enable and clean shutdown. As services arrive, the entry point will assemble them through constructors. Paper 26.3 is the first server target.
+The project builds `:core` and `:paper` with Kotlin/JVM, the Gradle Wrapper and JDK 25. The Paper entry point loads an immutable world-policy snapshot, assembles permission services and registers the Creative admission listener. A cold start with invalid settings selects the recovery snapshot. [World policy](../specs/world-policy.md)
 
 The first server check loads the packaged plugin on the selected Paper 26.3 build with Java 25 and confirms clean shutdown. The first gameplay milestone follows that bootstrap. It adds Creative block marks, the two marked-block break policies, persisted inspection through `/sc inspect`, and the storage and rule code needed for those outcomes. Later milestones add structure integrity, profile transitions, restrictions, configuration, localization, and update checks.
 
@@ -22,7 +22,7 @@ The bootstrap contains `:core` and `:paper`. The first gameplay milestone extend
 
 | Module | Responsibility |
 | --- | --- |
-| `:core` | The initial project is empty. As gameplay arrives, it owns shared values, game rules, permission identifiers and defaults, storage contracts, and typed operation results. Its runtime dependencies stay within Kotlin and the JDK. |
+| `:core` | Owns world identity, block policies, material eligibility and action permission contracts. Later gameplay features add storage contracts and operation results. Its runtime dependencies stay within Kotlin and the JDK. |
 | `:paper` | Plugin startup and shutdown, construction and registration, event conversion, permission lookup, configuration, world access, PDC codecs, message delivery, and server-thread scheduling. |
 | `:commands` | Shared command tree and scenarios. It checks authorization before looking up targets or calling services, then passes results to message formatting. |
 | `:messages` | Maps typed results to RU/EN catalog keys and formats them for an output context and recipient locale. |

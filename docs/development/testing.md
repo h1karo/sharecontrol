@@ -85,3 +85,20 @@ Choose collaborators from the claim the test makes. Keep the subject real and ar
 Verify exact call counts or order when the requirement includes them, such as a forbidden lookup or exactly one delivery. For a value-returning workflow, assert its result or final state first.
 
 Observe the same operation that production code calls. For example, when a join notification should be silent, arrange an eligible cached update, deny notification permission and check delivery for that player. Grant permission in a control case and verify that the same observer sees exactly one notice.
+
+## World policy on Paper
+
+Use JDK 25 and Node from the build environment. Run the Wrapper checks and build the installable JAR. From the repository root, create a fresh disposable server using the same download and digest check as the release launcher.
+
+```sh
+./gradlew check :paper:shadowJar
+node --input-type=module -e "import {mkdir,copyFile} from 'node:fs/promises'; import {getPaperJar} from './scripts/release/paper-server.mjs'; const dir='.local/tmp/world-policy-test'; await mkdir('.local/tmp',{recursive:true}); await mkdir(dir); await mkdir(dir+'/plugins'); console.log(await getPaperJar('26.3', dir+'/paper.jar')); await copyFile('platforms/paper/build/libs/ShareControl-Paper26.3.jar',dir+'/plugins/ShareControl.jar');"
+```
+
+In the new directory, accept the Minecraft EULA in `eula.txt` and set `server-ip=127.0.0.1`, an available `server-port`, `max-players=2` and `force-gamemode=false` in `server.properties`. Run `java -Xmx1G -jar paper.jar --nogui` there. Wait for readiness and allowlist two test accounts from the console.
+
+1. With the generated configuration, join both players. Give the first player 17 emeralds, select Creative for that player from the console and leave the second in Survival. Record the first player's slots and stacks with `data get entity <player> Inventory`. Disconnect both and stop the server.
+2. Change `config-version` to 99. Restart with the same world and JAR. Check that the log identifies the version and the file still contains 99. Reconnect both players. Confirm the Creative player is disconnected and the Survival player can play. Request Creative for the Survival player and use `execute if entity @a[name=<player>,gamemode=survival] run say still-survival` to check the final mode.
+3. Stop, restore version 1 and restart. Rejoin with the first player and compare the saved Creative mode and every inventory slot to step 1. Switch the second player into Creative and confirm their final mode.
+
+For later block scenarios, use the same two players. Record block state with `execute if block`, item entities with `data get entity` on each nearby drop, player XP with `experience query`, and both inventories before and after the action. When testing cancellation, install a separate test plugin in the disposable server that cancels only the selected placement or break at HIGH priority. Repeat once with the listener disabled as a control. Keep the fixture plugin outside ShareControl's installable JAR.
