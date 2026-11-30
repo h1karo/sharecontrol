@@ -20,6 +20,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Lint GitHub Actions workflows
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
