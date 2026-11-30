@@ -9,11 +9,13 @@ The release producer attaches `sharecontrol-release.json` and includes
 The [sample manifest](../../updates/src/test/resources/ru/h1karo/sharecontrol/updates/manifest-1.2.3.json)
 defines the version 1 field names. Its example digest covers the five UTF-8 bytes
 of `sample`. Each tested environment records one exact
-Minecraft version, build ID and Java runtime. Selection compares the running
+Minecraft version, build ID and Java runtime. The `javaRuntime` string uses the JDK
+`Runtime.Version` format, for example `25.0.5.1+2-LTS`. Selection compares the running
 JVM with the artifact's separate `minimumJava` feature number. The release tag must equal
-the manifest version prefixed with `v`. Each declared filename must match an
-uploaded release asset. When GitHub supplies a SHA-256 digest, both sources
-must agree.
+the manifest version prefixed with `v`. Each declared filename must match a
+release asset. GitHub must report the manifest and each declared file as `uploaded`
+with a positive byte size. JSON field names must be unique within each object.
+When GitHub supplies a SHA-256 digest, both sources must agree.
 
 A check skips GitHub drafts, prereleases and historical releases that have
 neither the manifest nor the marker. It inspects stable releases in descending

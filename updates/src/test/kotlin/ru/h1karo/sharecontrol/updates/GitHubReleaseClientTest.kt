@@ -1,12 +1,16 @@
 package ru.h1karo.sharecontrol.updates
 
 import com.google.gson.JsonArray
+import com.google.gson.JsonNull
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.IOException
 import java.net.URI
 
@@ -134,6 +138,83 @@ internal class GitHubReleaseClientTest {
 
         assertInstanceOf(SelectionResult.Unavailable::class.java, clientWith(missingJarPage).check(input))
         assertInstanceOf(SelectionResult.Unavailable::class.java, clientWith(invalidDigestPage).check(input))
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "ShareControl-Paper.jar, missing",
+        "ShareControl-Paper.jar, null",
+        "ShareControl-Paper.jar, starter",
+        "sharecontrol-release.json, missing",
+        "sharecontrol-release.json, null",
+        "sharecontrol-release.json, starter",
+    )
+    fun incompleteUploadBlocksFallback(
+        file: String,
+        state: String,
+    ) {
+        val page =
+            changedReleases { releases ->
+                val asset =
+                    releaseFor(releases, "v1.2.4")
+                        .getAsJsonArray("assets")
+                        .single { it.asJsonObject.get("name").asString == file }
+                        .asJsonObject
+                when (state) {
+                    "missing" -> asset.remove("state")
+                    "null" -> asset.add("state", JsonNull.INSTANCE)
+                    else -> asset.addProperty("state", state)
+                }
+            }
+
+        assertInstanceOf(SelectionResult.Unavailable::class.java, clientWith(page).check(input))
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [265, 266])
+    fun emptyJarBlocksSelectionAndFallback(serverBuild: Int) {
+        val page =
+            changedReleases { releases ->
+                val jar =
+                    releaseFor(releases, "v1.2.4")
+                        .getAsJsonArray("assets")
+                        .single { it.asJsonObject.get("name").asString == "ShareControl-Paper.jar" }
+                        .asJsonObject
+                jar.addProperty("size", 0)
+            }
+        val request = input.copy(paperBuild = serverBuild)
+        val expected = if (serverBuild == 266) "1.2.4" else "1.2.3"
+        val control = assertInstanceOf(SelectionResult.Update::class.java, clientWith().check(request))
+        assertEquals(expected, control.version)
+        assertInstanceOf(SelectionResult.Unavailable::class.java, clientWith(page).check(request))
+    }
+
+    @ParameterizedTest
+    @CsvSource("2, 1", "1, 2")
+    fun conflictingSchemaFieldsBlockFallback(
+        first: Int,
+        last: Int,
+    ) {
+        val field = "\"schemaVersion\""
+        val json = manifest("1.2.4").replace("$field:1", "$field:$first,$field:$last")
+        val result = clientWith(overrides = mapOf(1004L to json)).check(input)
+        assertInstanceOf(SelectionResult.Unavailable::class.java, result)
+    }
+
+    @Test
+    fun duplicateNestedFieldsBlockFallback() {
+        val field = "\"paperBuild\""
+        val json = manifest("1.2.4").replace("$field:266", "$field:265,$field:266")
+        val result = clientWith(overrides = mapOf(1004L to json)).check(input)
+        assertInstanceOf(SelectionResult.Unavailable::class.java, result)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [265, 266])
+    fun placeholderRuntimeBlocksSelectionAndFallback(serverBuild: Int) {
+        val json = manifest("1.2.4").replace("25.0.1+8-LTS", "unknown")
+        val result = clientWith(overrides = mapOf(1004L to json)).check(input.copy(paperBuild = serverBuild))
+        assertInstanceOf(SelectionResult.Unavailable::class.java, result)
     }
 
     @Test

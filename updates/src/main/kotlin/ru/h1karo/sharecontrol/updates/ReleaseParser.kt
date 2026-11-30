@@ -3,12 +3,9 @@ package ru.h1karo.sharecontrol.updates
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParseException
-import com.google.gson.JsonParser
-import com.google.gson.Strictness
-import com.google.gson.stream.JsonReader
-import java.io.StringReader
 import java.security.MessageDigest
+
+private const val MANIFEST_ASSET = "sharecontrol-release.json"
 
 internal class Listing(
     val tag: String,
@@ -16,13 +13,22 @@ internal class Listing(
     assetElements: JsonArray,
 ) {
     // Older releases need no asset validation once a newer compatible release has been selected.
-    val assets: Map<String, Asset> by lazy { assetElements.parseAssets() }
+    private val assets by lazy { assetElements.parseAssets() }
+    val manifestAsset by lazy { publishedAsset(MANIFEST_ASSET) }
+
+    fun publishedAsset(name: String): Asset {
+        val asset = requireNotNull(assets[name]) { "Release $tag is missing $name" }
+        require(asset.requiredString("state") == "uploaded") { "$name in $tag is not fully uploaded" }
+        require(asset.requiredLong("size") > 0) { "$name in $tag is empty" }
+        val id = asset.requiredLong("id")
+        require(id > 0) { "Invalid asset ID for $name in $tag" }
+        return Asset(id, asset.optionalString("digest"))
+    }
 }
 
 internal data class Asset(
     val id: Long,
     val digest: String?,
-    val state: String?,
 )
 
 internal data class ReleasePage(
@@ -31,7 +37,6 @@ internal data class ReleasePage(
 )
 
 internal object ReleaseParser {
-    private const val MANIFEST_ASSET = "sharecontrol-release.json"
     private const val EXPECTED_MARKER = "<!-- sharecontrol-release-schema: 1 -->"
     private const val SCHEMA_VERSION = 1
     private val markerPattern = Regex("<!--\\s*sharecontrol-release-schema:\\s*([^>]*)-->")
@@ -39,7 +44,7 @@ internal object ReleaseParser {
     fun listings(json: String): List<Listing> = page(json).listings
 
     fun page(json: String): ReleasePage {
-        val releases = parseJson(json).asJsonArray("release response")
+        val releases = parseReleaseJson(json).asJsonArray("release response")
         val listings =
             releases.mapNotNull { element ->
                 val release = element.asJsonObject("release")
@@ -73,17 +78,11 @@ internal object ReleaseParser {
             "Release producer marker is unsupported or malformed"
         }
 
-        val manifestAsset =
-            listing.assets[MANIFEST_ASSET]
-                ?: throw IllegalArgumentException("Release manifest asset is missing")
-        require(manifestAsset.state == null || manifestAsset.state == "uploaded") {
-            "Release manifest asset is not fully uploaded"
-        }
-        manifestAsset.digest?.let { digest ->
+        listing.manifestAsset.digest?.let { digest ->
             val hash = MessageDigest.getInstance("SHA-256").digest(json.toByteArray()).toHexString()
             require(digestMatches(digest, hash)) { "Manifest and release asset digests conflict" }
         }
-        val root = parseJson(json).asJsonObject("release manifest")
+        val root = parseReleaseJson(json).asJsonObject("release manifest")
         require(root.requiredInt("schemaVersion") == SCHEMA_VERSION) {
             "Release manifest schema is unsupported"
         }
@@ -124,20 +123,6 @@ internal object ReleaseParser {
             else -> null
         }
     }
-
-    private fun parseJson(json: String): JsonElement =
-        try {
-            JsonReader(StringReader(json)).use { reader ->
-                reader.strictness = Strictness.STRICT
-                JsonParser.parseReader(reader).also {
-                    require(reader.peek() == com.google.gson.stream.JsonToken.END_DOCUMENT) {
-                        "Release metadata has trailing JSON content"
-                    }
-                }
-            }
-        } catch (exception: JsonParseException) {
-            throw IllegalArgumentException("Release metadata is not valid JSON", exception)
-        }
 }
 
 private fun JsonObject.parseArtifact(listing: Listing): Artifact {
@@ -156,36 +141,26 @@ private fun JsonObject.parseArtifact(listing: Listing): Artifact {
             val javaRuntime = environment.requiredString("javaRuntime")
             require(minecraftVersion.isNotBlank()) { "Tested Minecraft version is empty" }
             require(paperBuild > 0) { "Tested Paper build ID is invalid" }
-            require(javaRuntime.isNotBlank()) { "Tested Java runtime is empty" }
+            Runtime.Version.parse(javaRuntime)
             TestedEnvironment(minecraftVersion, paperBuild, javaRuntime)
         }
     require(environments.isNotEmpty()) { "Artifact has no tested environments" }
     if (platform == "paper") {
         require(file == PAPER_ARTIFACT) { "Paper artifact filename is invalid" }
     }
-    val releaseAsset =
-        listing.assets[file]
-            ?: throw IllegalArgumentException("Declared artifact '$file' is missing from the release")
-    require(releaseAsset.state == null || releaseAsset.state == "uploaded") {
-        "Declared release asset is not fully uploaded"
-    }
-    releaseAsset.digest?.let { digest ->
+    listing.publishedAsset(file).digest?.let { digest ->
         require(digestMatches(digest, sha256)) { "Manifest and release asset digests conflict" }
     }
     return Artifact(file, sha256.lowercase(), platform, minimumJava, environments)
 }
 
-private fun JsonArray.parseAssets(): Map<String, Asset> {
-    val assets = linkedMapOf<String, Asset>()
+private fun JsonArray.parseAssets(): Map<String, JsonObject> {
+    val assets = linkedMapOf<String, JsonObject>()
     forEach { assetElement ->
         val asset = assetElement.asJsonObject("release asset")
         val name = asset.requiredString("name")
         require(name.isNotBlank()) { "Release asset name is empty" }
-        val id = asset.requiredLong("id")
-        require(id > 0) { "Invalid asset ID for $name" }
-        val digest = asset.optionalString("digest")
-        val state = asset.optionalString("state")
-        require(assets.putIfAbsent(name, Asset(id, digest, state)) == null) {
+        require(assets.putIfAbsent(name, asset) == null) {
             "Release contains duplicate asset '$name'"
         }
     }

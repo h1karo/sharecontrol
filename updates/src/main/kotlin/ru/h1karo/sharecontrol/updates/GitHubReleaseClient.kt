@@ -28,10 +28,7 @@ class GitHubReleaseClient internal constructor(
                     "GitHub release metadata exceeded the manifest validation limit"
                 }
                 manifestRequests++
-                val asset =
-                    listing.assets[MANIFEST_ASSET]
-                        ?: throw IllegalArgumentException("Release ${listing.tag} is missing $MANIFEST_ASSET")
-                val uri = URI.create("$API_ROOT/repos/$REPOSITORY/releases/assets/${asset.id}")
+                val uri = URI.create("$API_ROOT/repos/$REPOSITORY/releases/assets/${listing.manifestAsset.id}")
                 ReleaseParser.manifest(listing, getText(uri))
             }
         } catch (failure: InterruptedException) {
@@ -57,7 +54,6 @@ class GitHubReleaseClient internal constructor(
     private companion object {
         const val API_ROOT = "https://api.github.com"
         const val REPOSITORY = "h1karo/sharecontrol"
-        const val MANIFEST_ASSET = "sharecontrol-release.json"
         const val PAGE_SIZE = 100
         const val MAX_RELEASE_PAGES = 10
         const val MAX_MANIFEST_REQUESTS = 25

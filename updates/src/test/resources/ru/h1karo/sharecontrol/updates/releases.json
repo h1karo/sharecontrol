@@ -8,11 +8,15 @@
     "assets": [
       {
         "id": 1003,
-        "name": "sharecontrol-release.json"
+        "name": "sharecontrol-release.json",
+        "state": "uploaded",
+        "size": 447
       },
       {
         "id": 2003,
-        "name": "ShareControl-Paper.jar"
+        "name": "ShareControl-Paper.jar",
+        "state": "uploaded",
+        "size": 5
       }
     ]
   },
@@ -25,11 +29,15 @@
     "assets": [
       {
         "id": 1004,
-        "name": "sharecontrol-release.json"
+        "name": "sharecontrol-release.json",
+        "state": "uploaded",
+        "size": 445
       },
       {
         "id": 2004,
-        "name": "ShareControl-Paper.jar"
+        "name": "ShareControl-Paper.jar",
+        "state": "uploaded",
+        "size": 5
       }
     ]
   },
@@ -42,11 +50,15 @@
     "assets": [
       {
         "id": 1002,
-        "name": "sharecontrol-release.json"
+        "name": "sharecontrol-release.json",
+        "state": "uploaded",
+        "size": 445
       },
       {
         "id": 2002,
-        "name": "ShareControl-Paper.jar"
+        "name": "ShareControl-Paper.jar",
+        "state": "uploaded",
+        "size": 5
       }
     ]
   },
