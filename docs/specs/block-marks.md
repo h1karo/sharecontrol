@@ -1,6 +1,6 @@
 # Block marks
 
-Planned for the block-mark and world-mechanics milestones. [Development status](../../README.md#development-status)
+Planned for the block-mark and world-mechanics milestones. [Release criteria](../release/criteria.md#first-gameplay-gate)
 
 ## Purpose
 

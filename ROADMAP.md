@@ -1,6 +1,8 @@
 # ShareControl release roadmap
 
-ShareControl will launch on Paper first. The stages below give the intended release order. Each release will list the server builds and Java versions on which its JAR passed the gameplay checks.
+The current Paper build covers plugin startup and clean shutdown. The first gameplay milestone will track blocks placed in Creative and let moderators inspect them after a restart.
+
+The stages below give the intended release order. Each release will list the server builds and Java versions on which its JAR passed the gameplay checks.
 
 | Stage | Release target |
 | --- | --- |

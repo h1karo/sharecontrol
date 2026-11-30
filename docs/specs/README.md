@@ -1,6 +1,6 @@
 # Product specifications
 
-These topics describe the agreed behavior of planned features. For the features delivered by the current build, see [development status](../../README.md#development-status). For their verification on a server, see the [release criteria](../release/criteria.md).
+These topics describe the agreed behavior of planned features. For their verification on a server, see the [release criteria](../release/criteria.md).
 
 | Topic | Specification | Release evidence |
 | --- | --- | --- |

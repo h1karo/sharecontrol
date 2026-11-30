@@ -12,6 +12,8 @@ These gates define the evidence required to accept and support the planned featu
 
 ## First gameplay gate
 
+The first gameplay milestone tracks Creative placement and lets a moderator inspect a block after a restart. A world can keep a marked block in place or allow it to be dismantled without dropping items or experience. Inventory isolation and protection against indirect transfers are later milestones.
+
 Use the [block mark specification](../specs/block-marks.md) for the player-visible outcomes.
 
 Use a test world with a naturally generated diamond ore as an ordinary-block control. Place a second diamond ore in Creative and verify its mark by inspection after saving, unloading the chunk, and restarting the server.
