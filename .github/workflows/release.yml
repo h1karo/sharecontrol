@@ -79,6 +79,8 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           draft: true
+          generate_release_notes: true
+          body: "[Server checks and JAR checksums](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
       - name: Verify and publish assets by release ID
         uses: actions/github-script@v9
         env:
