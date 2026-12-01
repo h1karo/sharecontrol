@@ -4,12 +4,15 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { findReleaseId, githubRepository, prepareDownloadedArtifacts, publishById } from './publish.mjs';
+import { findReleaseId, githubRepository, prepareDownloadedArtifacts, publishById, publishPreparedRelease } from './publish.mjs';
 
-const tag = 'v3.0.0';
+const version = '1.2.3';
+const tag = `v${version}`;
 const commit = '1311f0526486fc82632385ebd8b33bbe7fec901a';
 const paper = { id: 'paper', jar: 'ShareControl-Paper26.3.jar' };
 const legacy = { id: 'paper-legacy', jar: 'ShareControl-Paper-Legacy.jar' };
+const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->';
+const evidenceName = 'sharecontrol-evidence.json';
 
 function buildFiles(adapter, text) {
     const jar = Buffer.from(text);
@@ -18,12 +21,18 @@ function buildFiles(adapter, text) {
     return { jar, checksum, digest };
 }
 
-const { jar, checksum, digest } = buildFiles(paper, 'verified build');
+const { jar, checksum, digest } = buildFiles(paper, 'sample');
+const evidence = { version, file: paper.jar, sha256: digest, minecraftVersion: '26.3', paperBuild: 265, javaRuntime: '25.0.5.1+2-LTS' };
+const evidenceFile = [evidenceName, JSON.stringify(evidence)];
+const manifest = await readFile(new URL('../../../updates/src/test/resources/ru/h1karo/sharecontrol/updates/manifest-1.2.3.json', import.meta.url));
 const jarAsset = { name: paper.jar, bytes: jar, digest };
 const checksumAsset = { name: `${paper.jar}.sha256`, bytes: checksum, digest: createHash('sha256').update(checksum).digest('hex') };
+const manifestAsset = { name: 'sharecontrol-release.json', bytes: manifest, digest: createHash('sha256').update(manifest).digest('hex') };
+const standardAssets = [jarAsset, checksumAsset, manifestAsset];
+const standardUploads = standardAssets.map(({ name }) => `upload ${name}`);
 
-function fakeRepository({ draft, assets = [], remoteCommit = commit } = {}) {
-    let release = draft === undefined ? undefined : { id: 1, tag_name: tag, draft };
+function fakeRepository({ draft, assets = [], body = schemaMarker, remoteCommit = commit } = {}) {
+    let release = draft === undefined ? undefined : { id: 1, tag_name: tag, draft, body };
     const uploaded = new Map();
     const writes = [];
     let lastId = 0;
@@ -61,7 +70,7 @@ function fakeRepository({ draft, assets = [], remoteCommit = commit } = {}) {
             assert.equal(expectedCommit, commit);
             if (release) return release;
             writes.push('create draft');
-            release = { id: 1, tag_name: tag, draft: true };
+            release = { id: 1, tag_name: tag, draft: true, body };
             return release;
         },
         async listAssets(releaseId) {
@@ -100,27 +109,27 @@ function fakeRepository({ draft, assets = [], remoteCommit = commit } = {}) {
     return { github, store, writes };
 }
 
-async function publishRelease(github, tag, commit, assets) {
-    const existingId = await findReleaseId(github, tag, commit);
-    const id = existingId ?? (await github.openDraft(tag, commit)).id;
+async function publishRelease(github, tag, commit, assets = standardAssets) {
     const expected = assets.map(asset => ({ ...asset, size: asset.bytes.length }));
-    await publishById(github, id, tag, commit, expected);
+    await publishPreparedRelease(github, tag, commit, expected);
 }
 
-async function publishDownloadedRelease(github, adapters, directory) {
-    const expected = await prepareDownloadedArtifacts(adapters, directory);
+async function publishDownloadedRelease(github, adapters, directory, options) {
+    const expected = await prepareDownloadedArtifacts(adapters, directory, version, options);
     const assets = await Promise.all(expected.map(async asset => ({ ...asset, bytes: await readFile(join(directory, asset.name)) })));
     await publishRelease(github, tag, commit, assets);
 }
 
-test('publishes after verifying both uploaded assets and preserves them on retry', async () => {
+test('publishes after verifying the JAR, checksum and manifest and preserves them on retry', async () => {
     const { github, writes } = fakeRepository();
-    await publishRelease(github, tag, commit, [jarAsset, checksumAsset]);
-    const expected = ['create draft', `upload ${jarAsset.name}`, `upload ${checksumAsset.name}`, 'publish'];
+    await publishRelease(github, tag, commit);
+    const expected = ['create draft', ...standardUploads, 'publish'];
     assert.deepEqual(writes, expected);
+    const firstAssets = await github.listAssets(1);
 
-    await publishRelease(github, tag, commit, [jarAsset, checksumAsset]);
+    await publishRelease(github, tag, commit);
     assert.deepEqual(writes, expected);
+    assert.deepEqual(await github.listAssets(1), firstAssets);
 });
 
 test('uses the created draft before it appears in the list and resumes an interrupted upload', async () => {
@@ -140,15 +149,15 @@ test('uses the created draft before it appears in the list and resumes an interr
         }
         await uploadAsset(id, asset);
     };
-    await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /HTTP 502/);
+    await assert.rejects(publishRelease(github, tag, commit), /HTTP 502/);
     assert.equal(lookups, 1);
     draftListed = true;
     assert.equal((await github.findRelease(tag)).draft, true);
 
     github.uploadAsset = uploadAsset;
-    await publishRelease(github, tag, commit, [jarAsset, checksumAsset]);
+    await publishRelease(github, tag, commit);
     assert.deepEqual(writes, [
-        'create draft', `upload ${jarAsset.name}`, `delete ${checksumAsset.name} (2)`, `upload ${checksumAsset.name}`, 'publish',
+        'create draft', `upload ${jarAsset.name}`, `delete ${checksumAsset.name} (2)`, `upload ${checksumAsset.name}`, `upload ${manifestAsset.name}`, 'publish',
     ]);
     const [originalJar] = await github.listAssets(1);
     assert.equal(originalJar.id, 1);
@@ -156,8 +165,8 @@ test('uses the created draft before it appears in the list and resumes an interr
 });
 
 test('rejects an invalid release ID, a different release or a changed draft status', async () => {
-    const { github, writes } = fakeRepository({ draft: true, assets: [jarAsset, checksumAsset] });
-    const expected = [jarAsset, checksumAsset].map(asset => ({ ...asset, size: asset.bytes.length }));
+    const { github, writes } = fakeRepository({ draft: true, assets: standardAssets });
+    const expected = standardAssets.map(asset => ({ ...asset, size: asset.bytes.length }));
     for (const id of [undefined, NaN, 0, -1]) {
         await assert.rejects(publishById(github, id, tag, commit, expected), /release ID/);
     }
@@ -166,7 +175,7 @@ test('rejects an invalid release ID, a different release or a changed draft stat
     github.releaseById = async () => ({ id: 1, tag_name: 'v3.1.0', draft: true });
     await assert.rejects(publishById(github, 1, tag, commit, expected), /Unexpected release/);
     let reads = 0;
-    github.releaseById = async () => ({ id: 1, tag_name: tag, draft: ++reads === 1 });
+    github.releaseById = async () => ({ id: 1, tag_name: tag, draft: ++reads === 1, body: schemaMarker });
     await assert.rejects(publishById(github, 1, tag, commit, expected), /draft status changed/);
     assert.deepEqual(writes, []);
 });
@@ -176,23 +185,23 @@ for (const draft of [true, false]) {
         const wrongChecksum = { ...checksumAsset, bytes: Buffer.alloc(checksum.length) };
         const { github, writes } = fakeRepository({ draft, assets: [wrongChecksum] });
         github.findRelease = async () => undefined;
-        await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /SHA-256 conflict/);
+        await assert.rejects(publishRelease(github, tag, commit), /SHA-256 conflict/);
         assert.deepEqual(writes, []);
     });
 }
 
 test('preserves a published matching asset when adding its missing companion', async () => {
-    const { github, writes } = fakeRepository({ draft: false, assets: [jarAsset] });
-    await publishRelease(github, tag, commit, [jarAsset, checksumAsset]);
+    const { github, writes } = fakeRepository({ draft: false, assets: [jarAsset, manifestAsset] });
+    await publishRelease(github, tag, commit);
     assert.deepEqual(writes, [`upload ${checksumAsset.name}`]);
 });
 
-for (const name of ['ShareControl-Paper-dev.jar', 'obsolete.sha256']) {
+for (const name of ['ShareControl-Paper-dev.jar', 'obsolete.sha256', 'ShareControl-Release.json']) {
     test(`rejects unexpected ${name} before changing the draft`, async () => {
         const extra = { name, bytes: Buffer.from('old build') };
         const { github, writes } = fakeRepository({ draft: true, assets: [jarAsset, extra] });
 
-        await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), {
+        await assert.rejects(publishRelease(github, tag, commit), {
             message: `Unexpected draft release asset: ${name}`,
         });
         assert.deepEqual(writes, []);
@@ -202,16 +211,16 @@ for (const name of ['ShareControl-Paper-dev.jar', 'obsolete.sha256']) {
 
 test('allows a draft to include release notes alongside the verified assets', async () => {
     const notes = { name: 'release-notes.txt', bytes: Buffer.from('Release notes') };
-    const { github, writes } = fakeRepository({ draft: true, assets: [jarAsset, checksumAsset, notes] });
+    const { github, writes } = fakeRepository({ draft: true, assets: [...standardAssets, notes] });
 
-    await publishRelease(github, tag, commit, [jarAsset, checksumAsset]);
+    await publishRelease(github, tag, commit);
     assert.deepEqual(writes, ['publish']);
 });
 
 test('aborts on an existing checksum conflict before uploading the missing JAR', async () => {
     const wrongChecksum = { ...checksumAsset, bytes: Buffer.from('incorrect checksum') };
     const { github, writes } = fakeRepository({ draft: true, assets: [wrongChecksum] });
-    await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /SHA-256 conflict/);
+    await assert.rejects(publishRelease(github, tag, commit), /SHA-256 conflict/);
     assert.deepEqual(writes, []);
 });
 
@@ -219,7 +228,7 @@ test('checks the checksum conflict before deleting an empty starter JAR', async 
     const starterJar = { ...jarAsset, bytes: Buffer.alloc(0), state: 'starter' };
     const wrongChecksum = { ...checksumAsset, bytes: Buffer.from('incorrect checksum') };
     const { github, writes } = fakeRepository({ draft: true, assets: [starterJar, wrongChecksum] });
-    await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /SHA-256 conflict/);
+    await assert.rejects(publishRelease(github, tag, commit), /SHA-256 conflict/);
     assert.deepEqual(writes, []);
 });
 
@@ -229,7 +238,7 @@ test('treats nonempty starter assets and other incomplete states as conflicts', 
         { ...jarAsset, bytes: Buffer.alloc(0), state: 'new' },
     ]) {
         const { github, writes } = fakeRepository({ draft: true, assets: [badAsset] });
-        await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /SHA-256 conflict/);
+        await assert.rejects(publishRelease(github, tag, commit), /SHA-256 conflict/);
         assert.deepEqual(writes, []);
     }
 });
@@ -238,14 +247,14 @@ test('preserves a starter that finishes uploading during preflight', async () =>
     const starterJar = { ...jarAsset, bytes: Buffer.alloc(0), state: 'starter' };
     const { github, writes } = fakeRepository({ draft: true, assets: [starterJar] });
     github.assetInfo = async id => ({ id, name: jarAsset.name, size: jar.length, state: 'uploaded' });
-    await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /changed during upload recovery/);
+    await assert.rejects(publishRelease(github, tag, commit), /changed during upload recovery/);
     assert.deepEqual(writes, []);
 });
 
 test('aborts on an existing JAR conflict in a published release', async () => {
     const wrongJar = { ...jarAsset, bytes: Buffer.from('different build') };
     const { github, writes } = fakeRepository({ draft: false, assets: [wrongJar, checksumAsset] });
-    await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /SHA-256 conflict/);
+    await assert.rejects(publishRelease(github, tag, commit), /SHA-256 conflict/);
     assert.deepEqual(writes, []);
 });
 
@@ -256,14 +265,14 @@ test('withholds publication when GitHub reports a different SHA-256 for an uploa
         ...asset,
         bytes: asset.name === jarAsset.name ? Buffer.alloc(asset.bytes.length, 1) : asset.bytes,
     });
-    await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /SHA-256 conflict/);
-    assert.deepEqual(writes, ['create draft', `upload ${jarAsset.name}`, `upload ${checksumAsset.name}`]);
+    await assert.rejects(publishRelease(github, tag, commit), /SHA-256 conflict/);
+    assert.deepEqual(writes, ['create draft', ...standardUploads]);
     assert.equal((await github.findRelease(tag)).draft, true);
 });
 
 test('performs no release writes when the remote tag points elsewhere', async () => {
     const { github, writes } = fakeRepository({ remoteCommit: 'different commit' });
-    await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /verified commit/);
+    await assert.rejects(publishRelease(github, tag, commit), /verified commit/);
     assert.deepEqual(writes, []);
 });
 
@@ -272,7 +281,7 @@ test('resolves the exact remote tag after release lookup and propagates a missin
     const api = {
         repos: {
             async getCommit(params) {
-                assert.deepEqual(params, { ...repo, ref: 'refs/tags/v3.0.0' });
+                assert.deepEqual(params, { ...repo, ref: `refs/tags/${tag}` });
                 throw new Error('Missing tag');
             },
             listReleases() {},
@@ -294,8 +303,8 @@ test('withholds publication when the remote tag moves during asset upload', asyn
         }
         await verifyTag(expectedTag, expectedCommit);
     };
-    await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /Remote tag moved/);
-    assert.deepEqual(writes, ['create draft', `upload ${jarAsset.name}`, `upload ${checksumAsset.name}`]);
+    await assert.rejects(publishRelease(github, tag, commit), /Remote tag moved/);
+    assert.deepEqual(writes, ['create draft', ...standardUploads]);
     assert.equal((await github.findRelease(tag)).draft, true);
 });
 
@@ -308,15 +317,16 @@ async function downloadDirectory(testContext, assets) {
     return directory;
 }
 
-test('publishes every downloaded adapter with its generated checksum', async context => {
+test('publishes every downloaded adapter with its generated checksum and the shared Paper manifest', async context => {
     const { github, writes } = fakeRepository();
     const legacyFiles = buildFiles(legacy, 'verified legacy build');
-    const directory = await downloadDirectory(context, [[paper.jar, jar], [legacy.jar, legacyFiles.jar]]);
+    const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [legacy.jar, legacyFiles.jar]]);
 
     await publishDownloadedRelease(github, [paper, legacy], directory);
     const expectedAssets = [
         [paper.jar, jar], [checksumAsset.name, checksum],
         [legacy.jar, legacyFiles.jar], [`${legacy.jar}.sha256`, legacyFiles.checksum],
+        [manifestAsset.name, manifest],
     ];
     const expectedWrites = ['create draft', ...expectedAssets.map(([name]) => `upload ${name}`), 'publish'];
     assert.deepEqual(writes, expectedWrites);
@@ -324,6 +334,10 @@ test('publishes every downloaded adapter with its generated checksum', async con
         async ({ id, name }) => [name, await github.downloadAsset(id)],
     ));
     assert.deepEqual(actualAssets, expectedAssets);
+
+    await publishDownloadedRelease(github, [paper, legacy], directory);
+    assert.deepEqual(writes, expectedWrites);
+    assert.deepEqual(await readFile(join(directory, manifestAsset.name)), expectedAssets.at(-1)[1]);
 });
 
 test('rejects a missing downloaded adapter before staging checksums or recovering a draft', async context => {
@@ -339,24 +353,52 @@ test('rejects a missing downloaded adapter before staging checksums or recoverin
 });
 
 test('rejects additional downloaded files before writing a checksum', async context => {
-    const directory = await downloadDirectory(context, [[paper.jar, jar], [legacy.jar, jar]]);
-    await assert.rejects(prepareDownloadedArtifacts([paper], directory), /Expected exactly the selected adapter JARs/);
-    assert.deepEqual((await readdir(directory)).sort(), [paper.jar, legacy.jar].sort());
+    const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [legacy.jar, jar]]);
+    await assert.rejects(prepareDownloadedArtifacts([paper], directory, version), /Unexpected file in the verified download directory/);
+    assert.deepEqual((await readdir(directory)).sort(), [paper.jar, legacy.jar, evidenceName].sort());
 });
+
+test('requires a prevalidated manifest for publication', async context => {
+    const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar]]);
+    await assert.rejects(prepareDownloadedArtifacts([paper], directory, version, { requireManifest: true }), /Missing validated Paper release manifest/);
+    assert.deepEqual((await readdir(directory)).sort(), [paper.jar, evidenceName].sort());
+});
+
+for (const [field, original, changed] of [
+    ['schema version', '"schemaVersion": 1', '"schemaVersion": 2'],
+    ['version', '"version": "1.2.3"', '"version": "1.2.4"'],
+    ['filename', paper.jar, 'ShareControl-Paper.jar'],
+    ['Minecraft version', '"minecraftVersion": "26.3"', '"minecraftVersion": "26.4"'],
+    ['Paper build', '"paperBuild": 265', '"paperBuild": 266'],
+    ['Java runtime', evidence.javaRuntime, '25.0.5.1+3-LTS'],
+    ['minimum Java', '"minimumJava": 25', '"minimumJava": 26'],
+    ['platform', '"platform": "paper"', '"platform": "spigot"'],
+    ['digest', digest, '0'.repeat(64)],
+]) {
+    test(`rejects a prepared manifest with a different ${field} before staging assets or creating a draft`, async context => {
+        const { github, writes } = fakeRepository();
+        const conflictingManifest = Buffer.from(manifest.toString().replace(original, changed));
+        const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [manifestAsset.name, conflictingManifest]]);
+        await assert.rejects(publishDownloadedRelease(github, [paper], directory, { requireManifest: true }), /Conflicting prepared release asset.*sharecontrol-release.json/);
+        assert.deepEqual(await readFile(join(directory, manifestAsset.name)), conflictingManifest);
+        assert.deepEqual((await readdir(directory)).sort(), [paper.jar, evidenceName, manifestAsset.name].sort());
+        assert.deepEqual(writes, []);
+    });
+}
 
 test('checks later adapters for existing asset conflicts before recovering an earlier upload', async context => {
     const { github, writes } = fakeRepository({ draft: true, assets: [
         { ...jarAsset, bytes: Buffer.alloc(0), state: 'starter' },
         { name: legacy.jar, bytes: Buffer.from('conflicting legacy JAR') },
     ] });
-    const directory = await downloadDirectory(context, [[paper.jar, jar], [legacy.jar, buildFiles(legacy, 'verified legacy build').jar]]);
+    const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [legacy.jar, buildFiles(legacy, 'verified legacy build').jar]]);
     await assert.rejects(publishDownloadedRelease(github, [paper, legacy], directory), /SHA-256 conflict.*Paper-Legacy/);
     assert.deepEqual(writes, []);
 });
 
 test('resumes a partial upload when the existing draft is absent from the first retry lookup', async context => {
     const { github, store, writes } = fakeRepository();
-    const downloaded = [[paper.jar, jar], [legacy.jar, buildFiles(legacy, 'verified legacy build').jar]];
+    const downloaded = [evidenceFile, [paper.jar, jar], [legacy.jar, buildFiles(legacy, 'verified legacy build').jar]];
     const directory = await downloadDirectory(context, downloaded);
     const retryDirectory = await downloadDirectory(context, downloaded);
     const uploadAsset = github.uploadAsset;
@@ -374,13 +416,13 @@ test('resumes a partial upload when the existing draft is absent from the first 
     const originalAssets = (await github.listAssets(1)).filter(asset => asset.state === 'uploaded');
 
     github.uploadAsset = uploadAsset;
-    // The action finds the existing draft when the initial release listing still omits it.
+    // The draft opener can find the existing draft when the initial release listing omits it.
     github.findRelease = async () => undefined;
     await publishDownloadedRelease(github, [paper, legacy], retryDirectory);
 
     assert.deepEqual(writes, [
         'create draft', `upload ${paper.jar}`, `upload ${paper.jar}.sha256`, `upload ${legacy.jar}`,
-        `delete ${legacyChecksumName} (4)`, `upload ${legacyChecksumName}`, 'publish',
+        `delete ${legacyChecksumName} (4)`, `upload ${legacyChecksumName}`, `upload ${manifestAsset.name}`, 'publish',
     ]);
     assert.deepEqual((await github.listAssets(1)).slice(0, 3), originalAssets);
 });
@@ -420,8 +462,137 @@ test('uploads the checked bytes to the inspected release ID and preserves its no
 });
 
 test('withholds publication when a successful upload still leaves the checksum missing', async () => {
-    const { github, writes } = fakeRepository({ draft: true, assets: [jarAsset] });
+    const { github, writes } = fakeRepository({ draft: true, assets: [jarAsset, manifestAsset] });
     github.uploadAsset = async () => {};
-    await assert.rejects(publishRelease(github, tag, commit, [jarAsset, checksumAsset]), /Some assets are missing/);
+    await assert.rejects(publishRelease(github, tag, commit), /Some assets are missing/);
     assert.deepEqual(writes, []);
+});
+
+test('withholds publication while the manifest is missing and completes the draft on retry', async () => {
+    const { github, writes } = fakeRepository({ draft: true, assets: [jarAsset, checksumAsset] });
+    const uploadAsset = github.uploadAsset;
+    github.uploadAsset = async () => {};
+    await assert.rejects(publishRelease(github, tag, commit), /Some assets are missing/);
+    assert.equal((await github.findRelease(tag)).draft, true);
+    assert.deepEqual(writes, []);
+
+    github.uploadAsset = uploadAsset;
+    await publishRelease(github, tag, commit);
+    assert.deepEqual(writes, [`upload ${manifestAsset.name}`, 'publish']);
+});
+
+for (const body of [null, '<!-- sharecontrol-release-schema: 2 -->', `${schemaMarker}\n<!-- sharecontrol-release-schema: 2 -->`]) {
+    test(`rejects a producer marker conflict across retries (${body})`, async () => {
+        const { github, writes } = fakeRepository({ draft: true, assets: standardAssets, body });
+        await assert.rejects(publishRelease(github, tag, commit), /Producer marker.*conflict/);
+        assert.deepEqual(writes, []);
+    });
+}
+
+test('rechecks the producer marker before publishing a completed draft', async () => {
+    const { github, writes } = fakeRepository({ draft: true, assets: standardAssets });
+    const releaseById = github.releaseById;
+    let reads = 0;
+    github.releaseById = async id => ({
+        ...await releaseById(id),
+        body: ++reads === 1 ? schemaMarker : '<!-- sharecontrol-release-schema: 2 -->',
+    });
+    await assert.rejects(publishRelease(github, tag, commit), /Producer marker.*conflict/);
+    assert.deepEqual(writes, []);
+});
+
+for (const [field, replacement] of [
+    ['digest', manifest.toString().replace(digest, '0'.repeat(64))],
+    ['Java runtime', manifest.toString().replace('25.0.5.1+2-LTS', '25.0.5.1+3-LTS')],
+    ['whitespace', manifest.toString() + '\n'],
+]) {
+    test(`stops before asset recovery when the existing manifest differs in ${field}`, async () => {
+        const { github, writes } = fakeRepository({ draft: true, assets: [
+            { ...jarAsset, bytes: Buffer.alloc(0), state: 'starter' },
+            { ...manifestAsset, bytes: Buffer.from(replacement) },
+        ] });
+        await assert.rejects(publishRelease(github, tag, commit), /SHA-256 conflict.*sharecontrol-release.json/);
+        assert.deepEqual(writes, []);
+    });
+}
+
+for (const [field, value, message] of [
+    ['file', legacy.jar, /evidence filename/],
+    ['sha256', '0'.repeat(64), /SHA-256/],
+]) {
+    test(`rejects an evidence ${field} mismatch before staging assets or creating a draft`, async context => {
+        const { github, writes } = fakeRepository();
+        const changedEvidence = JSON.stringify({ ...evidence, [field]: value });
+        const directory = await downloadDirectory(context, [[paper.jar, jar], [evidenceName, changedEvidence]]);
+        await assert.rejects(publishDownloadedRelease(github, [paper], directory), message);
+        assert.deepEqual((await readdir(directory)).sort(), [paper.jar, evidenceName].sort());
+        assert.deepEqual(writes, []);
+    });
+}
+
+test('creates a marked draft with generated notes and uses the returned ID', async () => {
+    const repo = { owner: 'owner', repo: 'repo' };
+    const calls = [];
+    const api = {
+        getCommit: async params => {
+            calls.push(['tag', params]);
+            return { data: { sha: commit } };
+        },
+        createRelease: async params => {
+            calls.push(['draft', params]);
+            return { data: { id: 417 } };
+        },
+    };
+    const client = {
+        rest: { repos: api },
+        graphql: async (_, parameters) => {
+            assert.deepEqual(parameters, { ...repo, cursor: null });
+            return { repository: { releases: { nodes: [], pageInfo: { hasNextPage: false } } } };
+        },
+    };
+    const github = githubRepository(client, { repo, serverUrl: 'https://github.com', runId: 456 });
+    assert.deepEqual(await github.openDraft(tag, commit), { id: 417 });
+    assert.deepEqual(calls, [
+        ['tag', { ...repo, ref: `refs/tags/${tag}` }],
+        ['draft', { ...repo, tag_name: tag, target_commitish: commit, name: tag, draft: true,
+            body: `${schemaMarker}\n\n[Server checks and JAR checksums](https://github.com/owner/repo/actions/runs/456)`,
+            generate_release_notes: true }],
+    ]);
+});
+
+test('uses the ID of an existing draft omitted from the REST list without replacing its body', async () => {
+    const repo = { owner: 'owner', repo: 'repo' };
+    const client = {
+        rest: { repos: {} },
+        graphql: async () => ({ repository: { releases: {
+            nodes: [{ databaseId: 417, tagName: tag }],
+            pageInfo: { hasNextPage: false },
+        } } }),
+    };
+    const github = githubRepository(client, { repo });
+    assert.deepEqual(await github.openDraft(tag, commit), { id: 417 });
+});
+
+test('recovers the release ID when creation reports an existing tag release', async () => {
+    const repo = { owner: 'owner', repo: 'repo' };
+    const existing = { id: 417, tag_name: tag, draft: true, body: schemaMarker };
+    const api = {
+        getCommit: async () => ({ data: { sha: commit } }),
+        createRelease: async () => {
+            throw Object.assign(new Error('Release already exists'), {
+                status: 422, response: { data: { errors: [{ code: 'already_exists' }] } },
+            });
+        },
+        listReleases() {},
+    };
+    const client = {
+        rest: { repos: api },
+        graphql: async () => ({ repository: { releases: { nodes: [], pageInfo: { hasNextPage: false } } } }),
+        paginate: async method => {
+            assert.equal(method, api.listReleases);
+            return [existing];
+        },
+    };
+    const github = githubRepository(client, { repo });
+    assert.deepEqual(await github.openDraft(tag, commit), existing);
 });

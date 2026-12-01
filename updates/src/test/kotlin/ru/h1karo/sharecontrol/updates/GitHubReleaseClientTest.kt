@@ -5,17 +5,22 @@ package ru.h1karo.sharecontrol.updates
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonNull
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.IOException
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
 
 internal class GitHubReleaseClientTest {
     private val input =
@@ -48,6 +53,54 @@ internal class GitHubReleaseClientTest {
                 .javaRuntime,
         )
         assertEquals(25, update.artifact.minimumJava)
+    }
+
+    @Test
+    fun generatedReleaseManifestSelectsTheVerifiedPaperJar() {
+        val manifestPath = System.getenv("SHARECONTROL_RELEASE_MANIFEST")
+        assumeTrue(manifestPath != null)
+        val manifest = Path.of(requireNotNull(manifestPath))
+        val jar = Path.of(requireNotNull(System.getenv("SHARECONTROL_RELEASE_JAR")))
+        val evidencePath = Path.of(requireNotNull(System.getenv("SHARECONTROL_RELEASE_EVIDENCE")))
+        val evidence = JsonParser.parseString(Files.readString(evidencePath)).asJsonObject
+        val version = evidence.get("version").asString
+        val build = evidence.get("paperBuild").asInt
+        val assets = JsonArray()
+        assets.add(uploadedFile(manifest, 1))
+        assets.add(uploadedFile(jar, 2))
+
+        val listing = Listing("v$version", "<!-- sharecontrol-release-schema: 1 -->", assets)
+        val result =
+            selectRelease(input.copy(paperBuild = build, installedVersion = "0.0.0-dev"), listOf(listing)) {
+                ReleaseParser.manifest(it, Files.readString(manifest))
+            }
+        val update = assertInstanceOf(SelectionResult.Update::class.java, result)
+        val artifact = update.artifact
+        val environment = artifact.testedEnvironments.single()
+
+        assertEquals(version, update.version)
+        assertEquals(jar.fileName.toString(), artifact.file)
+        assertEquals(evidence.get("file").asString, artifact.file)
+        assertEquals(evidence.get("sha256").asString, artifact.sha256)
+        assertEquals(25, artifact.minimumJava)
+        assertEquals(evidence.get("minecraftVersion").asString, environment.minecraftVersion)
+        assertEquals(build, environment.paperBuild)
+        assertEquals(evidence.get("javaRuntime").asString, environment.javaRuntime)
+    }
+
+    private fun uploadedFile(
+        path: Path,
+        id: Long,
+    ): JsonObject {
+        val bytes = Files.readAllBytes(path)
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+        return JsonObject().apply {
+            addProperty("name", path.fileName.toString())
+            addProperty("id", id)
+            addProperty("size", bytes.size)
+            addProperty("state", "uploaded")
+            addProperty("digest", "sha256:$digest")
+        }
     }
 
     @Test

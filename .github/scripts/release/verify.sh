@@ -19,6 +19,13 @@ if [[ "$GITHUB_REF_TYPE" != tag ]]; then
 fi
 
 if [[ "$GITHUB_REF_TYPE" == tag || "$GITHUB_EVENT_NAME" == pull_request ]]; then
-  SHARECONTROL_DIGEST_OUTPUT="$GITHUB_OUTPUT" ./gradlew "-PreleaseVersion=${RELEASE_VERSION:?expected release version}" \
+  release_args=("-PreleaseVersion=${RELEASE_VERSION:?expected release version}")
+  if [[ "$ADAPTER" == paper ]]; then
+    export SHARECONTROL_EVIDENCE_OUTPUT="$RUNNER_TEMP/sharecontrol-evidence.json"
+    if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+      release_args+=(-PrehearseRelease=true)
+    fi
+  fi
+  SHARECONTROL_DIGEST_OUTPUT="$GITHUB_OUTPUT" ./gradlew "${release_args[@]}" \
     "${checks[@]}" ":$ADAPTER:verifyOnServer"
 fi
