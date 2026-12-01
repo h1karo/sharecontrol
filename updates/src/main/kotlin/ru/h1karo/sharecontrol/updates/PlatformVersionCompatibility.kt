@@ -4,14 +4,15 @@
 package ru.h1karo.sharecontrol.updates
 
 /**
- * Decides whether a tested platform version covers the running platform version.
+ * Ranks tested platform versions for one running platform version.
  *
- * Implementations return false for versions they cannot compare. Unknown platform types use exact
- * string equality, so adding a new platform never broadens compatibility implicitly.
+ * Return null for an incompatible or invalid version pair. Higher values are preferred and
+ * equal values are equally suitable. Ranks are compared only within one release after the shared
+ * selector checks Minecraft, platform type and Java. Platforms without a policy use exact matches.
  */
 fun interface PlatformVersionCompatibility {
-    fun matches(
+    fun rank(
         testedVersion: String,
         runningVersion: String,
-    ): Boolean
+    ): Int?
 }

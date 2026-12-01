@@ -5,13 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { findReleaseId, githubRepository, prepareDownloadedArtifacts, publishById, publishPreparedRelease } from './publish.mjs';
-import { prepareManifest } from './manifest.mjs';
+import { prepareManifest, verifiedArtifact } from './manifest.mjs';
 
 const version = '1.2.3';
 const tag = `v${version}`;
 const commit = '1311f0526486fc82632385ebd8b33bbe7fec901a';
 const paper = { id: 'paper', jar: 'ShareControl-Paper26.3.jar', java: 25, versions: ['26.3'] };
 const fabric = { id: 'fabric', jar: 'ShareControl-Fabric26.3.jar', java: 25, versions: ['26.3'] };
+const paper273 = {
+    ...paper, id: 'paper-273', jar: 'ShareControl-Paper26.3-273.jar', platforms: ['paper'],
+};
+const paper280 = {
+    ...paper, id: 'paper-280', jar: 'ShareControl-Paper26.3-280.jar', platforms: ['paper'],
+};
 const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->';
 const evidenceName = `${paper.jar}.evidence.json`;
 const validatedManifestName = `${paper.jar}.manifest.json`;
@@ -42,6 +48,28 @@ const fabricArtifact = {
 };
 const fabricEvidenceName = `${fabric.jar}.evidence.json`;
 const fabricManifestName = `${fabric.jar}.manifest.json`;
+function paperFloorDownload(adapter, build, contents) {
+    const files = buildFiles(adapter, contents);
+    const environments = [{
+        minecraftVersion: '26.3', platform: { type: 'paper', version: String(build) },
+        javaRuntime: '25.0.5.1+2-LTS',
+    }];
+    const releaseEvidence = {
+        version, file: adapter.jar, sha256: files.digest, testedEnvironments: environments,
+    };
+    const verified = verifiedArtifact(version, adapter, releaseEvidence, files.jar);
+    return {
+        artifact: verified,
+        files,
+        downloads: [
+            [adapter.jar, files.jar],
+            [`${adapter.jar}.evidence.json`, JSON.stringify(releaseEvidence)],
+            [`${adapter.jar}.manifest.json`, prepareManifest(version, [verified])],
+        ],
+    };
+}
+const paper273Download = paperFloorDownload(paper273, 273, 'verified Paper build 273');
+const paper280Download = paperFloorDownload(paper280, 280, 'verified Paper build 280');
 const bothAdapters = [paper, fabric];
 const paperDownload = [[paper.jar, jar], evidenceFile, validatedManifestFile];
 const bothDownloads = [
@@ -363,6 +391,39 @@ test('publishes every downloaded adapter with its checksum and a combined manife
     assert.deepEqual(await readFile(join(directory, manifestAsset.name)), expectedAssets.at(-1)[1]);
 });
 
+test('prepares and publishes two Paper JARs with distinct build floors', async context => {
+    const { github, writes } = fakeRepository();
+    const downloaded = [...paper273Download.downloads, ...paper280Download.downloads];
+    const directory = await downloadDirectory(context, downloaded);
+    const expectedManifest = prepareManifest(version, [paper273Download.artifact, paper280Download.artifact]);
+
+    await publishDownloadedRelease(github, [paper273, paper280], directory, { requireManifest: true });
+
+    const releaseManifest = await readFile(join(directory, manifestAsset.name));
+    assert.deepEqual(releaseManifest, expectedManifest);
+    assert.deepEqual(JSON.parse(releaseManifest).artifacts.map(artifact => [
+        artifact.file, artifact.sha256, artifact.testedEnvironments[0].platform.version,
+    ]), [
+        [paper273.jar, paper273Download.artifact.sha256, '273'],
+        [paper280.jar, paper280Download.artifact.sha256, '280'],
+    ]);
+    assert.deepEqual(writes, [
+        'create draft', `upload ${paper273.jar}`, `upload ${paper273.jar}.sha256`,
+        `upload ${paper280.jar}`, `upload ${paper280.jar}.sha256`,
+        `upload ${manifestAsset.name}`, 'publish',
+    ]);
+    const actualAssets = await Promise.all((await github.listAssets(1)).map(
+        async ({ id, name }) => [name, await github.downloadAsset(id)],
+    ));
+    assert.deepEqual(actualAssets, [
+        [paper273.jar, paper273Download.files.jar],
+        [`${paper273.jar}.sha256`, paper273Download.files.checksum],
+        [paper280.jar, paper280Download.files.jar],
+        [`${paper280.jar}.sha256`, paper280Download.files.checksum],
+        [manifestAsset.name, expectedManifest],
+    ]);
+});
+
 test('rejects a missing downloaded adapter before staging checksums or recovering a draft', async context => {
     const { github, writes } = fakeRepository({
         draft: true,
@@ -387,7 +448,7 @@ for (const missing of [fabricEvidenceName, fabricManifestName]) {
     });
 }
 
-test('rejects two verified JARs advertising the same platform environment', async context => {
+test('rejects two verified JARs with the same Paper build priority', async context => {
     const { github, writes } = fakeRepository();
     const otherAdapter = { ...fabric, platforms: ['paper'] };
     const testedEnvironments = [paperEnvironment];
@@ -401,7 +462,7 @@ test('rejects two verified JARs advertising the same platform environment', asyn
 
     await assert.rejects(
         publishDownloadedRelease(github, [paper, otherAdapter], directory, { requireManifest: true }),
-        /Both .*\.jar and .*\.jar match/,
+        /same selection priority/,
     );
     assert.deepEqual((await readdir(directory)).sort(), downloaded.map(([name]) => name).sort());
     assert.deepEqual(writes, []);

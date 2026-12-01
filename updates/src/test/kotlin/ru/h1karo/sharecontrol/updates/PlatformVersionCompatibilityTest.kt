@@ -13,6 +13,13 @@ import org.junit.jupiter.api.Test
 import java.net.URI
 
 internal class PlatformVersionCompatibilityTest {
+    private val numericBuilds =
+        PlatformVersionCompatibility { tested, running ->
+            val testedBuild = tested.toInt()
+            val runningBuild = running.toInt()
+            testedBuild.takeIf { it <= runningBuild }
+        }
+
     @Test
     fun platformPolicyCanExtendVersionCompatibilityWithoutRelaxingOtherFilters() {
         val input =
@@ -23,13 +30,6 @@ internal class PlatformVersionCompatibilityTest {
                 channel = "stable",
                 installedVersion = "0.0.0-dev",
             )
-        val numericBuilds =
-            PlatformVersionCompatibility { tested, running ->
-                val testedBuild = tested.toLongOrNull()
-                val runningBuild = running.toLongOrNull()
-                testedBuild != null && runningBuild != null && runningBuild >= testedBuild
-            }
-
         assertEquals(SelectionResult.NoCompatibleBuild, releaseClient().check(input))
         assertEquals(
             "ShareControl-Paper26.3.jar",
@@ -66,36 +66,109 @@ internal class PlatformVersionCompatibilityTest {
     }
 
     @Test
-    fun overlappingPlatformPoliciesFailClosedThroughTheReleaseClient() {
-        val root = JsonParser.parseString(sampleManifest()).asJsonObject
-        val artifacts = root.getAsJsonArray("artifacts")
-        val secondPaperArtifact = artifacts.first().asJsonObject.deepCopy()
-        secondPaperArtifact.addProperty("file", "ShareControl-Paper26.3-alt.jar")
-        secondPaperArtifact.addProperty("sha256", "f".repeat(64))
-        secondPaperArtifact
-            .getAsJsonArray("testedEnvironments")
-            .first()
-            .asJsonObject
-            .getAsJsonObject("platform")
-            .addProperty("version", "273")
-        artifacts.add(secondPaperArtifact)
-        val acceptsNewerBuilds =
-            PlatformVersionCompatibility { tested, running ->
-                tested.toLongOrNull()?.let { testedBuild ->
-                    running.toLongOrNull()?.let { runningBuild -> runningBuild >= testedBuild }
-                } ?: false
-            }
+    fun ranksCompatibleJarsIndependentlyOfManifestOrder() {
+        val lower = paperJar("ShareControl-Paper273.jar", "273")
+        val higher = paperJar("ShareControl-Paper280.jar", "280")
+        for (artifacts in listOf(listOf(lower, higher), listOf(higher, lower))) {
+            val client = paperRelease(artifacts)
+            assertEquals(SelectionResult.NoCompatibleBuild, client.check(paperInput("272")))
+            assertSelected(lower, client.check(paperInput("273")))
+            assertSelected(lower, client.check(paperInput("279")))
+            assertSelected(higher, client.check(paperInput("280")))
+            assertSelected(higher, client.check(paperInput("281")))
+        }
+    }
 
-        val result =
-            releaseClient(root.toString(), mapOf("paper" to acceptsNewerBuilds)).check(
-                SelectionInput(
-                    platform = PlatformVersion("paper", "274"),
-                    minecraftVersion = "26.3",
-                    javaFeature = 25,
-                    channel = "stable",
-                    installedVersion = "0.0.0-dev",
-                ),
+    @Test
+    fun ranksOnlyEnvironmentsAndArtifactsThatPassSharedFilters() {
+        val baseline = paperJar("ShareControl-Paper273.jar", "273")
+        val candidate = paperJar("ShareControl-Paper280.jar", "280", minimumJava = 26, javaRuntime = "26.0.1")
+        val mixed = paperJar("ShareControl-Mixed.jar", "272")
+        val environments = mixed.getAsJsonArray("testedEnvironments")
+        environments.add(testedEnvironment(build = "281", minecraft = "26.4"))
+        environments.add(testedEnvironment(build = "281", type = "fabric"))
+        val client = paperRelease(listOf(baseline, candidate, mixed))
+        val input = paperInput("281")
+
+        assertSelected(baseline, client.check(input))
+        assertSelected(candidate, client.check(input.copy(javaFeature = 26)))
+        assertSelected(mixed, client.check(input.copy(minecraftVersion = "26.4")))
+    }
+
+    @Test
+    fun treatsOnlyDistinctJarsWithTheBestRankAsAmbiguous() {
+        val lower = paperJar("ShareControl-Paper273.jar", "273")
+        val otherLower = paperJar("ShareControl-Other273.jar", "273")
+        val higher = paperJar("ShareControl-Paper280.jar", "280")
+        val environments = higher.getAsJsonArray("testedEnvironments")
+        environments.add(testedEnvironment(build = "274"))
+        environments.add(testedEnvironment(build = "280", javaRuntime = "26.0.1"))
+        val client = paperRelease(listOf(lower, otherLower, higher))
+
+        assertSelected(higher, client.check(paperInput("281")))
+        assertSelected(higher, client.check(paperInput("274")))
+        assertAmbiguous(client.check(paperInput("273")))
+
+        val otherHigher = paperJar("ShareControl-Other280.jar", "280")
+        val tiedBest = paperRelease(listOf(higher, otherHigher, lower))
+        assertAmbiguous(tiedBest.check(paperInput("281")))
+    }
+
+    private fun paperRelease(artifacts: List<JsonObject>): GitHubReleaseClient {
+        val root = JsonParser.parseString(sampleManifest()).asJsonObject
+        root.add("artifacts", JsonArray().apply { artifacts.forEach(::add) })
+        return releaseClient(root.toString(), mapOf("paper" to numericBuilds))
+    }
+
+    private fun paperInput(build: String): SelectionInput =
+        SelectionInput(
+            platform = PlatformVersion("paper", build),
+            minecraftVersion = "26.3",
+            javaFeature = 25,
+            channel = "stable",
+            installedVersion = "0.0.0-dev",
+        )
+
+    private fun paperJar(
+        file: String,
+        build: String,
+        minimumJava: Int = 25,
+        javaRuntime: String = "25.0.5.1+2-LTS",
+    ): JsonObject =
+        JsonObject().apply {
+            addProperty("file", file)
+            addProperty("sha256", "f".repeat(64))
+            addProperty("minimumJava", minimumJava)
+            add("testedEnvironments", JsonArray().apply { add(testedEnvironment(build, javaRuntime = javaRuntime)) })
+        }
+
+    private fun testedEnvironment(
+        build: String,
+        minecraft: String = "26.3",
+        type: String = "paper",
+        javaRuntime: String = "25.0.5.1+2-LTS",
+    ): JsonObject =
+        JsonObject().apply {
+            addProperty("minecraftVersion", minecraft)
+            addProperty("javaRuntime", javaRuntime)
+            add(
+                "platform",
+                JsonObject().apply {
+                    addProperty("type", type)
+                    addProperty("version", build)
+                },
             )
+        }
+
+    private fun assertSelected(
+        expected: JsonObject,
+        result: SelectionResult,
+    ) {
+        val update = assertInstanceOf(SelectionResult.Update::class.java, result)
+        assertEquals(expected.get("file").asString, update.artifact.file)
+    }
+
+    private fun assertAmbiguous(result: SelectionResult) {
         val unavailable = assertInstanceOf(SelectionResult.Unavailable::class.java, result)
 
         assertTrue(unavailable.reason.contains("Ambiguous artifacts"))

@@ -41,7 +41,7 @@ data class SelectionInput(
 
 private val exactPlatformVersionCompatibility =
     PlatformVersionCompatibility { testedVersion, runningVersion ->
-        testedVersion == runningVersion
+        0.takeIf { testedVersion == runningVersion }
     }
 
 sealed interface SelectionResult {
@@ -75,13 +75,7 @@ internal fun selectRelease(
 
     for ((version, listing) in candidates.sortedWith(newestFirst)) {
         val release = manifest(listing)
-
-        val matching =
-            release.artifacts.filter {
-                release.channel == input.channel && it.matches(input, versionCompatibility)
-            }
-        require(matching.size <= 1) { "Ambiguous artifacts in ${listing.tag}" }
-        val artifact = matching.singleOrNull() ?: continue
+        val artifact = release.preferredArtifact(input, versionCompatibility, listing.tag) ?: continue
 
         return if (version > installed) {
             SelectionResult.Update(release.version, artifact)
@@ -100,17 +94,37 @@ private fun Listing.stableVersion(): ProductVersion {
     return version
 }
 
-private fun Artifact.matches(
+private fun Release.preferredArtifact(
     input: SelectionInput,
     versionCompatibility: PlatformVersionCompatibility,
-): Boolean {
-    if (minimumJava > input.javaFeature) {
-        return false
+    tag: String,
+): Artifact? {
+    if (channel != input.channel) {
+        return null
     }
 
-    return testedEnvironments.any { environment ->
-        environment.minecraftVersion == input.minecraftVersion &&
-            environment.platform.type == input.platform.type &&
-            versionCompatibility.matches(environment.platform.version, input.platform.version)
+    val ranked =
+        artifacts.mapNotNull { artifact ->
+            artifact.rank(input, versionCompatibility)?.let { rank -> artifact to rank }
+        }
+    val bestRank = ranked.maxOfOrNull { (_, rank) -> rank }
+    val best = ranked.filter { (_, rank) -> rank == bestRank }
+    require(best.size <= 1) { "Ambiguous artifacts in $tag" }
+    return best.singleOrNull()?.first
+}
+
+private fun Artifact.rank(
+    input: SelectionInput,
+    versionCompatibility: PlatformVersionCompatibility,
+): Int? {
+    if (minimumJava > input.javaFeature) {
+        return null
     }
+
+    return testedEnvironments
+        .filter { environment ->
+            environment.minecraftVersion == input.minecraftVersion && environment.platform.type == input.platform.type
+        }.mapNotNull { environment ->
+            versionCompatibility.rank(environment.platform.version, input.platform.version)
+        }.maxOrNull()
 }

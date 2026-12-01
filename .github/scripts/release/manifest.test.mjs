@@ -72,7 +72,7 @@ test('requires a run at minimum Java for each advertised platform version', () =
     );
 });
 
-test('rejects overlapping Paper build floors for different JARs', () => {
+test('allows different JARs to cover distinct Paper build floors', () => {
     const laterBuild = {
         ...verifiedPaper,
         file: 'ShareControl-Paper26.3-274.jar',
@@ -83,7 +83,17 @@ test('rejects overlapping Paper build floors for different JARs', () => {
         }],
     };
 
-    assert.throws(() => prepareManifest('1.2.3', [verifiedPaper, laterBuild]), /overlap/);
+    assert.doesNotThrow(() => prepareManifest('1.2.3', [verifiedPaper, laterBuild]));
+});
+
+test('rejects different JARs with the same Paper build priority', () => {
+    const sameBuild = {
+        ...verifiedPaper,
+        file: 'ShareControl-Paper26.3-copy.jar',
+        sha256: 'c'.repeat(64),
+    };
+
+    assert.throws(() => prepareManifest('1.2.3', [verifiedPaper, sameBuild]), /same selection priority/);
 });
 
 test('allows Paper build floors for different Minecraft versions', () => {
@@ -116,7 +126,7 @@ test('allows one JAR to record multiple Paper build floors', () => {
     assert.doesNotThrow(() => prepareManifest('1.2.3', [artifactWithFloors]));
 });
 
-test('keeps other platform versions as exact matches when checking artifact overlap', () => {
+test('keeps other platform versions exact and rejects duplicate selection priorities', () => {
     const fabricAt0172 = {
         ...verifiedPaper,
         file: 'ShareControl-Fabric26.3.jar',
@@ -138,7 +148,7 @@ test('keeps other platform versions as exact matches when checking artifact over
     assert.doesNotThrow(() => prepareManifest('1.2.3', [fabricAt0172, fabricAt0173]));
     const duplicateVersion = { ...fabricAt0173, testedEnvironments: fabricAt0172.testedEnvironments };
 
-    assert.throws(() => prepareManifest('1.2.3', [fabricAt0172, duplicateVersion]), /overlap/);
+    assert.throws(() => prepareManifest('1.2.3', [fabricAt0172, duplicateVersion]), /same selection priority/);
 });
 
 test('rejects malformed or out-of-range Paper build floors', () => {

@@ -14,10 +14,11 @@ Changes to shared modules such as `core/`, `messages/`, `updates/` and `commands
 
 For release verification, each adapter also writes JSON to `SHARECONTROL_EVIDENCE_OUTPUT` with the tested JAR's `file`, `sha256`, plugin `version` and `testedEnvironments`. Each environment identifies the exact Minecraft version, platform type and version, and JVM runtime. The catalog field `java` selects the test JDK. The artifact minimum Java feature, `minimumJava`, defaults to that value. Each advertised Minecraft and platform combination needs a successful run on the declared minimum. Additional runs can record newer JVMs. The platform type defaults to the adapter ID. An adapter may declare an explicit `platforms` allowlist, for example `["paper"]` for a second Paper JAR with a different project ID. The manifest advertises only the combinations recorded by successful runs. See the [selection contract](../specs/update-selection.md).
 
-An adapter that broadens version matching must also define which of its tested
-versions can overlap during publication. For example, two Paper JARs tested on
-different builds of Minecraft 26.3 would both match a server running the higher
-build. The publisher rejects that release. A single JAR may record both test runs.
+Different Paper JARs in one release can target different builds of the same
+Minecraft version. Give each JAR its own server evidence. A server that qualifies
+for both selects the one with the highest eligible tested build. Claiming the
+same Minecraft version and Paper build for two different files is ambiguous and
+stops publication. A single JAR may record several test runs.
 
 ### Local Paper checks
 

@@ -5,16 +5,20 @@ package ru.h1karo.sharecontrol.paper
 
 import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
 
-/** Treats an upstream Paper build as compatible with that build and later builds. */
+/** Prefers the highest tested upstream Paper build at or below the running build. */
 internal object PaperBuildCompatibility : PlatformVersionCompatibility {
-    override fun matches(
+    override fun rank(
         testedVersion: String,
         runningVersion: String,
-    ): Boolean {
+    ): Int? {
         val testedBuild = parsePaperBuild(testedVersion)
         val runningBuild = parsePaperBuild(runningVersion)
 
-        return testedBuild != null && runningBuild != null && testedBuild <= runningBuild
+        return if (testedBuild != null && runningBuild != null && testedBuild <= runningBuild) {
+            testedBuild
+        } else {
+            null
+        }
     }
 }
 
