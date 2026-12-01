@@ -141,7 +141,7 @@ internal class UpdateCheckServiceTest {
             service.close()
             service.close()
 
-            assertTrue(interrupted.await(5, TimeUnit.SECONDS))
+            assertEquals(0L, interrupted.count)
             val cancellation = assertThrows<ExecutionException> { pending.get(5, TimeUnit.SECONDS) }
             assertInstanceOf(CancellationException::class.java, cancellation.cause)
 
