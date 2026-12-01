@@ -103,3 +103,33 @@ In the new directory, accept the Minecraft EULA in `eula.txt` and set `server-ip
 4. Stop, restore the valid world policy and the Survival default, disable forced mode, and restart. Rejoin with the builder and compare the saved Creative mode, inventory and equipment with step 1. Confirm a fresh Survival-to-Creative switch succeeds.
 
 For later block scenarios, use the same two players. Record block state with `execute if block`, item entities with `data get entity` on each nearby drop, player XP with `experience query`, and both inventories before and after the action. When testing cancellation, install a separate test plugin in the disposable server that cancels only the selected placement or break at HIGH priority. Repeat once with the listener disabled as a control. Keep the fixture plugin outside ShareControl's installable JAR.
+
+## Creative block origin on Paper
+
+Use the disposable two-player server above. Keep the world directory and plugin JAR across
+runs. Use a Creative builder and a separate Survival miner with an ordinary iron pickaxe.
+Select a natural stone block next to diamond ore, and use the neighboring air position for
+the Creative stone. Record coordinates and the world UUID. Stone normally grants zero XP.
+The ore supplies the positive XP control.
+
+1. Place stone with the default Creative permission. Repeat at another position with an explicit
+   grant, an explicit denial and a material outside the configured set. Inspect through
+   `InspectBlockMark` with the chunk loaded. Only accepted stone placements should report marks.
+2. Save, leave the chunk, confirm it unloads and return. Inspect the mark. Stop normally,
+   restart and inspect again. With `protect` configured, the miner must leave both stone
+   and mark intact. Grant the break bypass and verify removal without items or XP.
+3. Restart once with an invalid configuration and an existing mark. Verify the protection
+   survives. Restore valid settings with `dismantle-without-rewards` and remove marked stone
+   without bypass. Check block, mark, nearby item entities, XP orbs and the miner’s inventory.
+   Mine the two natural controls with the same tool. Expect cobblestone, a diamond and ore XP.
+4. Register a separate cancellation listener after ShareControl at HIGHEST. Cancel a placement
+   at an old mark and a permitted break. Check the original block and record after the tick.
+   Allow an ordinary replacement and verify the old record clears. Set an unknown record
+   version at one position and confirm mining preserves its bytes and adjacent mining works.
+5. Power a piston into marked stone and trigger explosions affecting marked stone. Inspect all
+   candidates after the operation. Repeat on ordinary blocks to observe movement and destruction.
+   Extend a sticky piston into air, place marked stone one block beyond the head and remove power.
+   After the animation, verify the extended base, sticky head, stone and mark. Repeat with ordinary
+   stone and check that the piston retracts and pulls it.
+   Test delayed placement failure by making its record unreadable after event preflight. Inspect
+   the restored world block, stored bytes and any rewards after the tick.

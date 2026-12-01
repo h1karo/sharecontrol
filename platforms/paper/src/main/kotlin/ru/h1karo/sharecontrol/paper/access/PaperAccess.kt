@@ -32,6 +32,14 @@ class PaperAccess(
         registeredActions[action.node] = action
     }
 
+    /** Releases only the registration owned by this feature. */
+    fun unregister(action: ActionPermission) {
+        if (registeredActions[action.node] === action) {
+            permissionRegistrar.unregister(action.node)
+            registeredActions.remove(action.node)
+        }
+    }
+
     /** Checks a registered action and denies it when the permission provider fails. */
     fun check(
         sender: CommandSender,
