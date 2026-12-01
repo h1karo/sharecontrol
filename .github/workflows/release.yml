@@ -71,18 +71,20 @@ jobs:
           merge-multiple: true
           skip-decompress: true
           digest-mismatch: error
-      - name: Download the Paper server verification evidence
+      - name: Download the server verification evidence
         uses: actions/download-artifact@v8
         with:
-          name: sharecontrol-evidence.json
+          pattern: '*.jar.evidence.json'
           path: verified
+          merge-multiple: true
           skip-decompress: true
           digest-mismatch: error
-      - name: Download the validated Paper release manifest
+      - name: Download the validated adapter release manifests
         uses: actions/download-artifact@v8
         with:
-          name: sharecontrol-release.json
+          pattern: '*.jar.manifest.json'
           path: verified
+          merge-multiple: true
           skip-decompress: true
           digest-mismatch: error
       - name: Prepare, verify and publish the release assets

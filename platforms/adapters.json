@@ -3,6 +3,7 @@
     "id": "paper",
     "jar": "ShareControl-Paper26.3.jar",
     "java": 25,
+    "minimumJava": 25,
     "versions": ["26.3"]
   }
 ]

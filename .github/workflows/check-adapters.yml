@@ -54,20 +54,21 @@ jobs:
           ADAPTER: ${{ matrix.id }}
           CHECK_SHARED: ${{ matrix.checkShared }}
           RELEASE_VERSION: ${{ inputs.release-version }}
+          JAR_NAME: ${{ matrix.jar }}
         run: bash .github/scripts/release/verify.sh
-      - name: Prepare and check the verified Paper release manifest
-        if: inputs.release-version != '' && matrix.id == 'paper'
+      - name: Prepare and check the verified adapter release manifest
+        if: inputs.release-version != ''
         env:
           RELEASE_VERSION: ${{ inputs.release-version }}
           JAR: ${{ github.workspace }}/platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
-          EVIDENCE: ${{ runner.temp }}/sharecontrol-evidence.json
-          MANIFEST: ${{ runner.temp }}/sharecontrol-release.json
+          EVIDENCE: ${{ runner.temp }}/${{ matrix.jar }}.evidence.json
+          MANIFEST: ${{ runner.temp }}/${{ matrix.jar }}.manifest.json
         run: |
           node .github/scripts/release/manifest.mjs "$RELEASE_VERSION" "$EVIDENCE" "$JAR" "$MANIFEST"
           SHARECONTROL_RELEASE_MANIFEST="$MANIFEST" \
           SHARECONTROL_RELEASE_EVIDENCE="$EVIDENCE" \
           SHARECONTROL_RELEASE_JAR="$JAR" \
-            ./gradlew :updates:test --rerun --tests '*GitHubReleaseClientTest.generatedReleaseManifestSelectsTheVerifiedPaperJar'
+            ./gradlew :updates:test --rerun --tests '*ReleasePlatformManifestTest.generatedReleaseManifestSelectsTheVerifiedJar'
       - name: Rehearse a synthetic release manifest
         if: github.event_name == 'pull_request' && inputs.release-version != '' && matrix.id == 'paper'
         env:
@@ -81,13 +82,13 @@ jobs:
           printf sample > "$synthetic_jar"
           synthetic_digest=$(sha256sum "$synthetic_jar" | cut -d' ' -f1)
           cat > "$synthetic_evidence" <<EOF
-          {"version":"$RELEASE_VERSION","file":"ShareControl-Paper26.3.jar","sha256":"$synthetic_digest","minecraftVersion":"26.3","paperBuild":265,"javaRuntime":"25.0.5.1+2-LTS"}
+          {"version":"$RELEASE_VERSION","file":"ShareControl-Paper26.3.jar","sha256":"$synthetic_digest","testedEnvironments":[{"minecraftVersion":"26.3","platform":{"type":"paper","version":"265"},"javaRuntime":"25.0.5.1+2-LTS"}]}
           EOF
           node .github/scripts/release/manifest.mjs "$RELEASE_VERSION" "$synthetic_evidence" "$synthetic_jar" "$synthetic_manifest"
           SHARECONTROL_RELEASE_MANIFEST="$synthetic_manifest" \
           SHARECONTROL_RELEASE_EVIDENCE="$synthetic_evidence" \
           SHARECONTROL_RELEASE_JAR="$synthetic_jar" \
-            ./gradlew :updates:test --rerun --tests '*GitHubReleaseClientTest.generatedReleaseManifestSelectsTheVerifiedPaperJar'
+            ./gradlew :updates:test --rerun --tests '*ReleasePlatformManifestTest.generatedReleaseManifestSelectsTheVerifiedJar'
       - name: Compare the packaged license with the repository license
         env:
           JAR: platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
@@ -115,21 +116,21 @@ jobs:
           TESTED_DIGEST: ${{ steps.verify.outputs.sha256 }}
           ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
         run: test -n "$TESTED_DIGEST" && test "$ARTIFACT_DIGEST" = "$TESTED_DIGEST"
-      - name: Upload Paper release evidence
-        if: inputs.release-version != '' && matrix.id == 'paper'
+      - name: Upload adapter release evidence
+        if: inputs.release-version != ''
         uses: actions/upload-artifact@v7
         with:
-          name: sharecontrol-evidence.json
-          path: ${{ runner.temp }}/sharecontrol-evidence.json
+          name: ${{ matrix.jar }}.evidence.json
+          path: ${{ runner.temp }}/${{ matrix.jar }}.evidence.json
           archive: false
           overwrite: true
           if-no-files-found: error
-      - name: Upload validated Paper release manifest
-        if: inputs.release-version != '' && matrix.id == 'paper'
+      - name: Upload validated adapter release manifest
+        if: inputs.release-version != ''
         uses: actions/upload-artifact@v7
         with:
-          name: sharecontrol-release.json
-          path: ${{ runner.temp }}/sharecontrol-release.json
+          name: ${{ matrix.jar }}.manifest.json
+          path: ${{ runner.temp }}/${{ matrix.jar }}.manifest.json
           archive: false
           overwrite: true
           if-no-files-found: error

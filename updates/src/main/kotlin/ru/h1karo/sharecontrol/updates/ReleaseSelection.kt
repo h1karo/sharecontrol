@@ -3,16 +3,20 @@
 
 package ru.h1karo.sharecontrol.updates
 
+data class PlatformVersion(
+    val type: String,
+    val version: String,
+)
+
 data class TestedEnvironment(
     val minecraftVersion: String,
-    val paperBuild: Int,
+    val platform: PlatformVersion,
     val javaRuntime: String,
 )
 
 class Artifact(
     val file: String,
     val sha256: String,
-    val platform: String,
     val minimumJava: Int,
     testedEnvironments: List<TestedEnvironment>,
 ) {
@@ -28,9 +32,8 @@ class Release(
 }
 
 data class SelectionInput(
-    val platform: String,
+    val platform: PlatformVersion,
     val minecraftVersion: String,
-    val paperBuild: Int,
     val javaFeature: Int,
     val channel: String,
     val installedVersion: String,
@@ -87,11 +90,11 @@ private fun Listing.stableVersion(): ProductVersion {
 }
 
 private fun Artifact.matches(input: SelectionInput): Boolean {
-    if (platform != input.platform || minimumJava > input.javaFeature) {
+    if (minimumJava > input.javaFeature) {
         return false
     }
 
     return testedEnvironments.any { environment ->
-        environment.minecraftVersion == input.minecraftVersion && environment.paperBuild == input.paperBuild
+        environment.minecraftVersion == input.minecraftVersion && environment.platform == input.platform
     }
 }

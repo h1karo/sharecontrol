@@ -10,6 +10,7 @@ import com.google.inject.name.Names
 import io.papermc.paper.ServerBuildInfo
 import org.bukkit.Server
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import java.util.NoSuchElementException
@@ -65,9 +66,8 @@ internal fun selectionInputFor(
     val hasVersions = minecraftVersion.isNotBlank() && installedVersion.isNotBlank()
     return if (hasVersions && paperBuild > 0 && javaFeature > 0) {
         SelectionInput(
-            platform = "paper",
+            platform = PlatformVersion(type = "paper", version = paperBuild.toString()),
             minecraftVersion = minecraftVersion,
-            paperBuild = paperBuild,
             javaFeature = javaFeature,
             channel = "stable",
             installedVersion = installedVersion,

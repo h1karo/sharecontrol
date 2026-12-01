@@ -5,14 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { findReleaseId, githubRepository, prepareDownloadedArtifacts, publishById, publishPreparedRelease } from './publish.mjs';
+import { prepareManifest } from './manifest.mjs';
 
 const version = '1.2.3';
 const tag = `v${version}`;
 const commit = '1311f0526486fc82632385ebd8b33bbe7fec901a';
-const paper = { id: 'paper', jar: 'ShareControl-Paper26.3.jar' };
-const legacy = { id: 'paper-legacy', jar: 'ShareControl-Paper-Legacy.jar' };
+const paper = { id: 'paper', jar: 'ShareControl-Paper26.3.jar', java: 25, versions: ['26.3'] };
+const fabric = { id: 'fabric', jar: 'ShareControl-Fabric26.3.jar', java: 25, versions: ['26.3'] };
 const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->';
-const evidenceName = 'sharecontrol-evidence.json';
+const evidenceName = `${paper.jar}.evidence.json`;
+const validatedManifestName = `${paper.jar}.manifest.json`;
 
 function buildFiles(adapter, text) {
     const jar = Buffer.from(text);
@@ -22,9 +24,30 @@ function buildFiles(adapter, text) {
 }
 
 const { jar, checksum, digest } = buildFiles(paper, 'sample');
-const evidence = { version, file: paper.jar, sha256: digest, minecraftVersion: '26.3', paperBuild: 265, javaRuntime: '25.0.5.1+2-LTS' };
+const paperEnvironment = {
+    minecraftVersion: '26.3', platform: { type: 'paper', version: '265' }, javaRuntime: '25.0.5.1+2-LTS',
+};
+const evidence = { version, file: paper.jar, sha256: digest, testedEnvironments: [paperEnvironment] };
 const evidenceFile = [evidenceName, JSON.stringify(evidence)];
 const manifest = await readFile(new URL('../../../updates/src/test/resources/ru/h1karo/sharecontrol/updates/manifest-1.2.3.json', import.meta.url));
+const validatedManifestFile = [validatedManifestName, manifest];
+const fabricFiles = buildFiles(fabric, 'verified Fabric build');
+const fabricEvidence = {
+    version, file: fabric.jar, sha256: fabricFiles.digest, testedEnvironments: [{
+        minecraftVersion: '26.3', platform: { type: 'fabric', version: '0.17.2' }, javaRuntime: '25.0.5.1+2-LTS',
+    }],
+};
+const fabricArtifact = {
+    file: fabric.jar, sha256: fabricFiles.digest, minimumJava: fabric.java, testedEnvironments: fabricEvidence.testedEnvironments,
+};
+const fabricEvidenceName = `${fabric.jar}.evidence.json`;
+const fabricManifestName = `${fabric.jar}.manifest.json`;
+const bothAdapters = [paper, fabric];
+const paperDownload = [[paper.jar, jar], evidenceFile, validatedManifestFile];
+const bothDownloads = [
+    ...paperDownload, [fabric.jar, fabricFiles.jar], [fabricEvidenceName, JSON.stringify(fabricEvidence)],
+    [fabricManifestName, prepareManifest(version, [fabricArtifact])],
+];
 const jarAsset = { name: paper.jar, bytes: jar, digest };
 const checksumAsset = { name: `${paper.jar}.sha256`, bytes: checksum, digest: createHash('sha256').update(checksum).digest('hex') };
 const manifestAsset = { name: 'sharecontrol-release.json', bytes: manifest, digest: createHash('sha256').update(manifest).digest('hex') };
@@ -317,16 +340,16 @@ async function downloadDirectory(testContext, assets) {
     return directory;
 }
 
-test('publishes every downloaded adapter with its generated checksum and the shared Paper manifest', async context => {
+test('publishes every downloaded adapter with its checksum and a combined manifest', async context => {
     const { github, writes } = fakeRepository();
-    const legacyFiles = buildFiles(legacy, 'verified legacy build');
-    const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [legacy.jar, legacyFiles.jar]]);
+    const directory = await downloadDirectory(context, bothDownloads);
+    const combined = prepareManifest(version, [...JSON.parse(manifest).artifacts, fabricArtifact]);
 
-    await publishDownloadedRelease(github, [paper, legacy], directory);
+    await publishDownloadedRelease(github, bothAdapters, directory, { requireManifest: true });
     const expectedAssets = [
         [paper.jar, jar], [checksumAsset.name, checksum],
-        [legacy.jar, legacyFiles.jar], [`${legacy.jar}.sha256`, legacyFiles.checksum],
-        [manifestAsset.name, manifest],
+        [fabric.jar, fabricFiles.jar], [`${fabric.jar}.sha256`, fabricFiles.checksum],
+        [manifestAsset.name, combined],
     ];
     const expectedWrites = ['create draft', ...expectedAssets.map(([name]) => `upload ${name}`), 'publish'];
     assert.deepEqual(writes, expectedWrites);
@@ -335,7 +358,7 @@ test('publishes every downloaded adapter with its generated checksum and the sha
     ));
     assert.deepEqual(actualAssets, expectedAssets);
 
-    await publishDownloadedRelease(github, [paper, legacy], directory);
+    await publishDownloadedRelease(github, bothAdapters, directory, { requireManifest: true });
     assert.deepEqual(writes, expectedWrites);
     assert.deepEqual(await readFile(join(directory, manifestAsset.name)), expectedAssets.at(-1)[1]);
 });
@@ -345,22 +368,68 @@ test('rejects a missing downloaded adapter before staging checksums or recoverin
         draft: true,
         assets: [jarAsset, { ...checksumAsset, bytes: Buffer.alloc(0), state: 'starter' }],
     });
-    const directory = await downloadDirectory(context, [[paper.jar, jar]]);
+    const directory = await downloadDirectory(context, paperDownload);
 
-    await assert.rejects(publishDownloadedRelease(github, [paper, legacy], directory), /Missing verified JAR: ShareControl-Paper-Legacy.jar/);
-    assert.deepEqual(await readdir(directory), [paper.jar]);
+    await assert.rejects(publishDownloadedRelease(github, bothAdapters, directory), /Missing verified JAR: ShareControl-Fabric26.3.jar/);
+    assert.deepEqual((await readdir(directory)).sort(), paperDownload.map(([name]) => name).sort());
+    assert.deepEqual(writes, []);
+});
+
+for (const missing of [fabricEvidenceName, fabricManifestName]) {
+    test(`rejects missing ${missing} before preparing any release assets`, async context => {
+        const { github, writes } = fakeRepository();
+        const downloaded = bothDownloads.filter(([name]) => name !== missing);
+        const directory = await downloadDirectory(context, downloaded);
+
+        await assert.rejects(publishDownloadedRelease(github, bothAdapters, directory, { requireManifest: true }), /Missing /);
+        assert.deepEqual((await readdir(directory)).sort(), downloaded.map(([name]) => name).sort());
+        assert.deepEqual(writes, []);
+    });
+}
+
+test('rejects two verified JARs advertising the same platform environment', async context => {
+    const { github, writes } = fakeRepository();
+    const otherAdapter = { ...fabric, platforms: ['paper'] };
+    const testedEnvironments = [paperEnvironment];
+    const downloaded = [
+        ...paperDownload,
+        [otherAdapter.jar, fabricFiles.jar],
+        [fabricEvidenceName, JSON.stringify({ ...fabricEvidence, testedEnvironments })],
+        [fabricManifestName, prepareManifest(version, [{ ...fabricArtifact, testedEnvironments }])],
+    ];
+    const directory = await downloadDirectory(context, downloaded);
+
+    await assert.rejects(
+        publishDownloadedRelease(github, [paper, otherAdapter], directory, { requireManifest: true }),
+        /Both .*\.jar and .*\.jar match/,
+    );
+    assert.deepEqual((await readdir(directory)).sort(), downloaded.map(([name]) => name).sort());
+    assert.deepEqual(writes, []);
+});
+
+test('preserves a conflicting previously prepared aggregate manifest before writing checksums', async context => {
+    const { github, writes } = fakeRepository();
+    const downloaded = [...bothDownloads, [manifestAsset.name, manifest]];
+    const directory = await downloadDirectory(context, downloaded);
+
+    await assert.rejects(
+        publishDownloadedRelease(github, bothAdapters, directory, { requireManifest: true }),
+        /Conflicting prepared release asset.*sharecontrol-release\.json/,
+    );
+    assert.deepEqual((await readdir(directory)).sort(), downloaded.map(([name]) => name).sort());
+    assert.deepEqual(await readFile(join(directory, manifestAsset.name)), manifest);
     assert.deepEqual(writes, []);
 });
 
 test('rejects additional downloaded files before writing a checksum', async context => {
-    const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [legacy.jar, jar]]);
+    const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [fabric.jar, jar]]);
     await assert.rejects(prepareDownloadedArtifacts([paper], directory, version), /Unexpected file in the verified download directory/);
-    assert.deepEqual((await readdir(directory)).sort(), [paper.jar, legacy.jar, evidenceName].sort());
+    assert.deepEqual((await readdir(directory)).sort(), [paper.jar, fabric.jar, evidenceName].sort());
 });
 
 test('requires a prevalidated manifest for publication', async context => {
     const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar]]);
-    await assert.rejects(prepareDownloadedArtifacts([paper], directory, version, { requireManifest: true }), /Missing validated Paper release manifest/);
+    await assert.rejects(prepareDownloadedArtifacts([paper], directory, version, { requireManifest: true }), /Missing validated adapter release manifest/);
     assert.deepEqual((await readdir(directory)).sort(), [paper.jar, evidenceName].sort());
 });
 
@@ -369,19 +438,19 @@ for (const [field, original, changed] of [
     ['version', '"version": "1.2.3"', '"version": "1.2.4"'],
     ['filename', paper.jar, 'ShareControl-Paper.jar'],
     ['Minecraft version', '"minecraftVersion": "26.3"', '"minecraftVersion": "26.4"'],
-    ['Paper build', '"paperBuild": 265', '"paperBuild": 266'],
-    ['Java runtime', evidence.javaRuntime, '25.0.5.1+3-LTS'],
+    ['Paper build', '"version": "265"', '"version": "266"'],
+    ['Java runtime', paperEnvironment.javaRuntime, '25.0.5.1+3-LTS'],
     ['minimum Java', '"minimumJava": 25', '"minimumJava": 26'],
-    ['platform', '"platform": "paper"', '"platform": "spigot"'],
+    ['platform', '"type": "paper"', '"type": "spigot"'],
     ['digest', digest, '0'.repeat(64)],
 ]) {
     test(`rejects a prepared manifest with a different ${field} before staging assets or creating a draft`, async context => {
         const { github, writes } = fakeRepository();
         const conflictingManifest = Buffer.from(manifest.toString().replace(original, changed));
-        const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [manifestAsset.name, conflictingManifest]]);
-        await assert.rejects(publishDownloadedRelease(github, [paper], directory, { requireManifest: true }), /Conflicting prepared release asset.*sharecontrol-release.json/);
-        assert.deepEqual(await readFile(join(directory, manifestAsset.name)), conflictingManifest);
-        assert.deepEqual((await readdir(directory)).sort(), [paper.jar, evidenceName, manifestAsset.name].sort());
+        const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [validatedManifestName, conflictingManifest]]);
+        await assert.rejects(publishDownloadedRelease(github, [paper], directory, { requireManifest: true }), /Conflicting prepared release asset.*\.jar\.manifest\.json/);
+        assert.deepEqual(await readFile(join(directory, validatedManifestName)), conflictingManifest);
+        assert.deepEqual((await readdir(directory)).sort(), [paper.jar, evidenceName, validatedManifestName].sort());
         assert.deepEqual(writes, []);
     });
 }
@@ -389,40 +458,39 @@ for (const [field, original, changed] of [
 test('checks later adapters for existing asset conflicts before recovering an earlier upload', async context => {
     const { github, writes } = fakeRepository({ draft: true, assets: [
         { ...jarAsset, bytes: Buffer.alloc(0), state: 'starter' },
-        { name: legacy.jar, bytes: Buffer.from('conflicting legacy JAR') },
+        { name: fabric.jar, bytes: Buffer.from('conflicting Fabric JAR') },
     ] });
-    const directory = await downloadDirectory(context, [evidenceFile, [paper.jar, jar], [legacy.jar, buildFiles(legacy, 'verified legacy build').jar]]);
-    await assert.rejects(publishDownloadedRelease(github, [paper, legacy], directory), /SHA-256 conflict.*Paper-Legacy/);
+    const directory = await downloadDirectory(context, bothDownloads);
+    await assert.rejects(publishDownloadedRelease(github, bothAdapters, directory), /SHA-256 conflict.*Fabric/);
     assert.deepEqual(writes, []);
 });
 
 test('resumes a partial upload when the existing draft is absent from the first retry lookup', async context => {
     const { github, store, writes } = fakeRepository();
-    const downloaded = [evidenceFile, [paper.jar, jar], [legacy.jar, buildFiles(legacy, 'verified legacy build').jar]];
-    const directory = await downloadDirectory(context, downloaded);
-    const retryDirectory = await downloadDirectory(context, downloaded);
+    const directory = await downloadDirectory(context, bothDownloads);
+    const retryDirectory = await downloadDirectory(context, bothDownloads);
     const uploadAsset = github.uploadAsset;
-    const legacyChecksumName = `${legacy.jar}.sha256`;
+    const fabricChecksumName = `${fabric.jar}.sha256`;
     github.uploadAsset = async (id, asset) => {
-        if (asset.name === legacyChecksumName) {
+        if (asset.name === fabricChecksumName) {
             store({ ...asset, bytes: Buffer.alloc(0), state: 'starter' });
             throw new Error('HTTP 502');
         }
         await uploadAsset(id, asset);
     };
 
-    await assert.rejects(publishDownloadedRelease(github, [paper, legacy], directory), /HTTP 502/);
+    await assert.rejects(publishDownloadedRelease(github, bothAdapters, directory), /HTTP 502/);
     assert.equal((await github.findRelease(tag)).draft, true);
     const originalAssets = (await github.listAssets(1)).filter(asset => asset.state === 'uploaded');
 
     github.uploadAsset = uploadAsset;
     // The draft opener can find the existing draft when the initial release listing omits it.
     github.findRelease = async () => undefined;
-    await publishDownloadedRelease(github, [paper, legacy], retryDirectory);
+    await publishDownloadedRelease(github, bothAdapters, retryDirectory);
 
     assert.deepEqual(writes, [
-        'create draft', `upload ${paper.jar}`, `upload ${paper.jar}.sha256`, `upload ${legacy.jar}`,
-        `delete ${legacyChecksumName} (4)`, `upload ${legacyChecksumName}`, `upload ${manifestAsset.name}`, 'publish',
+        'create draft', `upload ${paper.jar}`, `upload ${paper.jar}.sha256`, `upload ${fabric.jar}`,
+        `delete ${fabricChecksumName} (4)`, `upload ${fabricChecksumName}`, `upload ${manifestAsset.name}`, 'publish',
     ]);
     assert.deepEqual((await github.listAssets(1)).slice(0, 3), originalAssets);
 });
@@ -517,7 +585,7 @@ for (const [field, replacement] of [
 }
 
 for (const [field, value, message] of [
-    ['file', legacy.jar, /evidence filename/],
+    ['file', fabric.jar, /evidence filename/],
     ['sha256', '0'.repeat(64), /SHA-256/],
 ]) {
     test(`rejects an evidence ${field} mismatch before staging assets or creating a draft`, async context => {

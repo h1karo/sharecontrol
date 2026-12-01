@@ -1,31 +1,71 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { readAdapters } from '../../../scripts/release/adapters.mjs';
+import { jarNamePattern, readAdapters } from '../../../scripts/release/adapters.mjs';
 
-const paper = (await readAdapters()).find(adapter => adapter.id === 'paper');
+const javaRuntimePattern = /^([1-9]\d*)(?:\.\d+)*(?:-[A-Za-z0-9]+)?(?:\+\d+(?:-[-.A-Za-z0-9]+)?)?$/u;
 
-export function prepareManifest(version, evidence, jarBytes) {
+function environmentKey({ minecraftVersion, platform }) {
+    return JSON.stringify([minecraftVersion, platform.type, platform.version]);
+}
+
+export function verifiedArtifact(version, adapter, evidence, jarBytes) {
     const digest = createHash('sha256').update(jarBytes).digest('hex');
-    if (!jarBytes.length || digest !== evidence.sha256 || evidence.file !== paper.jar) {
-        throw new Error('Verified Paper filename or SHA-256 differs from the release artifact');
+    if (evidence?.file !== adapter.jar || !jarNamePattern.test(evidence.file)) {
+        throw new Error(`Invalid evidence filename for ${adapter.id}`);
+    }
+    if (!jarBytes.length || digest !== evidence.sha256) {
+        throw new Error(`Verified SHA-256 differs from the release artifact ${adapter.jar}`);
     }
     if (!/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/u.test(version) || version !== evidence.version) {
         throw new Error('Verified plugin version differs from the release version');
     }
-    if (paper.versions.length !== 1 || evidence.minecraftVersion !== paper.versions[0] ||
-        !Number.isInteger(evidence.paperBuild) || evidence.paperBuild <= 0 || evidence.paperBuild > 2147483647 ||
-        typeof evidence.javaRuntime !== 'string' ||
-        !/^25(?:\.\d+)*(?:-[A-Za-z0-9]+)?(?:\+\d+(?:-[-.A-Za-z0-9]+)?)?$/u.test(evidence.javaRuntime)) {
-        throw new Error('Invalid verified Paper environment');
+    if (!Array.isArray(evidence.testedEnvironments) || evidence.testedEnvironments.length === 0) {
+        throw new Error(`Missing tested environments for ${adapter.jar}`);
     }
-    const { minecraftVersion, paperBuild, javaRuntime } = evidence;
+    const platforms = adapter.platforms ?? [adapter.id];
+    const minimumJava = adapter.minimumJava ?? adapter.java;
+    const minimumJavaCoverage = new Map();
+    const testedEnvironments = evidence.testedEnvironments.map(environment => {
+        const { minecraftVersion, platform, javaRuntime } = environment ?? {};
+        const runtimeMatch = typeof javaRuntime === 'string' ? javaRuntime.match(javaRuntimePattern) : null;
+        const javaFeature = Number(runtimeMatch?.[1]);
+        if (!adapter.versions.includes(minecraftVersion) || !platforms.includes(platform?.type) ||
+            typeof platform?.version !== 'string' || !platform.version.trim() ||
+            !Number.isInteger(javaFeature) || javaFeature < minimumJava) {
+            throw new Error(`Invalid verified environment for ${adapter.jar}`);
+        }
+        const tested = { minecraftVersion, platform: { type: platform.type, version: platform.version }, javaRuntime };
+        const key = environmentKey(tested);
+        minimumJavaCoverage.set(key, javaFeature === minimumJava || minimumJavaCoverage.get(key) === true);
+        return tested;
+    });
+    const testedVersions = new Set(testedEnvironments.map(({ minecraftVersion }) => minecraftVersion));
+    if (testedVersions.size !== adapter.versions.length) {
+        throw new Error(`Incomplete server verification for ${adapter.jar}`);
+    }
+    for (const [key, testedOnMinimum] of minimumJavaCoverage) {
+        if (!testedOnMinimum) {
+            throw new Error(`${adapter.jar} requires a verification on Java ${minimumJava} for ${key}`);
+        }
+    }
+    return { file: evidence.file, sha256: digest, minimumJava, testedEnvironments };
+}
+
+export function prepareManifest(version, artifacts) {
+    const filesByEnvironment = new Map();
+    for (const { file, testedEnvironments } of artifacts) {
+        for (const environment of testedEnvironments) {
+            const key = environmentKey(environment);
+            const existing = filesByEnvironment.get(key);
+            if (existing !== undefined && existing !== file) {
+                throw new Error(`Both ${existing} and ${file} match ${key}`);
+            }
+            filesByEnvironment.set(key, file);
+        }
+    }
     const manifest = {
-        schemaVersion: 1, version, channel: 'stable',
-        artifacts: [{
-            file: evidence.file, sha256: digest, platform: paper.id, minimumJava: paper.java,
-            testedEnvironments: [{ minecraftVersion, paperBuild, javaRuntime }],
-        }],
+        schemaVersion: 1, version, channel: 'stable', artifacts,
     };
     return Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
 }
@@ -33,6 +73,8 @@ export function prepareManifest(version, evidence, jarBytes) {
 if (import.meta.main) {
     const [version, evidencePath, jarPath, outputPath] = process.argv.slice(2);
     const evidence = JSON.parse(await readFile(evidencePath, 'utf8'));
-    if (basename(jarPath) !== evidence.file) throw new Error('JAR filename differs from evidence');
-    await writeFile(outputPath, prepareManifest(version, evidence, await readFile(jarPath)));
+    const adapter = (await readAdapters()).find(({ jar }) => jar === basename(jarPath));
+    if (!adapter) throw new Error('Expected a JAR in the adapter catalog');
+    const artifact = verifiedArtifact(version, adapter, evidence, await readFile(jarPath));
+    await writeFile(outputPath, prepareManifest(version, [artifact]));
 }

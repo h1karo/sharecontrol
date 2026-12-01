@@ -189,25 +189,23 @@ async function run() {
         const descriptorDirectory = join(temporary, 'descriptor');
         await mkdir(descriptorDirectory);
         const pluginDigest = await checkPluginJar(pluginJar, version, apiVersion, descriptorDirectory);
-        const testedBuilds = [];
+        const testedEnvironments = [];
         for (const minecraft of minecraftVersions) {
             const directory = join(temporary, minecraft);
             await mkdir(directory);
-            testedBuilds.push(await checkOnMinecraft(minecraft, directory, pluginJar, pluginDigest, version, options));
+            const build = await checkOnMinecraft(minecraft, directory, pluginJar, pluginDigest, version, options);
+            testedEnvironments.push({
+                minecraftVersion: minecraft,
+                platform: { type: 'paper', version: String(build.id) },
+                javaRuntime,
+            });
         }
         if (process.env.SHARECONTROL_EVIDENCE_OUTPUT) {
-            if (minecraftVersions.length !== 1) {
-                throw new Error('Release evidence requires exactly one tested Minecraft version');
-            }
-            const minecraftVersion = minecraftVersions[0];
-            const build = testedBuilds[0];
             await writeFile(process.env.SHARECONTROL_EVIDENCE_OUTPUT, `${JSON.stringify({
                 file: basename(pluginJar),
                 sha256: pluginDigest,
-                minecraftVersion,
-                paperBuild: build.id,
-                javaRuntime,
                 version,
+                testedEnvironments,
             }, null, 2)}\n`);
         }
         if (process.env.SHARECONTROL_DIGEST_OUTPUT) {
