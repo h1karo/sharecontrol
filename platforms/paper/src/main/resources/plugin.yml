@@ -2,3 +2,7 @@ name: ShareControl
 version: '${pluginVersion}'
 main: ru.h1karo.sharecontrol.paper.ShareControlPlugin
 api-version: '${paperApiVersion}'
+permissions:
+  sharecontrol.command.update-check:
+    description: Allows checking for ShareControl updates.
+    default: op
