@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.bootstrap
 
 import com.destroystokyo.paper.profile.PlayerProfile
 import io.papermc.paper.connection.PlayerConfigurationConnection
+import io.papermc.paper.connection.PlayerLoginConnection
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent
 import net.kyori.adventure.nbt.BinaryTagIO
@@ -12,6 +13,7 @@ import net.kyori.adventure.nbt.CompoundBinaryTag
 import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
 import org.bukkit.entity.Player
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent.Cause
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -24,6 +26,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.IOException
 import java.lang.reflect.Proxy
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -140,6 +144,8 @@ internal class CreativeAdmissionTest {
                 logger = logger,
             )
 
+        val preLogin = session.preLoginEvent()
+        admission.onPreLogin(preLogin)
         admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
         val validation = PlayerConnectionValidateLoginEvent(session.connection, null)
         admission.onValidateLogin(validation)
@@ -147,6 +153,7 @@ internal class CreativeAdmissionTest {
         admission.onGameModeChange(change)
 
         assertNull(session.disconnectMessage)
+        assertEquals(AsyncPlayerPreLoginEvent.Result.ALLOWED, preLogin.loginResult)
         assertTrue(validation.isAllowed)
         assertFalse(change.isCancelled)
     }
@@ -209,10 +216,47 @@ internal class CreativeAdmissionTest {
                 logger = logger,
             )
 
-        admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
+        val preLogin = session.preLoginEvent()
+        admission.onPreLogin(preLogin)
 
-        assertNotNull(session.disconnectMessage)
+        assertEquals(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, preLogin.loginResult)
+        assertEquals(preLogin.kickMessage(), session.disconnectMessage)
         assertArrayEquals(original, Files.readAllBytes(fallback))
+    }
+
+    @Test
+    fun preservesAnExistingPreLoginDenial(
+        @TempDir level: Path,
+    ) {
+        val session = ConfigurationSession()
+        writePlayerMode(level, session.id, 1)
+        val preLogin = session.preLoginEvent()
+        val reason = Component.text("Server is full")
+        preLogin.disallow(AsyncPlayerPreLoginEvent.Result.KICK_FULL, reason)
+
+        admission(level).onPreLogin(preLogin)
+
+        assertEquals(AsyncPlayerPreLoginEvent.Result.KICK_FULL, preLogin.loginResult)
+        assertEquals(reason, preLogin.kickMessage())
+        assertNull(session.disconnectMessage)
+    }
+
+    @Test
+    fun allowsCanonicalNonCreativeAndNewProfilesAtPreLogin(
+        @TempDir level: Path,
+    ) {
+        val existing = ConfigurationSession()
+        val fresh = ConfigurationSession()
+        writePlayerMode(level, existing.id, 0)
+        val admission = admission(level) { GameMode.CREATIVE }
+
+        for (session in listOf(existing, fresh)) {
+            val preLogin = session.preLoginEvent()
+            admission.onPreLogin(preLogin)
+
+            assertEquals(AsyncPlayerPreLoginEvent.Result.ALLOWED, preLogin.loginResult)
+            assertNull(session.disconnectMessage)
+        }
     }
 
     private fun admission(
@@ -263,6 +307,26 @@ private class ConfigurationSession {
                 else -> error("Unexpected profile call: $method")
             }
         }
+
+    fun preLoginEvent(): AsyncPlayerPreLoginEvent {
+        val loginConnection =
+            proxy(PlayerLoginConnection::class.java) { method, args ->
+                check(method == "disconnect") { "Unexpected login connection call: $method" }
+                disconnectMessage = args.single() as Component
+                null
+            }
+        val address = InetAddress.getLoopbackAddress()
+        return AsyncPlayerPreLoginEvent(
+            "Reader",
+            address,
+            InetSocketAddress(address, 25565),
+            id,
+            false,
+            profile,
+            "localhost",
+            loginConnection,
+        )
+    }
 
     val connection =
         proxy(PlayerConfigurationConnection::class.java) { method, args ->

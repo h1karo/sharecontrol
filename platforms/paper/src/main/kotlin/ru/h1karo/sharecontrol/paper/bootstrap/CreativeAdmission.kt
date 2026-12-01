@@ -11,9 +11,11 @@ import org.bukkit.GameMode
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import java.io.IOException
 import java.util.Collections
+import java.util.UUID
 import java.util.WeakHashMap
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -43,6 +45,20 @@ internal class CreativeAdmission(
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onPreLogin(event: AsyncPlayerPreLoginEvent) {
+        if (creativeAdmissionEnabled() || event.loginResult != AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+            return
+        }
+
+        val profile = event.playerProfile
+        if (checkSavedMode(profile.id, profile.name) == null) {
+            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, suspended)
+            // Close before spawn preparation can move an offline UUID save. A legacy listener can override the result.
+            event.connection.disconnect(suspended)
+        }
+    }
+
     @EventHandler
     fun onConfigure(event: AsyncPlayerConnectionConfigureEvent) {
         if (creativeAdmissionEnabled()) {
@@ -50,20 +66,19 @@ internal class CreativeAdmission(
         }
 
         val connection = event.connection
-        val saved = checkSavedMode(connection)
+        val profile = connection.profile
+        val saved = checkSavedMode(profile.id, profile.name)
         if (saved == null) {
-            // Closing the configuration connection precedes player loading and has no PlayerKickEvent.
             connection.disconnect(suspended)
         } else {
             checkedSaves[connection] = saved
         }
     }
 
-    private fun checkSavedMode(connection: PlayerConfigurationConnection): CheckedSave? {
-        val profile = connection.profile
-        val id = profile.id
-        val name = profile.name
-
+    private fun checkSavedMode(
+        id: UUID?,
+        name: String?,
+    ): CheckedSave? {
         if (id == null || name == null) {
             return null
         }
