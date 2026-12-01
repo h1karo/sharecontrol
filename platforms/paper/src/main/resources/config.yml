@@ -2,6 +2,9 @@
 # before restarting if ShareControl reports a configuration error.
 config-version: 1
 
+# Console language and fallback for players whose language has no translation.
+server-locale: en
+
 defaults:
   marked-block-break: protect
   creative-materials:

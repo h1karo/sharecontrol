@@ -43,6 +43,16 @@ class PaperAccess(
             else -> resolvePermission(sender, action.node)
         }
 
+    /** Resolves a command permission, including nodes declared only in the plugin descriptor. */
+    fun hasCommandPermission(
+        sender: CommandSender,
+        node: String,
+    ): Boolean {
+        val action = registeredActions[node]
+        val result = if (action == null) resolvePermission(sender, node) else check(sender, action)
+        return result == ActionAccessResult.Allowed
+    }
+
     /** Removes permissions created by this service and clears its feature registrations. */
     override fun close() {
         registeredActions.keys.forEach(permissionRegistrar::unregister)

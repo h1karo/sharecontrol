@@ -10,20 +10,27 @@ import com.google.inject.multibindings.MapBinder
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.name.Named
 import ru.h1karo.sharecontrol.command.CommandBranch
+import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
+import ru.h1karo.sharecontrol.updates.UPDATE_MESSAGE_DOMAIN
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand
 import ru.h1karo.sharecontrol.updates.lifecycle.UpdatesLifecycle
 import java.util.logging.Logger
 
-/** Contributes the update command, startup check, and shared version service. */
+/** Contributes the update command, messages, startup check, and shared version service. */
 class UpdatesModule : AbstractModule() {
     override fun configure() {
         MapBinder
             .newMapBinder(binder(), String::class.java, CommandBranch::class.java)
             .addBinding("update")
             .to(UpdateCheckCommand::class.java)
+
+        Multibinder
+            .newSetBinder(binder(), MessageDomain::class.java)
+            .addBinding()
+            .toInstance(UPDATE_MESSAGE_DOMAIN)
 
         Multibinder
             .newSetBinder(binder(), LifecycleComponent::class.java)

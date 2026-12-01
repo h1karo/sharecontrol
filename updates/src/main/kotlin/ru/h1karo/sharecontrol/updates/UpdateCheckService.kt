@@ -6,16 +6,27 @@ package ru.h1karo.sharecontrol.updates
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.logging.Logger
 
 /** Shares pending lookups for the same environment for one plugin enablement. */
-internal class UpdateCheckService(
+internal class UpdateCheckService private constructor(
     private val logger: Logger,
     private val lookup: (SelectionInput) -> SelectionResult,
+    private val executor: ExecutorService,
 ) : AutoCloseable {
-    private val executor =
-        Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("sharecontrol-update-", 0).factory())
+    internal constructor(
+        logger: Logger,
+        lookup: (SelectionInput) -> SelectionResult,
+    ) : this(logger, lookup, newExecutor())
+
+    internal constructor(
+        logger: Logger,
+        executor: ExecutorService,
+        lookup: (SelectionInput) -> SelectionResult,
+    ) : this(logger, lookup, executor)
+
     private val lock = Any()
     private val inFlight = mutableMapOf<SelectionInput, CompletableFuture<SelectionResult>>()
 
@@ -105,4 +116,9 @@ internal class UpdateCheckService(
         } catch (failure: Exception) {
             SelectionResult.Unavailable(failure.message ?: "Update check failed")
         }
+
+    private companion object {
+        fun newExecutor(): ExecutorService =
+            Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("sharecontrol-update-", 0).factory())
+    }
 }
