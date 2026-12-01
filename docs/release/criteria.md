@@ -16,10 +16,10 @@ The first gameplay milestone tracks Creative placement and lets a moderator insp
 
 Use the [block mark specification](../specs/block-marks.md) for the player-visible outcomes.
 
-Use a test world with a naturally generated diamond ore as an ordinary-block control. Place a second diamond ore in Creative and verify its mark by inspection after saving, unloading the chunk, and restarting the server.
+Place eligible stone in Creative next to natural stone and diamond ore. Inspect its mark after saving, unloading the chunk, and restarting the server. The natural stone provides a same-material control and the ore provides a positive experience control.
 
-- With the protected-break policy, a Survival player without bypass permission cannot remove the marked ore. The ore and mark remain in place.
-- With the dismantle policy, an allowed Survival break removes the marked block and yields neither items nor experience. Mining the unmarked control with the same ordinary iron pickaxe yields its normal diamond and experience.
+- With the protected-break policy, a Survival player without bypass permission cannot remove the marked stone. The stone and mark remain in place.
+- With the dismantle policy, an allowed Survival break removes the marked block and yields neither items nor experience. Mining the controls with the same ordinary iron pickaxe yields cobblestone from stone and a diamond and experience from ore.
 - If another plugin cancels placement, no new mark is written. If another plugin cancels a break, the block and its mark remain.
 - Replacing a marked block at the same position does not leave a stale mark. Identical coordinates in different worlds remain independent.
 - `/sc inspect` checks permission before crosshair target lookup and mark reads. A denied inspection sends one denial and performs neither read.
