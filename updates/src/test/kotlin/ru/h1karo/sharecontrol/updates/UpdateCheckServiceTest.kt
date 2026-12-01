@@ -23,9 +23,8 @@ import java.util.logging.Logger
 internal class UpdateCheckServiceTest {
     private val input =
         SelectionInput(
-            platform = "paper",
+            platform = PlatformVersion(type = "paper", version = "273"),
             minecraftVersion = "26.3",
-            paperBuild = 273,
             javaFeature = 25,
             channel = "stable",
             installedVersion = "3.0.0",
@@ -71,7 +70,7 @@ internal class UpdateCheckServiceTest {
         val firstResult = SelectionResult.Current("3.0.0")
 
         UpdateCheckService(Logger.getAnonymousLogger()) { request ->
-            if (request.paperBuild == input.paperBuild) {
+            if (request.platform == input.platform) {
                 started.countDown()
                 assertTrue(finish.await(5, TimeUnit.SECONDS))
                 firstResult
@@ -82,7 +81,8 @@ internal class UpdateCheckServiceTest {
             val first = service.check(input).toCompletableFuture()
             assertTrue(started.await(5, TimeUnit.SECONDS))
 
-            val second = service.check(input.copy(paperBuild = 274)).toCompletableFuture()
+            val otherPlatform = input.platform.copy(version = "274")
+            val second = service.check(input.copy(platform = otherPlatform)).toCompletableFuture()
             assertEquals(SelectionResult.NoCompatibleBuild, second.get(5, TimeUnit.SECONDS))
 
             finish.countDown()

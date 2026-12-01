@@ -6,12 +6,14 @@
     {
       "file": "ShareControl-Paper26.3.jar",
       "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-      "platform": "paper",
       "minimumJava": 25,
       "testedEnvironments": [
         {
           "minecraftVersion": "26.3",
-          "paperBuild": 265,
+          "platform": {
+            "type": "paper",
+            "version": "265"
+          },
           "javaRuntime": "25.0.1+8-LTS"
         }
       ]
