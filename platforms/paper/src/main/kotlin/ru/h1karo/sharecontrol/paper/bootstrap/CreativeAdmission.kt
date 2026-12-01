@@ -70,10 +70,14 @@ internal class CreativeAdmission(
 
         return try {
             val saved = savedMode.read(id, name)
+            if (saved?.isOfflineFallback == true) {
+                // Spawn preparation can rename the fallback before the final admission check.
+                logger.warning("Deferring login for $id during recovery to preserve its offline UUID save.")
+            }
+
             when {
                 saved == null -> CheckedSave.NEW_PLAYER
-                saved.mode == GameMode.CREATIVE -> null
-                saved.isOfflineFallback -> CheckedSave.OFFLINE_FALLBACK
+                saved.mode == GameMode.CREATIVE || saved.isOfflineFallback -> null
                 else -> CheckedSave.NON_CREATIVE
             }
         } catch (failure: IOException) {
@@ -90,13 +94,7 @@ internal class CreativeAdmission(
 
         val connection = event.connection as? PlayerConfigurationConnection ?: return
 
-        val saved =
-            when (val checked = checkedSaves.remove(connection)) {
-                // Paper may move the fallback while preparing spawn. Check what it will load next.
-                CheckedSave.OFFLINE_FALLBACK -> checkSavedMode(connection).takeUnless { it == CheckedSave.NEW_PLAYER }
-
-                else -> checked
-            }
+        val saved = checkedSaves.remove(connection)
 
         // A new player can start in the server default without a game mode change event.
         val rejectsAdmission = saved == null || (saved == CheckedSave.NEW_PLAYER && !admitsNewPlayer())
@@ -120,6 +118,5 @@ internal class CreativeAdmission(
     private enum class CheckedSave {
         NEW_PLAYER,
         NON_CREATIVE,
-        OFFLINE_FALLBACK,
     }
 }

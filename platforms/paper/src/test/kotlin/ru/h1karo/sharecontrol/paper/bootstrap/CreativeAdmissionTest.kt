@@ -194,12 +194,13 @@ internal class CreativeAdmissionTest {
     }
 
     @Test
-    fun refusesAnExistingProfileIfPaperMovesTheFallbackBeforeAdmission(
+    fun refusesAnUnmigratedSurvivalSaveBeforePaperCanMoveIt(
         @TempDir level: Path,
     ) {
         val session = ConfigurationSession()
         val offlineId = UUID.nameUUIDFromBytes("OfflinePlayer:Reader".toByteArray())
         val fallback = writePlayerMode(level, offlineId, 0)
+        val original = Files.readAllBytes(fallback)
         val admission =
             CreativeAdmission(
                 creativeAdmissionEnabled = { false },
@@ -210,15 +211,8 @@ internal class CreativeAdmissionTest {
 
         admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
 
-        assertNull(session.disconnectMessage)
-
-        Files.move(fallback, fallback.resolveSibling("${fallback.fileName}.offline-read"))
-
-        val validation = PlayerConnectionValidateLoginEvent(session.connection, null)
-        admission.onValidateLogin(validation)
-
-        assertFalse(validation.isAllowed)
         assertNotNull(session.disconnectMessage)
+        assertArrayEquals(original, Files.readAllBytes(fallback))
     }
 
     private fun admission(
