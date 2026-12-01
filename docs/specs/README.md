@@ -4,6 +4,7 @@ These topics describe the agreed behavior of planned features. For their verific
 
 | Topic | Specification | Release evidence |
 | --- | --- | --- |
+| World policy, Creative admission and startup recovery | [World policy](world-policy.md) | [Configuration gate](../release/criteria.md#configuration-administration-messages-and-updates-gate) |
 | Creative block origin, breaking, inspection, and supported world mechanics | [Block marks](block-marks.md) | [First gameplay gate](../release/criteria.md#first-gameplay-gate) |
 | Creative access to chest interfaces in shared worlds | [Container access](container-access.md) | [Profile and transfer gate](../release/criteria.md#profile-and-transfer-gate) |
 | Compatible release checks | [Update selection](update-selection.md) | [Updates gate](../release/criteria.md#configuration-administration-messages-and-updates-gate) |

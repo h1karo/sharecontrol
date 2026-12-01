@@ -85,3 +85,21 @@ Choose collaborators from the claim the test makes. Keep the subject real and ar
 Verify exact call counts or order when the requirement includes them, such as a forbidden lookup or exactly one delivery. For a value-returning workflow, assert its result or final state first.
 
 Observe the same operation that production code calls. For example, when a join notification should be silent, arrange an eligible cached update, deny notification permission and check delivery for that player. Grant permission in a control case and verify that the same observer sees exactly one notice.
+
+## World policy on Paper
+
+Use JDK 25 and Node from the build environment. Run the Wrapper checks and build the installable JAR. From the repository root, create a fresh disposable server using the same download and digest check as the release launcher.
+
+```sh
+./gradlew check :paper:shadowJar
+node --input-type=module -e "import {mkdir,copyFile} from 'node:fs/promises'; import {getPaperJar} from './scripts/release/paper-server.mjs'; const dir='.local/tmp/world-policy-test'; await mkdir('.local/tmp',{recursive:true}); await mkdir(dir); await mkdir(dir+'/plugins'); console.log(await getPaperJar('26.3', dir+'/paper.jar')); await copyFile('platforms/paper/build/libs/ShareControl-Paper26.3.jar',dir+'/plugins/ShareControl.jar');"
+```
+
+In the new directory, accept the Minecraft EULA in `eula.txt` and set `server-ip=127.0.0.1`, an available `server-port`, `max-players=2` and `force-gamemode=false` in `server.properties`. Run `java -Xmx1G -jar paper.jar --nogui` there. Wait for readiness and allowlist two test accounts from the console.
+
+1. With valid settings, join a builder and a Survival player. Switch the builder to Creative. Put 17 emeralds in a hotbar slot and 11 torches in the offhand. Record `data get entity <builder> Inventory` and `data get entity <builder> equipment`. Disconnect both and stop. Record the SHA-256 of the builder's `<level>/players/data/<uuid>.dat`.
+2. Set `defaults.marked-block-break` to a list instead of a string. Restart and check that the console identifies the field and the file stays intact. The saved Creative player should be disconnected before play. Verify that the builder never joins the world and that the saved file hash stays the same. A Survival login should succeed. Request Creative for that player, then check the final mode with `execute if entity @a[name=<player>,gamemode=survival] run say still-survival`.
+3. With the invalid file still installed, check Adventure and Spectator using a test player. Switch between those modes, disconnect and rejoin with `force-gamemode=false`. The saved mode should be restored. Stop the server, set `force-gamemode=true` and `gamemode=survival`, and repeat. The non-Creative player should enter Survival. The saved Creative player should still be denied before play. Also check a first-time login on a server with a Creative default.
+4. Stop, restore the valid world policy and the Survival default, disable forced mode, and restart. Rejoin with the builder and compare the saved Creative mode, inventory and equipment with step 1. Confirm a fresh Survival-to-Creative switch succeeds.
+
+For later block scenarios, use the same two players. Record block state with `execute if block`, item entities with `data get entity` on each nearby drop, player XP with `experience query`, and both inventories before and after the action. When testing cancellation, install a separate test plugin in the disposable server that cancels only the selected placement or break at HIGH priority. Repeat once with the listener disabled as a control. Keep the fixture plugin outside ShareControl's installable JAR.

@@ -1,4 +1,5 @@
 [versions]
+adventure = "5.2.0"
 gson = "2.14.0"
 detekt = "2.0.0-alpha.7"
 guice = "7.0.0"
@@ -11,6 +12,7 @@ paper = "26.3.build.265-stable"
 shadow = "9.6.1"
 
 [libraries]
+adventure-nbt = { module = "net.kyori:adventure-nbt", version.ref = "adventure" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 guice = { module = "com.google.inject:guice", version.ref = "guice" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }

@@ -16,6 +16,10 @@ dependencies {
     implementation(project(":runtime-api"))
     implementation(project(":updates"))
     implementation(libs.guice)
+    implementation(libs.adventure.nbt) {
+        // Paper supplies Adventure's shared classes. Bundle only the NBT codec.
+        isTransitive = false
+    }
     compileOnly(libs.paper.api)
     testImplementation(libs.paper.api)
 }
@@ -57,6 +61,8 @@ tasks.shadowJar {
         includeEmptyDirs = false
     }
 
+    relocate("net.kyori.adventure.nbt", "ru.h1karo.sharecontrol.libs.adventure.nbt")
+
     filesMatching("META-INF/*.kotlin_module") {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
     }
@@ -83,7 +89,9 @@ listOf("verifyOnServer", "verifyDevOnPaper").forEach { taskName ->
         workingDir(rootProject.projectDir)
         commandLine("node", "scripts/release/check-paper.mjs", pluginJar.get().asFile, expectedVersion)
         doFirst {
-            check(!expectDevelopment || expectedVersion.endsWith("-dev")) { "Expected a development version, got $expectedVersion" }
+            check(!expectDevelopment || expectedVersion.endsWith("-dev")) {
+                "Expected a development version, got $expectedVersion"
+            }
         }
     }
 }
