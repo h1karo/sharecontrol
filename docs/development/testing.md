@@ -128,5 +128,8 @@ The ore supplies the positive XP control.
    version at one position and confirm mining preserves its bytes and adjacent mining works.
 5. Power a piston into marked stone and trigger explosions affecting marked stone. Inspect all
    candidates after the operation. Repeat on ordinary blocks to observe movement and destruction.
+   Extend a sticky piston into air, place marked stone one block beyond the head and remove power.
+   After the animation, verify the extended base, sticky head, stone and mark. Repeat with ordinary
+   stone and check that the piston retracts and pulls it.
    Test delayed placement failure by making its record unreadable after event preflight. Inspect
    the restored world block, stored bytes and any rewards after the tick.

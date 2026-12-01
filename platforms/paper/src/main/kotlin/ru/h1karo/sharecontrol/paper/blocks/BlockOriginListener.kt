@@ -22,6 +22,7 @@ import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.ClearBlockMark
+import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
 import ru.h1karo.sharecontrol.core.blocks.CreativePlacementDecision
 import ru.h1karo.sharecontrol.core.blocks.CreativePlacementResult
 import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
@@ -39,11 +40,10 @@ internal class BlockOriginListener(
     private val logger: Logger,
     private val settings: WorldPolicySettings,
     private val access: PaperAccess,
-    marks: BlockMarks,
+    private val marks: BlockMarks,
     private val pending: PendingBlockChanges,
 ) : Listener {
     private val inspectBlockMark = InspectBlockMark(marks)
-    private val setBlockMark = SetBlockMark(marks)
     private val clearBlockMark = ClearBlockMark(marks)
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -103,7 +103,8 @@ internal class BlockOriginListener(
         }
 
         val position = target.block.position()
-        val result = setBlockMark(position, target.material.key.key, attribution, rules)
+        val setBlockMark = SetBlockMark(marks, rules)
+        val result = setBlockMark(position, target.material.key.key, attribution)
         return when (result) {
             SetBlockMarkResult.Marked, SetBlockMarkResult.AlreadyMarked -> true
 
@@ -175,13 +176,7 @@ internal class BlockOriginListener(
             }
 
             is OrdinaryReplacementResult.ClearPreviousMark -> {
-                pending.add(block) {
-                    if (accepted(event, target)) {
-                        clearBlockMark(position, decision.expectedMaterialKey)
-                    }
-
-                    true
-                }
+                queueMarkClear(block, decision.expectedMaterialKey) { accepted(event, target) }
             }
         }
     }
@@ -199,22 +194,16 @@ internal class BlockOriginListener(
         val position = block.position()
         val mode = PlayerMode.valueOf(event.player.gameMode.name)
         val mark = inspectBlockMark(position, block.type.key.key)
-        val bypass = hasBreakBypass(event, snapshot.creativeAdmissionEnabled, mark)
+        val bypass =
+            snapshot.creativeAdmissionEnabled &&
+                mark is BlockMarkReadResult.Marked &&
+                access.check(event.player, BlockPermissions.BYPASS_PROTECTION) == ActionAccessResult.Allowed
         when (BlockBreakDecision.decide(mode, rules, mark, bypass)) {
             BlockBreakResult.Vanilla -> Unit
             BlockBreakResult.Protected -> event.isCancelled = true
             BlockBreakResult.DismantleWithoutRewards -> dismantle(event, mark as BlockMarkReadResult.Marked)
         }
     }
-
-    private fun hasBreakBypass(
-        event: BlockBreakEvent,
-        creativeAdmissionEnabled: Boolean,
-        mark: BlockMarkReadResult,
-    ): Boolean =
-        creativeAdmissionEnabled &&
-            mark is BlockMarkReadResult.Marked &&
-            access.check(event.player, BlockPermissions.BYPASS_PROTECTION) == ActionAccessResult.Allowed
 
     private fun dismantle(
         event: BlockBreakEvent,
@@ -224,15 +213,34 @@ internal class BlockOriginListener(
         event.expToDrop = 0
 
         val block = event.block
-        if (!pending.add(block) {
-                if (!event.isCancelled && block.type.isAir) {
-                    clearBlockMark(block.position(), mark.mark.materialKey)
+        val queued = queueMarkClear(block, mark.mark.materialKey) { !event.isCancelled && block.type.isAir }
+        if (!queued) {
+            event.isCancelled = true
+        }
+    }
+
+    private fun queueMarkClear(
+        block: Block,
+        expectedMaterialKey: String,
+        confirmed: () -> Boolean,
+    ): Boolean {
+        val position = block.position()
+        var retries = 0
+        return pending.add(block) {
+            if (!confirmed() || clearBlockMark(position, expectedMaterialKey) != ClearBlockMarkResult.Unavailable) {
+                true
+            } else {
+                if (retries == 0) {
+                    logger.warning("Cannot clear the previous mark at $position. Retrying the conditional removal.")
                 }
 
-                true
+                retries++
+                if (retries > CLEAR_RETRIES) {
+                    logger.warning("Could not clear the previous mark at $position after $CLEAR_RETRIES retries.")
+                }
+
+                retries > CLEAR_RETRIES
             }
-        ) {
-            event.isCancelled = true
         }
     }
 
@@ -251,4 +259,8 @@ internal class BlockOriginListener(
         val block: Block,
         val material: Material,
     )
+
+    private companion object {
+        const val CLEAR_RETRIES = 3
+    }
 }

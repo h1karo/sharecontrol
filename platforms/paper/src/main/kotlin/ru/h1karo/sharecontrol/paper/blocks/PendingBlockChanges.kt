@@ -29,18 +29,21 @@ internal class PendingBlockChanges(
     ): Boolean {
         val position = block.position()
         val chunk = ChunkPosition(block.world, block.x shr CHUNK_SHIFT, block.z shr CHUNK_SHIFT)
-        pending[position] = Change(chunk, finish)
-        try {
-            if (chunk !in ownedTickets && chunk.world.addPluginChunkTicket(chunk.x, chunk.z, plugin)) {
-                ownedTickets += chunk
-            }
-        } catch (failure: RuntimeException) {
-            pending.remove(position)
-            plugin.logger.log(Level.WARNING, "Cannot keep the chunk at $position loaded for a block change.", failure)
+        if (pending.putIfAbsent(position, Change(chunk, finish)) != null) {
             return false
         }
 
-        return true
+        return try {
+            if (chunk !in ownedTickets && chunk.world.addPluginChunkTicket(chunk.x, chunk.z, plugin)) {
+                ownedTickets += chunk
+            }
+
+            true
+        } catch (failure: RuntimeException) {
+            pending.remove(position)
+            plugin.logger.log(Level.WARNING, "Cannot keep the chunk at $position loaded for a block change.", failure)
+            false
+        }
     }
 
     fun settle() {

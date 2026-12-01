@@ -62,16 +62,16 @@ internal class BlockMarksTest {
     @Test
     fun markWritesCheckEligibilityBeforeCallingStorage() {
         val marks = RecordingBlockMarks()
-        val setBlockMark = SetBlockMark(marks)
+        val setBlockMark = SetBlockMark(marks, stoneOnlyRules)
 
         assertEquals(
             SetBlockMarkResult.IneligibleMaterial,
-            setBlockMark(position, "diamond_ore", attribution, stoneOnlyRules),
+            setBlockMark(position, "diamond_ore", attribution),
         )
         assertEquals(0, marks.setCalls)
         assertEquals(
             SetBlockMarkResult.Marked,
-            setBlockMark(position, "stone", attribution, stoneOnlyRules),
+            setBlockMark(position, "stone", attribution),
         )
         assertEquals(1, marks.setCalls)
     }

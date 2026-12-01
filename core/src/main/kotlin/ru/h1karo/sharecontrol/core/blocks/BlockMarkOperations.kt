@@ -6,12 +6,12 @@ package ru.h1karo.sharecontrol.core.blocks
 /** Applies world eligibility before requesting a conditional persistence write. */
 class SetBlockMark(
     private val marks: BlockMarks,
+    private val rules: BlockRules,
 ) {
     operator fun invoke(
         position: BlockPosition,
         observedMaterialKey: String,
         attribution: BlockAttribution,
-        rules: BlockRules,
     ): SetBlockMarkResult {
         if (rules.evaluateCreativeMaterial(observedMaterialKey) != CreativeMaterialEligibility.Allowed) {
             return SetBlockMarkResult.IneligibleMaterial
