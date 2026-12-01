@@ -27,6 +27,10 @@ Install JDK 25 and set `JAVA_HOME` to its installation directory. From the repos
 
 The plugin JAR is written to `platforms/paper/build/libs/ShareControl-Paper26.3.jar`.
 
+## License
+
+ShareControl is licensed under the GNU General Public License, version 3 or any later version (`GPL-3.0-or-later`). The full text is available in [LICENSE](LICENSE) and in the plugin JAR at `META-INF/LICENSE`.
+
 ## Project documents
 
 - [Product specifications](docs/specs/README.md) and [release criteria](docs/release/criteria.md)

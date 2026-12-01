@@ -88,6 +88,13 @@ test('validates catalog entries against buildable directories and adapter checke
     assert.throws(() => validateAdapterInventory([paper, velocity], ['paper', 'velocity'], ['paper']), /check-<id>\.mjs/);
 });
 
+test('changing the packaged license rebuilds every adapter', () => {
+    assert.deepEqual(selectAdapters([paper, velocity], { mode: 'changed', paths: ['LICENSE'] }), [
+        { ...paper, checkShared: true },
+        { ...velocity, checkShared: false },
+    ]);
+});
+
 test('documentation-only changes skip adapters and adapter-only changes keep shared checks off', () => {
     assert.deepEqual(selectAdapters([paper, velocity], {
         mode: 'changed',

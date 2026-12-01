@@ -8,7 +8,7 @@ import { readAdapters } from '../../../scripts/release/adapters.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const commitPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu;
-const documentationFiles = new Set(['README.md', 'ROADMAP.md', 'LICENSE', 'AGENTS.md']);
+const documentationFiles = new Set(['README.md', 'ROADMAP.md', 'AGENTS.md']);
 const documentationDirs = ['docs/', '.ai/metadata/', '.ai/rules/', '.ai/skills/'];
 
 function belongsToAdapter(path, { id }) {

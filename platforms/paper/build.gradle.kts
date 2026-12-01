@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.shadow)
@@ -30,6 +33,9 @@ tasks.processResources {
 
 tasks.shadowJar {
     archiveFileName.set("ShareControl-Paper$paperApiVersion.jar")
+    from(rootProject.file("LICENSE")) {
+        into("META-INF")
+    }
     filesMatching("META-INF/*.kotlin_module") {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
     }
