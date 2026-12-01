@@ -18,15 +18,21 @@ import java.util.concurrent.TimeoutException
 
 /** Reads bounded GitHub release pages and validates manifests before selecting an update. */
 class GitHubReleaseClient internal constructor(
+    private val platformVersionCompatibility: Map<String, PlatformVersionCompatibility>,
     private val getText: (URI) -> String,
 ) {
-    constructor() : this(::requestText)
+    internal constructor(getText: (URI) -> String) : this(emptyMap(), getText)
+
+    internal constructor(platformVersionCompatibility: Map<String, PlatformVersionCompatibility>) :
+        this(platformVersionCompatibility, ::requestText)
+
+    constructor() : this(emptyMap(), ::requestText)
 
     fun check(input: SelectionInput): SelectionResult =
         try {
             var manifestRequests = 0
             val listings = fetchListings()
-            selectRelease(input, listings) { listing ->
+            selectRelease(input, listings, platformVersionCompatibility) { listing ->
                 require(manifestRequests < MAX_MANIFEST_REQUESTS) {
                     "GitHub release metadata exceeded the manifest validation limit"
                 }

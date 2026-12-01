@@ -57,6 +57,7 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
       TESTED_COMMIT: ${{ needs.prepare.outputs.commit }}
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -70,27 +71,27 @@ jobs:
           merge-multiple: true
           skip-decompress: true
           digest-mismatch: error
-      - name: Verify downloaded artifacts and locate the release
-        id: inspect
+      - name: Download the server verification evidence
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*.jar.evidence.json'
+          path: verified
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Download the validated adapter release manifests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*.jar.manifest.json'
+          path: verified
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Prepare, verify and publish the release assets
         uses: actions/github-script@v9
         with:
           script: |
-            const { prepare } = require('./.github/scripts/release/publish.mjs')
-            await prepare({ github, context, core })
-      - name: Open the release draft
-        id: draft
-        if: steps.inspect.outputs.release-id == ''
-        uses: softprops/action-gh-release@v3
-        with:
-          draft: true
-          generate_release_notes: true
-          body: "[Server checks and JAR checksums](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
-      - name: Verify and publish assets by release ID
-        uses: actions/github-script@v9
-        env:
-          RELEASE_ID: ${{ steps.inspect.outputs.release-id || steps.draft.outputs.id }}
-          EXPECTED_ASSETS: ${{ steps.inspect.outputs.assets }}
-        with:
-          script: |
-            const { publish } = require('./.github/scripts/release/publish.mjs')
+            const { pathToFileURL } = require('node:url')
+            const { resolve } = require('node:path')
+            const { publish } = await import(pathToFileURL(resolve('.github/scripts/release/publish.mjs')).href)
             await publish({ github, context })

@@ -2,37 +2,79 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readAdapters } from '../../../scripts/release/adapters.mjs';
+import { prepareManifest, verifiedArtifact } from './manifest.mjs';
+
+const manifestName = 'sharecontrol-release.json';
+const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->';
 
 function sha256(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
 }
 
-export async function prepareDownloadedArtifacts(adapters, directory) {
+export async function prepareDownloadedArtifacts(adapters, directory, version, { requireManifest = false } = {}) {
     const files = await readdir(directory, { withFileTypes: true });
-    const jarNames = adapters.map(({ jar }) => jar);
-    for (const name of jarNames) {
-        if (!files.some(file => file.isFile() && file.name === name)) {
-            throw new Error(`Missing verified JAR: ${name}`);
-        }
-    }
-    if (files.length !== jarNames.length) {
-        throw new Error('Expected exactly the selected adapter JARs in the download directory');
+    const allowedNames = new Set([manifestName, ...adapters.flatMap(({ jar }) => [
+        jar, `${jar}.evidence.json`, `${jar}.manifest.json`, `${jar}.sha256`,
+    ])]);
+    if (files.some(file => !file.isFile() || !allowedNames.has(file.name))) {
+        throw new Error('Unexpected file in the verified download directory');
     }
 
+    const existing = new Set(files.map(file => file.name));
     const expected = [];
-    for (const name of jarNames) {
+    const companions = [];
+    const artifacts = [];
+    for (const adapter of adapters) {
+        const name = adapter.jar;
+        const evidenceName = `${name}.evidence.json`;
+        const validatedManifestName = `${name}.manifest.json`;
+        if (!existing.has(name)) throw new Error(`Missing verified JAR: ${name}`);
+        if (!existing.has(evidenceName)) throw new Error(`Missing server verification evidence: ${evidenceName}`);
+        if (requireManifest && !existing.has(validatedManifestName)) {
+            throw new Error(`Missing validated adapter release manifest: ${validatedManifestName}`);
+        }
+
         const jar = await readFile(join(directory, name));
-        const digest = sha256(jar);
+        const evidence = JSON.parse(await readFile(join(directory, evidenceName), 'utf8'));
+        const artifact = verifiedArtifact(version, adapter, evidence, jar);
+        if (existing.has(validatedManifestName)) {
+            const validated = await readFile(join(directory, validatedManifestName));
+            if (!validated.equals(prepareManifest(version, [artifact]))) {
+                throw new Error(`Conflicting prepared release asset: ${validatedManifestName}`);
+            }
+        }
+        artifacts.push(artifact);
+
+        const digest = artifact.sha256;
         const checksumName = `${name}.sha256`;
         const checksum = Buffer.from(`${digest} *${name}\n`);
-        await writeFile(join(directory, checksumName), checksum, { flag: 'wx' });
+        companions.push([checksumName, checksum]);
         expected.push(
             { name, size: jar.length, digest },
             { name: checksumName, size: checksum.length, digest: sha256(checksum) },
         );
         console.log(`Downloaded ${name} with SHA-256 ${digest}`);
     }
+    // Keep the manifest last so an interrupted upload leaves its draft visibly incomplete.
+    const manifest = prepareManifest(version, artifacts);
+    companions.push([manifestName, manifest]);
+    expected.push({ name: manifestName, size: manifest.length, digest: sha256(manifest) });
+    for (const [name, bytes] of companions) {
+        if (existing.has(name) && !(await readFile(join(directory, name))).equals(bytes)) {
+            throw new Error(`Conflicting prepared release asset: ${name}`);
+        }
+    }
+    for (const [name, bytes] of companions) {
+        if (!existing.has(name)) await writeFile(join(directory, name), bytes, { flag: 'wx' });
+    }
     return expected;
+}
+
+function verifyReleaseMarker(release) {
+    const markers = release.body?.match(/<!--\s*sharecontrol-release-schema:[\s\S]*?(?:-->|$)/gu);
+    if (markers?.length !== 1 || markers[0] !== schemaMarker || release.prerelease) {
+        throw new Error(`Producer marker or release channel conflict for ${release.tag_name}`);
+    }
 }
 
 function isEmptyStarter(asset) {
@@ -44,7 +86,7 @@ async function assetsToUpload(github, release, expectedAssets) {
     if (release.draft) {
         const expectedNames = new Set(expectedAssets.map(asset => asset.name));
         for (const { name } of remoteAssets) {
-            if (/\.(?:jar|sha256)$/iu.test(name) && !expectedNames.has(name)) {
+            if ((/\.(?:jar|sha256)$/iu.test(name) || name.toLowerCase() === manifestName) && !expectedNames.has(name)) {
                 throw new Error(`Unexpected draft release asset: ${name}`);
             }
         }
@@ -78,10 +120,17 @@ export async function findReleaseId(github, tag, commit) {
     return release?.id;
 }
 
+export async function publishPreparedRelease(github, tag, commit, expected) {
+    const existingId = await findReleaseId(github, tag, commit);
+    const id = existingId ?? (await github.openDraft(tag, commit)).id;
+    await publishById(github, id, tag, commit, expected);
+}
+
 export async function publishById(github, id, tag, commit, expected) {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('Expected a release ID');
     const release = await github.releaseById(id);
     if (release.id !== id || release.tag_name !== tag) throw new Error(`Unexpected release for ${tag}`);
+    verifyReleaseMarker(release);
 
     // Inspect the entire target before recovering or uploading any asset.
     const pending = await assetsToUpload(github, release, expected);
@@ -101,6 +150,7 @@ export async function publishById(github, id, tag, commit, expected) {
     if (current.id !== id || current.tag_name !== tag || current.draft !== release.draft) {
         throw new Error(`Release tag or draft status changed for ${tag}`);
     }
+    verifyReleaseMarker(current);
     if ((await assetsToUpload(github, current, expected)).length > 0) {
         throw new Error(`Some assets are missing from the release for ${tag}`);
     }
@@ -111,7 +161,7 @@ export async function publishById(github, id, tag, commit, expected) {
 export function githubRepository(client, context, directory) {
     const repo = context.repo;
     const api = client.rest.repos;
-    return {
+    const github = {
         async verifyTag(tag, commit) {
             const { data } = await api.getCommit({ ...repo, ref: `refs/tags/${tag}` });
             if (data.sha !== commit) throw new Error(`Remote tag ${tag} does not point to the verified commit ${commit}`);
@@ -121,6 +171,32 @@ export function githubRepository(client, context, directory) {
             const matches = releases.filter(release => release.tag_name === tag);
             if (matches.length > 1) throw new Error(`Multiple releases use ${tag}`);
             return matches[0];
+        },
+        async openDraft(tag, commit) {
+            // A draft may be absent from the REST release list while GraphQL can find its ID.
+            const existing = await findDraftCandidate(client, repo, tag);
+            if (existing !== undefined) return { id: existing };
+            await github.verifyTag(tag, commit);
+
+            const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
+            const body = `${schemaMarker}\n\n[Server checks and JAR checksums](${runUrl})`;
+            try {
+                const { data } = await api.createRelease({
+                    ...repo, tag_name: tag, target_commitish: commit, name: tag, body,
+                    draft: true, generate_release_notes: true,
+                });
+                return data;
+            } catch (error) {
+                const errors = error.response?.data?.errors;
+                if (error.status !== 422 || !Array.isArray(errors) || !errors.some(entry => entry.code === 'already_exists')) {
+                    throw error;
+                }
+                const release = await github.findRelease(tag);
+                if (release) return release;
+                const id = await findDraftCandidate(client, repo, tag);
+                if (id === undefined) throw error;
+                return { id };
+            }
         },
         releaseById: async id => (await api.getRelease({ ...repo, release_id: id })).data,
         listAssets: id => client.paginate(api.listReleaseAssets, { ...repo, release_id: id, per_page: 100 }),
@@ -140,24 +216,46 @@ export function githubRepository(client, context, directory) {
             });
         },
         async publishDraft(release) {
-            const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
-            const params = { ...repo, release_id: release.id, draft: false };
-            if (!release.body) params.body = `See the [verification run](${runUrl}) for server startup checks and JAR SHA-256 digests.`;
-            const { data } = await api.updateRelease(params);
+            const { data } = await api.updateRelease({ ...repo, release_id: release.id, draft: false });
             if (data.draft !== false) throw new Error(`GitHub did not publish release ${release.id}`);
         },
     };
+    return github;
 }
 
-export async function prepare({ github, context, core }) {
-    const directory = 'verified';
-    const assets = await prepareDownloadedArtifacts(await readAdapters(), directory);
-    const id = await findReleaseId(githubRepository(github, context, directory), process.env.TAG, process.env.TESTED_COMMIT);
-    core.setOutput('assets', assets);
-    if (id !== undefined) core.setOutput('release-id', id);
+async function findDraftCandidate(client, { owner, repo }, tag) {
+    const query = `
+        query ReleaseIds($owner: String!, $repo: String!, $cursor: String) {
+            repository(owner: $owner, name: $repo) {
+                releases(first: 100, after: $cursor) {
+                    nodes { databaseId tagName }
+                    pageInfo { hasNextPage endCursor }
+                }
+            }
+        }`;
+    let cursor = null;
+    let id;
+    do {
+        const { repository } = await client.graphql(query, { owner, repo, cursor });
+        const { nodes, pageInfo } = repository.releases;
+        for (const release of nodes) {
+            if (release?.tagName !== tag) continue;
+            if (id !== undefined) throw new Error(`Multiple releases use ${tag}`);
+            id = release.databaseId;
+            if (!Number.isSafeInteger(id) || id < 1) throw new Error(`Missing release ID for ${tag}`);
+        }
+        if (pageInfo.hasNextPage && (!pageInfo.endCursor || pageInfo.endCursor === cursor)) {
+            throw new Error('Missing next cursor while looking up releases');
+        }
+        cursor = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+    } while (cursor !== null);
+    return id;
 }
 
 export async function publish({ github, context }) {
-    await publishById(githubRepository(github, context, 'verified'), Number(process.env.RELEASE_ID),
-        process.env.TAG, process.env.TESTED_COMMIT, JSON.parse(process.env.EXPECTED_ASSETS));
+    const directory = 'verified';
+    const { TAG, TESTED_COMMIT, RELEASE_VERSION } = process.env;
+    if (TAG !== `v${RELEASE_VERSION}`) throw new Error('Validated release version does not match the tag');
+    const expected = await prepareDownloadedArtifacts(await readAdapters(), directory, RELEASE_VERSION, { requireManifest: true });
+    await publishPreparedRelease(githubRepository(github, context, directory), TAG, TESTED_COMMIT, expected);
 }

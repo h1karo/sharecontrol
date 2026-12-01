@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.updates
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonNull
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -20,9 +21,8 @@ import java.net.URI
 internal class GitHubReleaseClientTest {
     private val input =
         SelectionInput(
-            platform = "paper",
+            platform = PlatformVersion("paper", "265"),
             minecraftVersion = "26.3",
-            paperBuild = 265,
             javaFeature = 25,
             channel = "stable",
             installedVersion = "1.2.2",
@@ -36,10 +36,10 @@ internal class GitHubReleaseClientTest {
         assertEquals("1.2.3", update.version)
         assertEquals("ShareControl-Paper26.3.jar", update.artifact.file)
         assertEquals(
-            265,
+            PlatformVersion("paper", "265"),
             update.artifact.testedEnvironments
                 .single()
-                .paperBuild,
+                .platform,
         )
         assertEquals(
             "25.0.5.1+2-LTS",
@@ -54,9 +54,9 @@ internal class GitHubReleaseClientTest {
     fun reportsNoCompatibleBuildForWrongPlatformMinecraftBuildOrJavaFeature() {
         val requests =
             listOf(
-                input.copy(platform = "fabric"),
+                input.copy(platform = PlatformVersion("fabric", "0.17.2")),
                 input.copy(minecraftVersion = "26.2"),
-                input.copy(paperBuild = 264),
+                input.copy(platform = PlatformVersion("paper", "264")),
                 input.copy(javaFeature = 24),
             )
 
@@ -214,7 +214,7 @@ internal class GitHubReleaseClientTest {
                 jar.addProperty("size", 0)
             }
 
-        val request = input.copy(paperBuild = serverBuild)
+        val request = input.copy(platform = PlatformVersion("paper", serverBuild.toString()))
         val expectedVersion = if (serverBuild == 266) "1.2.4" else "1.2.3"
         val completeReleaseResult = clientWith().check(request)
         val completeRelease = assertInstanceOf(SelectionResult.Update::class.java, completeReleaseResult)
@@ -231,7 +231,7 @@ internal class GitHubReleaseClientTest {
         first: Int,
         last: Int,
     ) {
-        val field = "\"schemaVersion\""
+        val field = """"schemaVersion""""
         val json = manifest("1.2.4").replace("$field:1", "$field:$first,$field:$last")
         val result = clientWith(overrides = mapOf(1004L to json)).check(input)
 
@@ -240,8 +240,8 @@ internal class GitHubReleaseClientTest {
 
     @Test
     fun duplicateNestedFieldsBlockFallback() {
-        val field = "\"paperBuild\""
-        val json = manifest("1.2.4").replace("$field:266", "$field:265,$field:266")
+        val field = """"version":"266""""
+        val json = manifest("1.2.4").replace(field, """"version":"265",$field""")
         val result = clientWith(overrides = mapOf(1004L to json)).check(input)
 
         assertInstanceOf(SelectionResult.Unavailable::class.java, result)
@@ -251,7 +251,7 @@ internal class GitHubReleaseClientTest {
     @ValueSource(ints = [265, 266])
     fun placeholderRuntimeBlocksSelectionAndFallback(serverBuild: Int) {
         val json = manifest("1.2.4").replace("25.0.1+8-LTS", "unknown")
-        val request = input.copy(paperBuild = serverBuild)
+        val request = input.copy(platform = PlatformVersion("paper", serverBuild.toString()))
         val result = clientWith(overrides = mapOf(1004L to json)).check(request)
 
         assertInstanceOf(SelectionResult.Unavailable::class.java, result)
@@ -267,16 +267,20 @@ internal class GitHubReleaseClientTest {
 
     @Test
     fun completeNewerReleasesCanRequireAnotherPlatformGameOrJavaVersion() {
-        val candidate =
-            manifest("1.2.4").replace(
-                "\"paperBuild\":266",
-                "\"paperBuild\":265",
-            )
         val alternatives =
             listOf(
-                candidate.replace("\"paper\"", "\"fabric\""),
-                candidate.replace("\"26.3\"", "\"26.4\""),
-                candidate.replace("\"minimumJava\":25", "\"minimumJava\":26"),
+                incompatibleManifest { _, environment ->
+                    environment.getAsJsonObject("platform").apply {
+                        addProperty("type", "fabric")
+                        addProperty("version", "0.17.2")
+                    }
+                },
+                incompatibleManifest { _, environment ->
+                    environment.addProperty("minecraftVersion", "26.4")
+                },
+                incompatibleManifest { artifact, _ ->
+                    artifact.addProperty("minimumJava", 26)
+                },
             )
         for (incompatible in alternatives) {
             val result = clientWith(overrides = mapOf(1004L to incompatible)).check(input)
@@ -286,12 +290,23 @@ internal class GitHubReleaseClientTest {
         }
     }
 
+    private fun incompatibleManifest(change: (JsonObject, JsonObject) -> Unit): String {
+        val root = JsonParser.parseString(manifest("1.2.4")).asJsonObject
+        val artifact = root.getAsJsonArray("artifacts").first().asJsonObject
+        val environment = artifact.getAsJsonArray("testedEnvironments").first().asJsonObject
+        environment.getAsJsonObject("platform").addProperty("version", "265")
+
+        change(artifact, environment)
+
+        return root.toString()
+    }
+
     @Test
     fun compatibleNewerReleaseDoesNotReadBrokenOlderManifest() {
         val compatibleNewer =
             manifest("1.2.4").replace(
-                "\"paperBuild\":266",
-                "\"paperBuild\":265",
+                """"version":"266"""",
+                """"version":"265"""",
             )
         val requestedAssets = mutableListOf<Long>()
         val client =
@@ -341,16 +356,16 @@ internal class GitHubReleaseClientTest {
     }
 
     @Test
-    fun acceptsProductPaperArtifactNamesAndMatchesTheUploadedAsset() {
+    fun acceptsProductArtifactNamesAndMatchesTheUploadedAsset() {
         val artifacts =
             listOf(
                 "ShareControl-Paper.jar",
                 "ShareControl-Paper26.3.jar",
-                "ShareControl-Paper27.0.1.jar",
+                "ShareControl-Fabric0.17.2.jar",
             )
 
         artifacts.forEach { filename ->
-            val result = clientWithPaperArtifact(filename).check(input)
+            val result = clientWithArtifact(filename).check(input)
             val update = assertInstanceOf(SelectionResult.Update::class.java, result)
 
             assertEquals(filename, update.artifact.file)
@@ -368,8 +383,8 @@ internal class GitHubReleaseClientTest {
             "ShareControl-Paper.exe",
         ],
     )
-    fun rejectsUnsafeOrUnsupportedPaperArtifactNames(filename: String) {
-        val result = clientWithPaperArtifact(filename).check(input)
+    fun rejectsUnsafeOrUnsupportedArtifactNames(filename: String) {
+        val result = clientWithArtifact(filename).check(input)
 
         assertInstanceOf(SelectionResult.Unavailable::class.java, result)
     }
@@ -377,7 +392,7 @@ internal class GitHubReleaseClientTest {
     @Test
     fun rejectsAnUploadedPaperArtifactWithADigestThatConflictsWithTheManifest() {
         val result =
-            clientWithPaperArtifact(
+            clientWithArtifact(
                 filename = "ShareControl-Paper26.3.jar",
                 uploadedDigest = "sha256:${"0".repeat(64)}",
             ).check(input)
@@ -477,7 +492,7 @@ internal class GitHubReleaseClientTest {
             }
         }
 
-    private fun clientWithPaperArtifact(
+    private fun clientWithArtifact(
         filename: String,
         uploadedDigest: String? = null,
     ): GitHubReleaseClient {

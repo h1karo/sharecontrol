@@ -12,14 +12,18 @@ import com.google.inject.name.Named
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
+import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand
 import ru.h1karo.sharecontrol.updates.lifecycle.UpdatesLifecycle
 import java.util.logging.Logger
+import kotlin.jvm.JvmSuppressWildcards
 
 /** Contributes the update command, startup check, and shared version service. */
 class UpdatesModule : AbstractModule() {
     override fun configure() {
+        MapBinder.newMapBinder(binder(), String::class.java, PlatformVersionCompatibility::class.java)
+
         MapBinder
             .newMapBinder(binder(), String::class.java, CommandBranch::class.java)
             .addBinding("update")
@@ -33,7 +37,9 @@ class UpdatesModule : AbstractModule() {
 
     @Provides
     @Singleton
-    fun provideGitHubReleaseClient(): GitHubReleaseClient = GitHubReleaseClient()
+    fun provideGitHubReleaseClient(
+        platformVersionCompatibility: Map<String, @JvmSuppressWildcards PlatformVersionCompatibility>,
+    ): GitHubReleaseClient = GitHubReleaseClient(platformVersionCompatibility)
 
     @Provides
     @Singleton

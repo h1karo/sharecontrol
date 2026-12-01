@@ -50,6 +50,8 @@ internal class UpdateCheckService(
 
         executor.shutdownNow()
         pending.forEach { it.cancel(false) }
+        // Paper can close the plugin class loader as soon as disable returns.
+        executor.close()
     }
 
     private fun startCheck(input: SelectionInput): CompletableFuture<SelectionResult> {

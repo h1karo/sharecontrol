@@ -2,9 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const catalogPath = fileURLToPath(new URL('../../platforms/adapters.json', import.meta.url));
-const allowedFields = ['id', 'jar', 'java', 'versions'];
+const requiredFields = ['id', 'jar', 'java', 'versions'];
+const allowedFields = new Set([...requiredFields, 'platforms', 'minimumJava']);
 const adapterIdPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
-const jarNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*\.jar$/u;
+export const jarNamePattern = /^ShareControl-[A-Za-z0-9][A-Za-z0-9._-]*\.jar$/u;
 const versionPattern = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))?$/u;
 
 function invalidCatalog(message) {
@@ -24,8 +25,8 @@ export function validateAdapters(value) {
         }
 
         const keys = Object.keys(adapter);
-        if (keys.length !== allowedFields.length || allowedFields.some(key => !Object.hasOwn(adapter, key))) {
-            invalidCatalog(`entry ${index} must contain exactly id, jar, java, and versions`);
+        if (keys.some(key => !allowedFields.has(key)) || requiredFields.some(key => !Object.hasOwn(adapter, key))) {
+            invalidCatalog(`entry ${index} requires id, jar, java and versions, with optional platforms and minimumJava`);
         }
 
         const { id, jar, java, versions } = adapter;
@@ -59,7 +60,23 @@ export function validateAdapters(value) {
             invalidCatalog(`adapter ${id} lists a server version more than once`);
         }
 
-        return { id, jar, java, versions: supportedVersions };
+        const result = { id, jar, java, versions: supportedVersions };
+        if (Object.hasOwn(adapter, 'minimumJava')) {
+            const minimum = adapter.minimumJava;
+            if (!Number.isSafeInteger(minimum) || minimum < 1 || minimum > java) {
+                invalidCatalog(`adapter ${id} has an invalid minimumJava for test JDK ${java}`);
+            }
+            result.minimumJava = minimum;
+        }
+        if (Object.hasOwn(adapter, 'platforms')) {
+            const types = Array.isArray(adapter.platforms) ? Array.from(adapter.platforms) : [];
+            if (!types.length || types.some(type => typeof type !== 'string' || !adapterIdPattern.test(type)) ||
+                new Set(types).size !== types.length) {
+                invalidCatalog(`adapter ${id} must list distinct platform identifiers`);
+            }
+            result.platforms = types;
+        }
+        return result;
     });
 }
 

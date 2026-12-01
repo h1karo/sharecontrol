@@ -10,7 +10,8 @@ import com.google.gson.JsonPrimitive
 import java.security.MessageDigest
 
 private const val MANIFEST_ASSET = "sharecontrol-release.json"
-private val PAPER_ARTIFACT_PATTERN = Regex("ShareControl-Paper(?:[0-9]+(?:\\.[0-9]+)*)?\\.jar")
+private val ARTIFACT_FILENAME_PATTERN = Regex("ShareControl-[A-Za-z0-9][A-Za-z0-9._-]*\\.jar")
+private val PLATFORM_TYPE_PATTERN = Regex("[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 private val SHA_256_PATTERN = Regex("[0-9a-fA-F]{64}")
 
 internal class Listing(
@@ -35,6 +36,21 @@ internal class Listing(
         require(id > 0) { "Invalid asset ID for $name in $tag" }
 
         return Asset(id, asset.optionalString("digest"))
+    }
+
+    private fun JsonArray.parseAssets(): Map<String, JsonObject> {
+        val assets = linkedMapOf<String, JsonObject>()
+        forEach { assetElement ->
+            val asset = assetElement.asJsonObject("release asset")
+            val name = asset.requiredString("name")
+            require(name.isNotBlank()) { "Release asset name is empty" }
+
+            require(assets.putIfAbsent(name, asset) == null) {
+                "Release contains duplicate asset '$name'"
+            }
+        }
+
+        return assets
     }
 }
 
@@ -147,33 +163,19 @@ internal object ReleaseParser {
 
 private fun JsonObject.parseArtifact(listing: Listing): Artifact {
     val file = requiredString("file")
+    require(ARTIFACT_FILENAME_PATTERN.matches(file)) { "Artifact filename is invalid" }
+
     val sha256 = requiredString("sha256")
     require(SHA_256_PATTERN.matches(sha256)) { "Artifact SHA-256 digest is invalid" }
-
-    val platform = requiredString("platform")
-    require(platform.isNotBlank()) { "Artifact platform is empty" }
 
     val minimumJava = requiredInt("minimumJava")
     require(minimumJava > 0) { "Artifact minimum Java feature version is invalid" }
 
     val environments =
-        requiredArray("testedEnvironments").map { environmentElement ->
-            val environment = environmentElement.asJsonObject("tested environment")
-            val minecraftVersion = environment.requiredString("minecraftVersion")
-            val paperBuild = environment.requiredInt("paperBuild")
-            val javaRuntime = environment.requiredString("javaRuntime")
-
-            require(minecraftVersion.isNotBlank()) { "Tested Minecraft version is empty" }
-            require(paperBuild > 0) { "Tested Paper build ID is invalid" }
-            Runtime.Version.parse(javaRuntime)
-
-            TestedEnvironment(minecraftVersion, paperBuild, javaRuntime)
+        requiredArray("testedEnvironments").map { element ->
+            element.asJsonObject("tested environment").parseTestedEnvironment()
         }
     require(environments.isNotEmpty()) { "Artifact has no tested environments" }
-
-    if (platform == "paper") {
-        require(PAPER_ARTIFACT_PATTERN.matches(file)) { "Paper artifact filename is invalid" }
-    }
 
     listing.publishedAsset(file).digest?.let { digest ->
         require(digestMatches(digest, sha256)) { "Manifest and release asset digests conflict" }
@@ -182,25 +184,28 @@ private fun JsonObject.parseArtifact(listing: Listing): Artifact {
     return Artifact(
         file = file,
         sha256 = sha256.lowercase(),
-        platform = platform,
         minimumJava = minimumJava,
         testedEnvironments = environments,
     )
 }
 
-private fun JsonArray.parseAssets(): Map<String, JsonObject> {
-    val assets = linkedMapOf<String, JsonObject>()
-    forEach { assetElement ->
-        val asset = assetElement.asJsonObject("release asset")
-        val name = asset.requiredString("name")
-        require(name.isNotBlank()) { "Release asset name is empty" }
+private fun JsonObject.parseTestedEnvironment(): TestedEnvironment {
+    val minecraftVersion = requiredString("minecraftVersion")
+    require(minecraftVersion.isNotBlank()) { "Tested Minecraft version is empty" }
 
-        require(assets.putIfAbsent(name, asset) == null) {
-            "Release contains duplicate asset '$name'"
-        }
-    }
+    val platform =
+        get("platform")?.asJsonObject("tested platform")
+            ?: throw IllegalArgumentException("Required tested platform is missing")
+    val type = platform.requiredString("type")
+    require(PLATFORM_TYPE_PATTERN.matches(type)) { "Tested platform type is invalid" }
 
-    return assets
+    val version = platform.requiredString("version")
+    require(version.isNotBlank()) { "Tested platform version is empty" }
+
+    val javaRuntime = requiredString("javaRuntime")
+    Runtime.Version.parse(javaRuntime)
+
+    return TestedEnvironment(minecraftVersion, PlatformVersion(type, version), javaRuntime)
 }
 
 private fun JsonElement.asJsonObject(description: String): JsonObject {
