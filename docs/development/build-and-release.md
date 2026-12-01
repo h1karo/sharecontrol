@@ -33,7 +33,7 @@ See the [testing conventions](testing.md) for how CI selects module checks.
 
 The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in the history of `release`. A pull request tests the development JAR and rehearses version `1.2.3` for each selected adapter in the same checkout.
 
-CI checks commit messages, documentation and development builds on pull requests and pushes to `release`. A tag run validates the tag, verifies the full adapter matrix and publishes one tested JAR and one SHA-256 file per adapter in the same GitHub Release. For Paper, download both files to the same directory and run `sha256sum --check ShareControl-Paper26.3.jar.sha256`.
+CI checks commit messages, documentation and development builds on pull requests and pushes to `release`. A tag run validates the tag, verifies the full adapter matrix and prepares a marked draft with one tested JAR and checksum per adapter. After checking the complete asset set, it publishes the release with one `sharecontrol-release.json` covering all verified JARs. For Paper, download the JAR and checksum to the same directory and run `sha256sum --check ShareControl-Paper26.3.jar.sha256`.
 
 The release notes list merged pull requests by title and link to the workflow run that verified the JARs.
 
