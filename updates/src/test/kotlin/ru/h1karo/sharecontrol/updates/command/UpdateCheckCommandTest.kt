@@ -17,6 +17,7 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.logging.Logger
 
 internal class UpdateCheckCommandTest {
     @Test
@@ -24,7 +25,7 @@ internal class UpdateCheckCommandTest {
         val environmentCalls = AtomicInteger()
         val lookupCalls = AtomicInteger()
         val service =
-            UpdateCheckService {
+            UpdateCheckService(Logger.getAnonymousLogger()) {
                 lookupCalls.incrementAndGet()
                 SelectionResult.Current("3.9.9")
             }
@@ -73,7 +74,7 @@ internal class UpdateCheckCommandTest {
     fun unknownBuildDoesNotStartAServiceCheck() {
         val lookupCalls = AtomicInteger()
         val service =
-            UpdateCheckService {
+            UpdateCheckService(Logger.getAnonymousLogger()) {
                 lookupCalls.incrementAndGet()
                 SelectionResult.Current("3.9.9")
             }
@@ -133,7 +134,7 @@ internal class UpdateCheckCommandTest {
 
     @Test
     fun acceptsCaseInsensitiveCheckSubcommand() {
-        val service = UpdateCheckService { SelectionResult.NoCompatibleBuild }
+        val service = UpdateCheckService(Logger.getAnonymousLogger()) { SelectionResult.NoCompatibleBuild }
 
         try {
             val command = UpdateCheckCommand(UpdateEnvironment { INPUT }, service)
@@ -151,7 +152,7 @@ internal class UpdateCheckCommandTest {
         result: SelectionResult,
         locale: Locale,
     ): String {
-        val service = UpdateCheckService { result }
+        val service = UpdateCheckService(Logger.getAnonymousLogger()) { result }
 
         try {
             val command = UpdateCheckCommand(UpdateEnvironment { INPUT }, service)

@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.logging.Logger
 
 internal class UpdateCheckServiceTest {
     private val input =
@@ -37,7 +38,7 @@ internal class UpdateCheckServiceTest {
         val finish = CountDownLatch(1)
         val selected = SelectionResult.Current("3.0.0")
 
-        UpdateCheckService {
+        UpdateCheckService(Logger.getAnonymousLogger()) {
             calls.incrementAndGet()
             worker.set(Thread.currentThread())
             started.countDown()
@@ -67,7 +68,7 @@ internal class UpdateCheckServiceTest {
         val finish = CountDownLatch(1)
         val firstResult = SelectionResult.Current("3.0.0")
 
-        UpdateCheckService { request ->
+        UpdateCheckService(Logger.getAnonymousLogger()) { request ->
             if (request.paperBuild == input.paperBuild) {
                 started.countDown()
                 assertTrue(finish.await(5, TimeUnit.SECONDS))
@@ -92,7 +93,7 @@ internal class UpdateCheckServiceTest {
         val calls = AtomicInteger()
         val selected = SelectionResult.Current("3.0.0")
 
-        UpdateCheckService {
+        UpdateCheckService(Logger.getAnonymousLogger()) {
             if (calls.incrementAndGet() == 1) {
                 throw IOException("Fixture source unavailable")
             }
@@ -116,7 +117,7 @@ internal class UpdateCheckServiceTest {
         val interrupted = CountDownLatch(1)
         val finish = CountDownLatch(1)
 
-        UpdateCheckService {
+        UpdateCheckService(Logger.getAnonymousLogger()) {
             calls.incrementAndGet()
             started.countDown()
 

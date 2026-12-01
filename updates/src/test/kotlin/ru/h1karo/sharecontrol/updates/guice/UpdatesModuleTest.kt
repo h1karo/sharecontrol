@@ -36,7 +36,7 @@ import java.util.logging.Logger
 internal class UpdatesModuleTest {
     @Test
     fun contributesUpdateBranchAndLifecycleToSharedInjector() {
-        val service = UpdateCheckService { SelectionResult.NoCompatibleBuild }
+        val service = UpdateCheckService(Logger.getAnonymousLogger()) { SelectionResult.NoCompatibleBuild }
         val injector = createInjector(service = service, environment = UpdateEnvironment { INPUT })
 
         try {
@@ -58,7 +58,7 @@ internal class UpdatesModuleTest {
         val environmentCalls = AtomicInteger()
         val lookupCalls = AtomicInteger()
         val service =
-            UpdateCheckService {
+            UpdateCheckService(Logger.getAnonymousLogger()) {
                 lookupCalls.incrementAndGet()
                 SelectionResult.NoCompatibleBuild
             }
@@ -91,7 +91,7 @@ internal class UpdatesModuleTest {
         val finishLookup = CountDownLatch(1)
         val lookupCalls = AtomicInteger()
         val service =
-            UpdateCheckService {
+            UpdateCheckService(Logger.getAnonymousLogger()) {
                 lookupCalls.incrementAndGet()
                 lookupStarted.countDown()
                 check(finishLookup.await(5, TimeUnit.SECONDS)) {
@@ -136,29 +136,31 @@ internal class UpdatesModuleTest {
     }
 
     @Test
-    fun startupLogsTheUpdateSourceFailure() {
-        val service = UpdateCheckService { SelectionResult.Unavailable("metadata offline") }
+    fun manualCheckLogsTheUpdateSourceFailure() {
         val logHandler = RecordingHandler()
         val logger = testLogger(logHandler)
+        val service = UpdateCheckService(logger) { SelectionResult.Unavailable("metadata offline") }
         val injector =
             createInjector(
                 service = service,
                 environment = UpdateEnvironment { INPUT },
                 logger = logger,
             )
-        val lifecycle = injector.getInstance(LIFECYCLES_KEY).single()
+        val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
 
         try {
-            lifecycle.start()
+            val context = TestCommandContext()
+            command.execute(context, listOf("check"))
+            assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
 
             assertTrue(logHandler.logged.await(5, TimeUnit.SECONDS))
             assertEquals(
-                listOf("ShareControl startup update check failed: metadata offline"),
+                listOf("ShareControl update check failed: metadata offline"),
                 logHandler.records.map { it.message },
             )
             assertEquals(Level.WARNING, logHandler.records.single().level)
         } finally {
-            lifecycle.stop()
+            service.close()
             logger.removeHandler(logHandler)
             logHandler.close()
         }

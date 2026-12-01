@@ -7,9 +7,11 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.Executors
+import java.util.logging.Logger
 
 /** Shares pending lookups for the same environment for one plugin enablement. */
 internal class UpdateCheckService(
+    private val logger: Logger,
     private val lookup: (SelectionInput) -> SelectionResult,
 ) : AutoCloseable {
     private val executor =
@@ -27,8 +29,7 @@ internal class UpdateCheckService(
                     return CompletableFuture.failedStage(CancellationException("Update check service stopped"))
                 }
 
-                val pending = inFlight[input]?.takeUnless { it.isDone }
-                pending ?: startCheck(input)
+                inFlight[input] ?: startCheck(input)
             }
 
         return result.minimalCompletionStage()
@@ -63,27 +64,36 @@ internal class UpdateCheckService(
         input: SelectionInput,
         result: CompletableFuture<SelectionResult>,
     ) {
-        try {
-            if (closed) {
-                return
+        if (closed) {
+            return
+        }
+
+        val selection =
+            try {
+                lookupResult(input)
+            } catch (failure: Error) {
+                if (claimResult(input, result)) {
+                    result.completeExceptionally(failure)
+                }
+                throw failure
             }
 
-            val selection = lookupResult(input)
-            if (!closed) {
+        if (claimResult(input, result)) {
+            try {
+                if (selection is SelectionResult.Unavailable) {
+                    logger.warning("ShareControl update check failed: ${selection.reason}")
+                }
+            } finally {
                 result.complete(selection)
-            }
-        } catch (failure: Error) {
-            if (!closed) {
-                result.completeExceptionally(failure)
-            }
-
-            throw failure
-        } finally {
-            synchronized(lock) {
-                inFlight.remove(input, result)
             }
         }
     }
+
+    // Either the worker publishes the result or close takes the request for cancellation.
+    private fun claimResult(
+        input: SelectionInput,
+        result: CompletableFuture<SelectionResult>,
+    ): Boolean = synchronized(lock) { inFlight.remove(input, result) }
 
     @Suppress("TooGenericExceptionCaught")
     private fun lookupResult(input: SelectionInput): SelectionResult =

@@ -64,8 +64,8 @@ internal class UpdatesLifecycle
                 }
 
                 is SelectionResult.Unavailable -> {
-                    logger.warning("ShareControl startup update check failed: ${result.reason}")
-                }
+                    Unit
+                } // The shared service logs each failed lookup.
             }
         }
     }
