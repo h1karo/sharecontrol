@@ -238,7 +238,7 @@ internal class CreativeAdmissionTest {
 
         assertEquals(AsyncPlayerPreLoginEvent.Result.KICK_FULL, preLogin.loginResult)
         assertEquals(reason, preLogin.kickMessage())
-        assertNull(session.disconnectMessage)
+        assertEquals(reason, session.disconnectMessage)
     }
 
     @Test

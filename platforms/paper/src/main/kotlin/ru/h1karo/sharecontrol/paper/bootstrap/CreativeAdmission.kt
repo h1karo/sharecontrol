@@ -47,15 +47,18 @@ internal class CreativeAdmission(
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onPreLogin(event: AsyncPlayerPreLoginEvent) {
-        if (creativeAdmissionEnabled() || event.loginResult != AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+        if (creativeAdmissionEnabled()) {
             return
         }
 
         val profile = event.playerProfile
         if (checkSavedMode(profile.id, profile.name) == null) {
-            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, suspended)
+            if (event.loginResult == AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+                event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, suspended)
+            }
+
             // Close before spawn preparation can move an offline UUID save. A legacy listener can override the result.
-            event.connection.disconnect(suspended)
+            event.connection.disconnect(event.kickMessage())
         }
     }
 
