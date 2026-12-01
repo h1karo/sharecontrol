@@ -134,7 +134,9 @@ class GitHubReleaseClient internal constructor(
             } catch (failure: TimeoutException) {
                 throw IOException("GitHub metadata request timed out", failure)
             } catch (failure: ExecutionException) {
-                throw IOException("GitHub metadata request failed: ${failure.cause?.message}", failure)
+                val cause = failure.cause ?: failure
+                val reason = cause.message ?: cause.javaClass.simpleName
+                throw IOException("GitHub metadata request failed: $reason", cause)
             } finally {
                 if (!response.isDone) {
                     response.cancel(true)
