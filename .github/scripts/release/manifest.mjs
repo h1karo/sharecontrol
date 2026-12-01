@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { jarNamePattern, readAdapters } from '../../../scripts/release/adapters.mjs';
+import { platformCoverageKey } from '../../../scripts/release/platform-compatibility.mjs';
 
 const javaRuntimePattern = /^([1-9]\d*)(?:\.\d+)*(?:-[A-Za-z0-9]+)?(?:\+\d+(?:-[-.A-Za-z0-9]+)?)?$/u;
 
@@ -31,7 +32,7 @@ export function verifiedArtifact(version, adapter, evidence, jarBytes) {
         const runtimeMatch = typeof javaRuntime === 'string' ? javaRuntime.match(javaRuntimePattern) : null;
         const javaFeature = Number(runtimeMatch?.[1]);
         if (!adapter.versions.includes(minecraftVersion) || !platforms.includes(platform?.type) ||
-            typeof platform?.version !== 'string' || !platform.version.trim() ||
+            platformCoverageKey(platform?.type, platform?.version) === undefined ||
             !Number.isInteger(javaFeature) || javaFeature < minimumJava) {
             throw new Error(`Invalid verified environment for ${adapter.jar}`);
         }
@@ -56,10 +57,17 @@ export function prepareManifest(version, artifacts) {
     const filesByEnvironment = new Map();
     for (const { file, testedEnvironments } of artifacts) {
         for (const environment of testedEnvironments) {
-            const key = environmentKey(environment);
+            const { minecraftVersion, platform } = environment;
+            const coverage = platformCoverageKey(platform.type, platform.version);
+            if (coverage === undefined) {
+                throw new Error(`Invalid ${platform.type} platform version ${platform.version}`);
+            }
+            const key = JSON.stringify([minecraftVersion, platform.type, coverage]);
             const existing = filesByEnvironment.get(key);
             if (existing !== undefined && existing !== file) {
-                throw new Error(`Both ${existing} and ${file} match ${key}`);
+                throw new Error(
+                    `Both ${existing} and ${file} match overlapping support for ${environmentKey(environment)}`,
+                );
             }
             filesByEnvironment.set(key, file);
         }

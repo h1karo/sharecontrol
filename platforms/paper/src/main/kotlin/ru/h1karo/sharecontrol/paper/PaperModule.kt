@@ -6,11 +6,13 @@ package ru.h1karo.sharecontrol.paper
 import com.google.inject.AbstractModule
 import com.google.inject.Inject
 import com.google.inject.Singleton
+import com.google.inject.multibindings.MapBinder
 import com.google.inject.name.Names
 import io.papermc.paper.ServerBuildInfo
 import org.bukkit.Server
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.updates.PlatformVersion
+import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import java.util.NoSuchElementException
@@ -25,6 +27,10 @@ internal class PaperModule(
         bind(UpdateEnvironment::class.java)
             .to(PaperUpdateEnvironment::class.java)
             .`in`(Singleton::class.java)
+        MapBinder
+            .newMapBinder(binder(), String::class.java, PlatformVersionCompatibility::class.java)
+            .addBinding("paper")
+            .toInstance(PaperBuildCompatibility)
         bind(Logger::class.java)
             .annotatedWith(Names.named("sharecontrol.updates"))
             .toInstance(plugin.logger)

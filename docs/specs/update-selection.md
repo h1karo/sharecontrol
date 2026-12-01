@@ -23,12 +23,21 @@ A Fabric adapter would supply `fabric` and its loader version in the same fields
 The [synthetic mixed-platform release](../../updates/src/test/resources/ru/h1karo/sharecontrol/updates/manifest-mixed.json)
 shows three JARs with their own compatibility records.
 
-Platform types are stable lowercase adapter identifiers. Platform versions are opaque
-strings. A match requires exact equality of the Minecraft version, platform type and
-platform version **within one tested environment**. The client can read releases that
-also contain valid environments for unfamiliar platforms. Each artifact must satisfy
-its own minimum Java requirement. If two files match, the release is ambiguous and
-the check reports a source failure.
+The selector checks the release channel and the JAR's minimum Java feature. Within
+each tested environment it requires an exact match for Minecraft and platform type.
+It then gives the running adapter the tested and running platform versions as
+strings. Adapters use exact version matching by default and can supply their own
+compatibility rule.
+
+Paper compares positive upstream build numbers numerically. A JAR tested on Paper
+26.3 build 273 is eligible on build 273 and later builds of Minecraft 26.3. Build 272
+and Minecraft 26.4 fall outside that coverage. The manifest keeps the exact build
+from the server run. A subsequent Paper build for the same Minecraft version can
+therefore select the existing release.
+
+The client can read releases that also contain environments for unfamiliar platforms.
+If two files match, the check reports an ambiguous release. The publisher rejects
+overlapping coverage before opening a draft.
 
 The `javaRuntime` string uses the JDK `Runtime.Version` format, for example
 `25.0.5.1+2-LTS`. The release tag equals the manifest version prefixed with `v`.

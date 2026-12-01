@@ -14,6 +14,7 @@ const evidence = {
     testedEnvironments: artifact.testedEnvironments,
 };
 const jar = Buffer.from('sample');
+const verifiedPaper = verifiedArtifact('1.2.3', paper, evidence, jar);
 
 test('sample bytes reproduce the production client fixture', () => {
     assert.deepEqual(JSON.parse(prepareManifest('1.2.3', [verifiedArtifact('1.2.3', paper, evidence, jar)])), fixture);
@@ -69,4 +70,86 @@ test('requires a run at minimum Java for each advertised platform version', () =
         () => verifiedArtifact('1.2.3', adapter, { ...evidence, testedEnvironments }, jar),
         /requires a verification on Java 21.*"273"/,
     );
+});
+
+test('rejects overlapping Paper build floors for different JARs', () => {
+    const laterBuild = {
+        ...verifiedPaper,
+        file: 'ShareControl-Paper26.3-274.jar',
+        sha256: 'c'.repeat(64),
+        testedEnvironments: [{
+            ...verifiedPaper.testedEnvironments[0],
+            platform: { type: 'paper', version: '274' },
+        }],
+    };
+
+    assert.throws(() => prepareManifest('1.2.3', [verifiedPaper, laterBuild]), /overlap/);
+});
+
+test('allows Paper build floors for different Minecraft versions', () => {
+    const nextMinecraft = {
+        ...verifiedPaper,
+        file: 'ShareControl-Paper26.4.jar',
+        sha256: 'c'.repeat(64),
+        testedEnvironments: [{
+            ...verifiedPaper.testedEnvironments[0],
+            minecraftVersion: '26.4',
+            platform: { type: 'paper', version: '274' },
+        }],
+    };
+
+    assert.doesNotThrow(() => prepareManifest('1.2.3', [verifiedPaper, nextMinecraft]));
+});
+
+test('allows one JAR to record multiple Paper build floors', () => {
+    const artifactWithFloors = {
+        ...verifiedPaper,
+        testedEnvironments: [
+            ...verifiedPaper.testedEnvironments,
+            {
+                ...verifiedPaper.testedEnvironments[0],
+                platform: { type: 'paper', version: '274' },
+            },
+        ],
+    };
+
+    assert.doesNotThrow(() => prepareManifest('1.2.3', [artifactWithFloors]));
+});
+
+test('keeps other platform versions as exact matches when checking artifact overlap', () => {
+    const fabricAt0172 = {
+        ...verifiedPaper,
+        file: 'ShareControl-Fabric26.3.jar',
+        testedEnvironments: [{
+            ...verifiedPaper.testedEnvironments[0],
+            platform: { type: 'fabric', version: '0.17.2' },
+        }],
+    };
+    const fabricAt0173 = {
+        ...fabricAt0172,
+        file: 'ShareControl-Fabric26.3-next.jar',
+        sha256: 'e'.repeat(64),
+        testedEnvironments: [{
+            ...fabricAt0172.testedEnvironments[0],
+            platform: { type: 'fabric', version: '0.17.3' },
+        }],
+    };
+
+    assert.doesNotThrow(() => prepareManifest('1.2.3', [fabricAt0172, fabricAt0173]));
+    const duplicateVersion = { ...fabricAt0173, testedEnvironments: fabricAt0172.testedEnvironments };
+
+    assert.throws(() => prepareManifest('1.2.3', [fabricAt0172, duplicateVersion]), /overlap/);
+});
+
+test('rejects malformed or out-of-range Paper build floors', () => {
+    for (const version of ['0', '0273', '+273', '2147483648']) {
+        const testedEnvironments = [{
+            ...evidence.testedEnvironments[0],
+            platform: { type: 'paper', version },
+        }];
+        assert.throws(
+            () => verifiedArtifact('1.2.3', paper, { ...evidence, testedEnvironments }, jar),
+            /Invalid verified environment/,
+        );
+    }
 });

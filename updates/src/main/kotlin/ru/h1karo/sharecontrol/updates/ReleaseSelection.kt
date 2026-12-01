@@ -39,6 +39,11 @@ data class SelectionInput(
     val installedVersion: String,
 )
 
+private val exactPlatformVersionCompatibility =
+    PlatformVersionCompatibility { testedVersion, runningVersion ->
+        testedVersion == runningVersion
+    }
+
 sealed interface SelectionResult {
     data class Update(
         val version: String,
@@ -59,16 +64,22 @@ sealed interface SelectionResult {
 internal fun selectRelease(
     input: SelectionInput,
     listings: List<Listing>,
+    platformVersionCompatibility: Map<String, PlatformVersionCompatibility> = emptyMap(),
     manifest: (Listing) -> Release,
 ): SelectionResult {
     val installed = ProductVersion.parse(input.installedVersion)
+    val versionCompatibility =
+        platformVersionCompatibility[input.platform.type] ?: exactPlatformVersionCompatibility
     val candidates = listings.map { listing -> listing.stableVersion() to listing }
     val newestFirst = compareByDescending<Pair<ProductVersion, Listing>> { it.first }.thenBy { it.second.tag }
 
     for ((version, listing) in candidates.sortedWith(newestFirst)) {
         val release = manifest(listing)
 
-        val matching = release.artifacts.filter { release.channel == input.channel && it.matches(input) }
+        val matching =
+            release.artifacts.filter {
+                release.channel == input.channel && it.matches(input, versionCompatibility)
+            }
         require(matching.size <= 1) { "Ambiguous artifacts in ${listing.tag}" }
         val artifact = matching.singleOrNull() ?: continue
 
@@ -89,12 +100,17 @@ private fun Listing.stableVersion(): ProductVersion {
     return version
 }
 
-private fun Artifact.matches(input: SelectionInput): Boolean {
+private fun Artifact.matches(
+    input: SelectionInput,
+    versionCompatibility: PlatformVersionCompatibility,
+): Boolean {
     if (minimumJava > input.javaFeature) {
         return false
     }
 
     return testedEnvironments.any { environment ->
-        environment.minecraftVersion == input.minecraftVersion && environment.platform == input.platform
+        environment.minecraftVersion == input.minecraftVersion &&
+            environment.platform.type == input.platform.type &&
+            versionCompatibility.matches(environment.platform.version, input.platform.version)
     }
 }
