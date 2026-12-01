@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.paper.config
 
 import org.yaml.snakeyaml.LoaderOptions
@@ -79,6 +82,7 @@ class WorldPolicyConfigReader {
         val root = section(parsed, "$")
 
         rejectUnknownKeys(root, ROOT_KEYS, "$")
+
         val version =
             root["config-version"] as? Int
                 ?: invalid("config-version", "expected an integer")
@@ -102,7 +106,10 @@ class WorldPolicyConfigReader {
         for ((key, value) in overridesSection) {
             val worldName = key as? String ?: invalid("worlds", "world names must be strings")
             val worldPath = pathKey("worlds", worldName)
-            if (worldName.isBlank()) invalid(worldPath, "world name cannot be blank")
+            if (worldName.isBlank()) {
+                invalid(worldPath, "world name cannot be blank")
+            }
+
             if (!normalizedWorldNames.add(normalizeWorldName(worldName))) {
                 invalid(worldPath, "ambiguous world override; world names must be unique ignoring case")
             }
@@ -122,22 +129,7 @@ class WorldPolicyConfigReader {
         inheritedBreakPolicy: MarkedBlockBreakPolicy,
         inheritedMaterials: Set<CreativeBlockMaterial>,
     ): BlockRules {
-        val breakPolicy =
-            if ("marked-block-break" in section) {
-                val pathToPolicy = "$path.marked-block-break"
-                val value =
-                    section["marked-block-break"]
-                        ?: invalid(pathToPolicy, "cannot be null")
-                val policyName = value as? String ?: invalid(pathToPolicy, "expected a string")
-                when (policyName) {
-                    "protect" -> MarkedBlockBreakPolicy.PROTECT
-                    "dismantle-without-rewards" -> MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS
-                    else -> invalid(pathToPolicy, "unsupported value '$policyName'")
-                }
-            } else {
-                inheritedBreakPolicy
-            }
-
+        val breakPolicy = readBreakPolicy(section, path, inheritedBreakPolicy)
         val materials =
             if ("creative-materials" !in section) {
                 inheritedMaterials
@@ -145,11 +137,31 @@ class WorldPolicyConfigReader {
                 readMaterials(section["creative-materials"], "$path.creative-materials")
             }
 
-        if (path != "defaults" && !inheritedMaterials.containsAll(materials)) {
+        val expandsDefaultMaterials = path != "defaults" && !inheritedMaterials.containsAll(materials)
+        if (expandsDefaultMaterials) {
             invalid("$path.creative-materials", "world overrides may only narrow the default material set")
         }
 
         return BlockRules.of(breakPolicy, materials)
+    }
+
+    private fun readBreakPolicy(
+        section: Map<*, *>,
+        path: String,
+        inherited: MarkedBlockBreakPolicy,
+    ): MarkedBlockBreakPolicy {
+        if ("marked-block-break" !in section) {
+            return inherited
+        }
+
+        val policyPath = "$path.marked-block-break"
+        val value = section["marked-block-break"] ?: invalid(policyPath, "cannot be null")
+        val policyName = value as? String ?: invalid(policyPath, "expected a string")
+        return when (policyName) {
+            "protect" -> MarkedBlockBreakPolicy.PROTECT
+            "dismantle-without-rewards" -> MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS
+            else -> invalid(policyPath, "unsupported value '$policyName'")
+        }
     }
 
     private fun readMaterials(
@@ -163,8 +175,11 @@ class WorldPolicyConfigReader {
             val material =
                 CreativeBlockMaterial.fromKey(key)
                     ?: invalid("$path[$index]", "material '$key' is not on the verified building-material allowlist")
-            if (!materials.add(material)) invalid("$path[$index]", "duplicate material '$key'")
+            if (!materials.add(material)) {
+                invalid("$path[$index]", "duplicate material '$key'")
+            }
         }
+
         return Collections.unmodifiableSet(materials)
     }
 
@@ -173,7 +188,10 @@ class WorldPolicyConfigReader {
         path: String,
     ): Map<*, *> {
         val section = value as? Map<*, *> ?: invalid(path, "expected a mapping")
-        if (section.keys.any { it !is String }) invalid(path, "mapping keys must be strings")
+        if (section.keys.any { it !is String }) {
+            invalid(path, "mapping keys must be strings")
+        }
+
         return section
     }
 
@@ -196,14 +214,11 @@ class WorldPolicyConfigReader {
         val ROOT_KEYS = setOf("config-version", "defaults", "worlds")
         val POLICY_KEYS = setOf("marked-block-break", "creative-materials")
 
-        fun yamlParser() =
-            Yaml(
-                SafeConstructor(
-                    LoaderOptions().apply {
-                        setAllowDuplicateKeys(false)
-                    },
-                ),
-            )
+        fun yamlParser(): Yaml {
+            val options = LoaderOptions()
+            options.setAllowDuplicateKeys(false)
+            return Yaml(SafeConstructor(options))
+        }
     }
 }
 

@@ -1,7 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.core
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
@@ -22,38 +24,28 @@ internal class WorldPolicyTest {
 
     @Test
     fun verifiedAndConfiguredBuildingMaterialsAreAdmitted() {
-        assertEquals(
-            CreativeMaterialEligibility.Allowed,
-            BlockRules
-                .of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
-                .evaluateCreativeMaterial("stone"),
-        )
+        val rules = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
+
+        assertEquals(CreativeMaterialEligibility.Allowed, rules.evaluateCreativeMaterial("stone"))
     }
 
     @Test
     fun verifiedButUnconfiguredMaterialHasADistinctDenial() {
-        val result =
-            BlockRules
-                .of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
-                .evaluateCreativeMaterial("glass")
+        val rules = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
 
         assertEquals(
             CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.NOT_CONFIGURED),
-            result,
+            rules.evaluateCreativeMaterial("glass"),
         )
     }
 
     @Test
     fun unverifiedMaterialCannotBeEnabledByConfiguration() {
-        val result =
-            BlockRules
-                .of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
-                .evaluateCreativeMaterial("diamond_ore")
+        val rules = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
 
-        assertInstanceOf(CreativeMaterialEligibility.Denied::class.java, result)
         assertEquals(
-            CreativeMaterialDenialReason.UNVERIFIED_MATERIAL,
-            (result as CreativeMaterialEligibility.Denied).reason,
+            CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.UNVERIFIED_MATERIAL),
+            rules.evaluateCreativeMaterial("diamond_ore"),
         )
     }
 

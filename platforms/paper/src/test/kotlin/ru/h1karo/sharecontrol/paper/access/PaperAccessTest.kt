@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.paper.access
 
 import org.bukkit.command.CommandSender
@@ -36,7 +39,7 @@ internal class PaperAccessTest {
                 "builder" to setOf(ordinaryBuild.node, privilegedBypass.node),
                 "visitor" to setOf(ordinaryBuild.node),
             )
-        val access = access(PermissionProvider { sender, node -> grants[sender.name]?.contains(node) == true })
+        val access = access { sender, node -> grants[sender.name]?.contains(node) == true }
         access.register(ordinaryBuild)
         access.register(privilegedBypass)
 
@@ -51,7 +54,7 @@ internal class PaperAccessTest {
 
     @Test
     fun permissionProviderFailureDeniesTheAction() {
-        val access = access(PermissionProvider { _, _ -> error("provider unavailable") })
+        val access = access { _, _ -> error("provider unavailable") }
         access.register(privilegedBypass)
 
         assertEquals(
@@ -64,12 +67,10 @@ internal class PaperAccessTest {
     fun disallowedSenderAndUnknownActionDoNotCallTheProvider() {
         var calls = 0
         val access =
-            access(
-                PermissionProvider { _, _ ->
-                    calls++
-                    true
-                },
-            )
+            access { _, _ ->
+                calls++
+                true
+            }
         access.register(privilegedBypass)
 
         assertEquals(
@@ -85,7 +86,7 @@ internal class PaperAccessTest {
 
     @Test
     fun rejectsDuplicateActionRegistration() {
-        val access = access(PermissionProvider { _, _ -> true })
+        val access = access { _, _ -> true }
         access.register(privilegedBypass)
 
         assertThrows(IllegalArgumentException::class.java) { access.register(privilegedBypass) }

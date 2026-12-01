@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.paper.bootstrap
 
 import com.destroystokyo.paper.profile.PlayerProfile
@@ -50,6 +53,7 @@ internal class CreativeAdmissionTest {
         val admission = admission(level)
 
         admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
+
         val change = gameModeChange(GameMode.SURVIVAL, Cause.DEFAULT_GAMEMODE)
         admission.onGameModeChange(change)
 
@@ -81,7 +85,9 @@ internal class CreativeAdmissionTest {
         val session = ConfigurationSession()
         var default = GameMode.SURVIVAL
         val admission = admission(level) { default }
+
         admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
+
         assertNull(session.disconnectMessage)
 
         default = GameMode.CREATIVE
@@ -99,6 +105,7 @@ internal class CreativeAdmissionTest {
         val session = ConfigurationSession()
         writePlayerMode(level, session.id, 2)
         val admission = admission(level) { GameMode.CREATIVE }
+
         admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
         val validation = PlayerConnectionValidateLoginEvent(session.connection, null)
         admission.onValidateLogin(validation)
@@ -125,7 +132,13 @@ internal class CreativeAdmissionTest {
     ) {
         val session = ConfigurationSession()
         writePlayerMode(level, session.id, 1)
-        val admission = CreativeAdmission({ true }, { GameMode.CREATIVE }, SavedPlayerMode(level, false), logger)
+        val admission =
+            CreativeAdmission(
+                creativeAdmissionEnabled = { true },
+                defaultGameMode = { GameMode.CREATIVE },
+                savedMode = SavedPlayerMode(level, false),
+                logger = logger,
+            )
 
         admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
         val validation = PlayerConnectionValidateLoginEvent(session.connection, null)
@@ -170,6 +183,7 @@ internal class CreativeAdmissionTest {
     ) {
         val session = ConfigurationSession()
         val admission = admission(level) { throw IOException("Initial mode unavailable") }
+
         admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
         val validation = PlayerConnectionValidateLoginEvent(session.connection, null)
 
@@ -186,11 +200,20 @@ internal class CreativeAdmissionTest {
         val session = ConfigurationSession()
         val offlineId = UUID.nameUUIDFromBytes("OfflinePlayer:Reader".toByteArray())
         val fallback = writePlayerMode(level, offlineId, 0)
-        val admission = CreativeAdmission({ false }, { GameMode.SURVIVAL }, SavedPlayerMode(level, true), logger)
+        val admission =
+            CreativeAdmission(
+                creativeAdmissionEnabled = { false },
+                defaultGameMode = { GameMode.SURVIVAL },
+                savedMode = SavedPlayerMode(level, true),
+                logger = logger,
+            )
+
         admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
+
         assertNull(session.disconnectMessage)
 
         Files.move(fallback, fallback.resolveSibling("${fallback.fileName}.offline-read"))
+
         val validation = PlayerConnectionValidateLoginEvent(session.connection, null)
         admission.onValidateLogin(validation)
 
@@ -228,6 +251,7 @@ internal fun writePlayerMode(
             .putInt("playerGameType", mode)
             .putString("fixture", "inventory")
             .build()
+
     BinaryTagIO.writer().write(tag, path, BinaryTagIO.Compression.GZIP)
     return path
 }
@@ -268,13 +292,15 @@ private class ConfigurationSession {
 private fun <T> proxy(
     type: Class<T>,
     call: (String, Array<out Any?>) -> Any?,
-): T =
-    type.cast(
+): T {
+    val proxyInstance =
         Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { instance, method, args ->
             when (method.name) {
                 "hashCode" -> System.identityHashCode(instance)
                 "equals" -> instance === args?.single()
                 else -> call(method.name, args ?: emptyArray())
             }
-        },
-    )
+        }
+
+    return type.cast(proxyInstance)
+}

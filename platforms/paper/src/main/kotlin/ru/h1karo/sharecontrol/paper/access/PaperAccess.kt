@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.paper.access
 
 import org.bukkit.command.BlockCommandSender
@@ -8,6 +11,7 @@ import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.entity.Player
 import ru.h1karo.sharecontrol.core.access.AccessDenialReason
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.PermissionSender
 
@@ -23,6 +27,7 @@ class PaperAccess(
         require(action.node !in registeredActions) {
             "Permission action '${action.node}' is already registered"
         }
+
         permissionRegistrar.register(action)
         registeredActions[action.node] = action
     }
@@ -33,17 +38,9 @@ class PaperAccess(
         action: ActionPermission,
     ): ActionAccessResult =
         when {
-            registeredActions[action.node] != action -> {
-                ActionAccessResult.Denied(AccessDenialReason.ACTION_NOT_REGISTERED)
-            }
-
-            sender.permissionSenderKind() !in action.allowedSenders -> {
-                ActionAccessResult.Denied(AccessDenialReason.SENDER_NOT_ALLOWED)
-            }
-
-            else -> {
-                resolvePermission(sender, action.node)
-            }
+            registeredActions[action.node] != action -> Denied(AccessDenialReason.ACTION_NOT_REGISTERED)
+            sender.permissionSenderKind() !in action.allowedSenders -> Denied(AccessDenialReason.SENDER_NOT_ALLOWED)
+            else -> resolvePermission(sender, action.node)
         }
 
     /** Removes permissions created by this service and clears its feature registrations. */
@@ -60,10 +57,10 @@ class PaperAccess(
             if (permissionProvider.hasPermission(sender, node)) {
                 ActionAccessResult.Allowed
             } else {
-                ActionAccessResult.Denied(AccessDenialReason.PERMISSION_NOT_GRANTED)
+                Denied(AccessDenialReason.PERMISSION_NOT_GRANTED)
             }
         } catch (_: RuntimeException) {
-            ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE)
+            Denied(AccessDenialReason.PROVIDER_FAILURE)
         }
 
     private fun CommandSender.permissionSenderKind(): PermissionSender =

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.paper.bootstrap
 
 import io.papermc.paper.connection.PlayerConfigurationConnection
@@ -30,7 +33,9 @@ internal class CreativeAdmission(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onGameModeChange(event: PlayerGameModeChangeEvent) {
-        if (creativeAdmissionEnabled()) return
+        if (creativeAdmissionEnabled()) {
+            return
+        }
 
         if (event.newGameMode == GameMode.CREATIVE) {
             event.isCancelled = true
@@ -40,7 +45,9 @@ internal class CreativeAdmission(
 
     @EventHandler
     fun onConfigure(event: AsyncPlayerConnectionConfigureEvent) {
-        if (creativeAdmissionEnabled()) return
+        if (creativeAdmissionEnabled()) {
+            return
+        }
 
         val connection = event.connection
         val saved = checkSavedMode(connection)
@@ -56,7 +63,10 @@ internal class CreativeAdmission(
         val profile = connection.profile
         val id = profile.id
         val name = profile.name
-        if (id == null || name == null) return null
+
+        if (id == null || name == null) {
+            return null
+        }
 
         return try {
             val saved = savedMode.read(id, name)
@@ -74,9 +84,12 @@ internal class CreativeAdmission(
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onValidateLogin(event: PlayerConnectionValidateLoginEvent) {
-        if (creativeAdmissionEnabled()) return
+        if (creativeAdmissionEnabled()) {
+            return
+        }
 
         val connection = event.connection as? PlayerConfigurationConnection ?: return
+
         val saved =
             when (val checked = checkedSaves.remove(connection)) {
                 // Paper may move the fallback while preparing spawn. Check what it will load next.
@@ -84,10 +97,13 @@ internal class CreativeAdmission(
 
                 else -> checked
             }
+
         // A new player can start in the server default without a game mode change event.
-        if (saved == null || (saved == CheckedSave.NEW_PLAYER && !admitsNewPlayer())) {
+        val rejectsAdmission = saved == null || (saved == CheckedSave.NEW_PLAYER && !admitsNewPlayer())
+        if (rejectsAdmission) {
             val reason = event.kickMessage ?: suspended
             event.kickMessage(reason)
+
             // Paper 26.3 can apply a legacy PlayerLoginEvent result after this event.
             connection.disconnect(reason)
         }

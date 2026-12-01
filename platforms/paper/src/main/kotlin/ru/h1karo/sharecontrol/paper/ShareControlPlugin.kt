@@ -34,16 +34,18 @@ class ShareControlPlugin : JavaPlugin() {
     }
 
     override fun onDisable() {
-        if (::access.isInitialized) access.close()
+        if (::access.isInitialized) {
+            access.close()
+        }
     }
 
     private fun registerCreativeAdmission() {
         val admission =
             CreativeAdmission(
-                { activeSettings.creativeAdmissionEnabled },
-                { server.readInitialPlayerMode() },
-                SavedPlayerMode(server.levelDirectory, server.onlineMode),
-                logger,
+                creativeAdmissionEnabled = { activeSettings.creativeAdmissionEnabled },
+                defaultGameMode = { server.readInitialPlayerMode() },
+                savedMode = SavedPlayerMode(server.levelDirectory, server.onlineMode),
+                logger = logger,
             )
         server.pluginManager.registerEvents(admission, this)
     }

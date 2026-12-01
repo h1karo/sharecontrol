@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.paper.bootstrap
 
 import org.bukkit.GameMode
@@ -44,6 +47,7 @@ internal class SavedPlayerModeTest {
         writePlayerMode(level, id, 0, ".dat_old")
 
         val saved = SavedPlayerMode(level, true).read(id, "Reader")
+
         assertEquals(GameMode.CREATIVE, saved?.mode)
         assertTrue(saved?.isOfflineFallback == true)
         assertTrue(Files.exists(path))
@@ -55,6 +59,7 @@ internal class SavedPlayerModeTest {
     ) {
         val id = UUID.randomUUID()
         val savedMode = SavedPlayerMode(level, false)
+
         assertNull(savedMode.read(id, "Reader"))
 
         val path = writePlayerMode(level, id, 1)

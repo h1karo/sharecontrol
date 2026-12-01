@@ -67,7 +67,9 @@ listOf("verifyOnServer", "verifyDevOnPaper").forEach { taskName ->
         workingDir(rootProject.projectDir)
         commandLine("node", "scripts/release/check-paper.mjs", pluginJar.get().asFile, expectedVersion)
         doFirst {
-            check(!expectDevelopment || expectedVersion.endsWith("-dev")) { "Expected a development version, got $expectedVersion" }
+            check(!expectDevelopment || expectedVersion.endsWith("-dev")) {
+                "Expected a development version, got $expectedVersion"
+            }
         }
     }
 }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.paper.bootstrap
 
 import net.kyori.adventure.nbt.BinaryTagIO
@@ -25,13 +28,11 @@ internal class SavedPlayerMode(
         name: String,
     ): SavedMode? {
         val offlineId = if (onlineMode) UUID.nameUUIDFromBytes("OfflinePlayer:$name".toByteArray()) else null
-        for (suffix in SAVE_SUFFIXES) {
-            val mode =
-                readFile(id, suffix)?.let { SavedMode(it, isOfflineFallback = false) }
-                    ?: offlineId?.let { readFile(it, suffix) }?.let { SavedMode(it, isOfflineFallback = true) }
-            if (mode != null) return mode
+
+        return SAVE_SUFFIXES.firstNotNullOfOrNull { suffix ->
+            readFile(id, suffix, isOfflineFallback = false)
+                ?: offlineId?.let { readFile(it, suffix, isOfflineFallback = true) }
         }
-        return null
     }
 
     data class SavedMode(
@@ -43,13 +44,15 @@ internal class SavedPlayerMode(
     private fun readFile(
         id: UUID,
         suffix: String,
-    ): GameMode? {
+        isOfflineFallback: Boolean,
+    ): SavedMode? {
         val input =
             try {
                 Files.newInputStream(playerDirectory.resolve("$id$suffix"))
             } catch (_: NoSuchFileException) {
                 return null
             }
+
         val tag =
             try {
                 input.use { NBT_READER.read(it, BinaryTagIO.Compression.GZIP) }
@@ -57,13 +60,16 @@ internal class SavedPlayerMode(
                 // Malformed NBT structures can fail validation with an unchecked exception.
                 throw IOException("Cannot read player data in $id$suffix", failure)
             }
-        return when ((tag.get("playerGameType") as? IntBinaryTag)?.value()) {
-            SURVIVAL_ID -> GameMode.SURVIVAL
-            CREATIVE_ID -> GameMode.CREATIVE
-            ADVENTURE_ID -> GameMode.ADVENTURE
-            SPECTATOR_ID -> GameMode.SPECTATOR
-            else -> throw IOException("Unrecognized playerGameType in $id$suffix")
-        }
+
+        val mode =
+            when ((tag.get("playerGameType") as? IntBinaryTag)?.value()) {
+                SURVIVAL_ID -> GameMode.SURVIVAL
+                CREATIVE_ID -> GameMode.CREATIVE
+                ADVENTURE_ID -> GameMode.ADVENTURE
+                SPECTATOR_ID -> GameMode.SPECTATOR
+                else -> throw IOException("Unrecognized playerGameType in $id$suffix")
+            }
+        return SavedMode(mode, isOfflineFallback)
     }
 
     private companion object {
