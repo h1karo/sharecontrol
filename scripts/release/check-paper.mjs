@@ -77,7 +77,7 @@ async function exercisePaper(serverJar, directory, version, build) {
 
     function observe(line) {
         console.log(line);
-        if (/\bERROR\b.*ShareControl|Error occurred while (?:enabling|disabling) ShareControl/i.test(line)) {
+        if (/\bERROR\b.*ShareControl|Error occurred while (?:enabling|disabling) ShareControl|Exception in thread "sharecontrol-/i.test(line)) {
             failure ??= line;
         }
         const startup = line.match(/\[bootstrap\] Loading Paper (\S+) .* for Minecraft (\S+)\s*$/);

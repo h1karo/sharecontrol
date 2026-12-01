@@ -11,9 +11,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.io.IOException
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import java.util.logging.Logger
@@ -116,6 +118,7 @@ internal class UpdateCheckServiceTest {
         val started = CountDownLatch(1)
         val interrupted = CountDownLatch(1)
         val finish = CountDownLatch(1)
+        val allowWorkerExit = CountDownLatch(1)
 
         UpdateCheckService(Logger.getAnonymousLogger()) {
             calls.incrementAndGet()
@@ -125,6 +128,7 @@ internal class UpdateCheckServiceTest {
                 assertTrue(finish.await(5, TimeUnit.SECONDS))
             } catch (failure: InterruptedException) {
                 interrupted.countDown()
+                assertTrue(allowWorkerExit.await(10, TimeUnit.SECONDS))
                 throw failure
             }
 
@@ -138,12 +142,19 @@ internal class UpdateCheckServiceTest {
                     }.toCompletableFuture()
             assertTrue(started.await(5, TimeUnit.SECONDS))
 
-            service.close()
-            service.close()
+            val closing = CompletableFuture.runAsync { service.close() }
+            try {
+                assertTrue(interrupted.await(5, TimeUnit.SECONDS))
+                val cancellation = assertThrows<ExecutionException> { pending.get(5, TimeUnit.SECONDS) }
+                assertInstanceOf(CancellationException::class.java, cancellation.cause)
+                assertThrows<TimeoutException> { closing.get(1, TimeUnit.SECONDS) }
+            } finally {
+                allowWorkerExit.countDown()
+            }
+            closing.get(5, TimeUnit.SECONDS)
 
-            assertTrue(interrupted.await(5, TimeUnit.SECONDS))
-            val cancellation = assertThrows<ExecutionException> { pending.get(5, TimeUnit.SECONDS) }
-            assertInstanceOf(CancellationException::class.java, cancellation.cause)
+            service.close()
+            assertEquals(0L, interrupted.count)
 
             val next = service.check(input).toCompletableFuture()
             val rejected = assertThrows<ExecutionException> { next.get(5, TimeUnit.SECONDS) }
