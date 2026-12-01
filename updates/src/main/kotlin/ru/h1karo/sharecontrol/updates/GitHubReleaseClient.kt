@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.updates
 
 import java.io.IOException
@@ -28,6 +31,7 @@ class GitHubReleaseClient internal constructor(
                     "GitHub release metadata exceeded the manifest validation limit"
                 }
                 manifestRequests++
+
                 val uri = URI.create("$API_ROOT/repos/$REPOSITORY/releases/assets/${listing.manifestAsset.id}")
                 ReleaseParser.manifest(listing, getText(uri))
             }
@@ -46,8 +50,12 @@ class GitHubReleaseClient internal constructor(
             val uri = URI.create("$API_ROOT/repos/$REPOSITORY/releases?per_page=$PAGE_SIZE&page=$page")
             val result = ReleaseParser.page(getText(uri))
             listings += result.listings
-            if (result.rawCount < PAGE_SIZE) return listings
+
+            if (result.rawCount < PAGE_SIZE) {
+                return listings
+            }
         }
+
         throw IllegalArgumentException("GitHub release listing exceeded the $MAX_RELEASE_PAGES page limit")
     }
 
@@ -72,6 +80,7 @@ class GitHubReleaseClient internal constructor(
 
         fun requestText(uri: URI): String {
             requireSecureUri(uri)
+
             var currentUri = uri
             repeat(MAX_REDIRECTS + 1) { redirectCount ->
                 val request =
@@ -89,6 +98,7 @@ class GitHubReleaseClient internal constructor(
                 val bytes = HttpResponse.BodyHandlers.ofByteArray()
                 val handler = HttpResponse.BodyHandlers.limiting(bytes, limit.toLong())
                 val response = fetch(request, handler)
+
                 if (response.statusCode() in REDIRECT_STATUS_CODES) {
                     require(redirectCount < MAX_REDIRECTS) { "GitHub redirect limit exceeded" }
                     val location =
@@ -101,14 +111,14 @@ class GitHubReleaseClient internal constructor(
                     require(response.statusCode() in SUCCESS_STATUS_CODES) {
                         "GitHub returned HTTP ${response.statusCode()}"
                     }
-                    return StandardCharsets.UTF_8
-                        .newDecoder()
-                        .onMalformedInput(CodingErrorAction.REPORT)
-                        .onUnmappableCharacter(CodingErrorAction.REPORT)
-                        .decode(ByteBuffer.wrap(response.body()))
-                        .toString()
+
+                    val decoder = StandardCharsets.UTF_8.newDecoder()
+                    decoder.onMalformedInput(CodingErrorAction.REPORT)
+                    decoder.onUnmappableCharacter(CodingErrorAction.REPORT)
+                    return decoder.decode(ByteBuffer.wrap(response.body())).toString()
                 }
             }
+
             throw IllegalArgumentException("GitHub redirect limit exceeded")
         }
 
@@ -118,6 +128,7 @@ class GitHubReleaseClient internal constructor(
             handler: HttpResponse.BodyHandler<ByteArray>,
         ): HttpResponse<ByteArray> {
             val response = httpClient.sendAsync(request, handler)
+
             try {
                 return response.get(REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
             } catch (failure: TimeoutException) {
@@ -125,7 +136,9 @@ class GitHubReleaseClient internal constructor(
             } catch (failure: ExecutionException) {
                 throw IOException("GitHub metadata request failed: ${failure.cause?.message}", failure)
             } finally {
-                if (!response.isDone) response.cancel(true)
+                if (!response.isDone) {
+                    response.cancel(true)
+                }
             }
         }
 

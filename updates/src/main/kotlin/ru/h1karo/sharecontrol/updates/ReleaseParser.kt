@@ -1,27 +1,39 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.updates
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import java.security.MessageDigest
 
 private const val MANIFEST_ASSET = "sharecontrol-release.json"
+private const val PAPER_ARTIFACT = "ShareControl-Paper.jar"
+private val SHA_256_PATTERN = Regex("[0-9a-fA-F]{64}")
 
 internal class Listing(
     val tag: String,
     val marker: String?,
     assetElements: JsonArray,
 ) {
-    // Older releases need no asset validation once a newer compatible release has been selected.
+    // Defer validation for older releases when a newer compatible release has already been selected.
     private val assets by lazy { assetElements.parseAssets() }
+
     val manifestAsset by lazy { publishedAsset(MANIFEST_ASSET) }
 
     fun publishedAsset(name: String): Asset {
         val asset = requireNotNull(assets[name]) { "Release $tag is missing $name" }
-        require(asset.requiredString("state") == "uploaded") { "$name in $tag is not fully uploaded" }
-        require(asset.requiredLong("size") > 0) { "$name in $tag is empty" }
+        val state = asset.requiredString("state")
+        require(state == "uploaded") { "$name in $tag is not fully uploaded" }
+
+        val size = asset.requiredLong("size")
+        require(size > 0) { "$name in $tag is empty" }
+
         val id = asset.requiredLong("id")
         require(id > 0) { "Invalid asset ID for $name in $tag" }
+
         return Asset(id, asset.optionalString("digest"))
     }
 }
@@ -56,17 +68,14 @@ internal object ReleaseParser {
                 val body = release.optionalString("body")
                 val marker = body?.let(::findMarker)
                 val assetElements = release.requiredArray("assets")
-                val containsManifest =
-                    assetElements.any { assetElement ->
-                        assetElement.isJsonObject && assetElement.asJsonObject.get("name")?.let { name ->
-                            name.isJsonPrimitive && name.asJsonPrimitive.isString && name.asString == MANIFEST_ASSET
-                        } == true
-                    }
+                val containsManifest = assetElements.any(::isManifestAsset)
                 if (marker == null && !containsManifest) {
                     return@mapNotNull null
                 }
-                Listing(tag, marker, assetElements)
+
+                Listing(tag = tag, marker = marker, assetElements = assetElements)
             }
+
         return ReleasePage(releases.size(), listings)
     }
 
@@ -82,6 +91,7 @@ internal object ReleaseParser {
             val hash = MessageDigest.getInstance("SHA-256").digest(json.toByteArray()).toHexString()
             require(digestMatches(digest, hash)) { "Manifest and release asset digests conflict" }
         }
+
         val root = parseReleaseJson(json).asJsonObject("release manifest")
         require(root.requiredInt("schemaVersion") == SCHEMA_VERSION) {
             "Release manifest schema is unsupported"
@@ -92,7 +102,9 @@ internal object ReleaseParser {
         require(listing.tag.startsWith("v") && version == listing.tag.removePrefix("v")) {
             "Manifest version does not match release tag '${listing.tag}'"
         }
+
         require(ProductVersion.parse(version).stable) { "Release manifest version is not stable" }
+
         val channel = root.requiredString("channel")
         require(channel == "stable") { "Release manifest channel is unsupported" }
 
@@ -102,10 +114,17 @@ internal object ReleaseParser {
             artifactEntries.map { element ->
                 element.asJsonObject("artifact").parseArtifact(listing)
             }
+
         require(artifacts.map(Artifact::file).distinct().size == artifacts.size) {
             "Release manifest contains duplicate artifact filenames"
         }
-        return Release(version, channel, artifacts)
+
+        return Release(version = version, channel = channel, artifacts = artifacts)
+    }
+
+    private fun isManifestAsset(asset: JsonElement): Boolean {
+        val name = (asset as? JsonObject)?.get("name") as? JsonPrimitive ?: return false
+        return name.isString && name.asString == MANIFEST_ASSET
     }
 
     private fun findMarker(body: String): String? {
@@ -116,6 +135,7 @@ internal object ReleaseParser {
                     "<!-- sharecontrol-release-schema: ${match.groupValues[1].trim()} -->"
                 }.distinct()
                 .toList()
+
         return when {
             matches.size > 1 -> "invalid"
             matches.isNotEmpty() -> matches.single()
@@ -128,30 +148,44 @@ internal object ReleaseParser {
 private fun JsonObject.parseArtifact(listing: Listing): Artifact {
     val file = requiredString("file")
     val sha256 = requiredString("sha256")
-    require(Regex("[0-9a-fA-F]{64}").matches(sha256)) { "Artifact SHA-256 digest is invalid" }
+    require(SHA_256_PATTERN.matches(sha256)) { "Artifact SHA-256 digest is invalid" }
+
     val platform = requiredString("platform")
     require(platform.isNotBlank()) { "Artifact platform is empty" }
+
     val minimumJava = requiredInt("minimumJava")
     require(minimumJava > 0) { "Artifact minimum Java feature version is invalid" }
+
     val environments =
         requiredArray("testedEnvironments").map { environmentElement ->
             val environment = environmentElement.asJsonObject("tested environment")
             val minecraftVersion = environment.requiredString("minecraftVersion")
             val paperBuild = environment.requiredInt("paperBuild")
             val javaRuntime = environment.requiredString("javaRuntime")
+
             require(minecraftVersion.isNotBlank()) { "Tested Minecraft version is empty" }
             require(paperBuild > 0) { "Tested Paper build ID is invalid" }
             Runtime.Version.parse(javaRuntime)
+
             TestedEnvironment(minecraftVersion, paperBuild, javaRuntime)
         }
     require(environments.isNotEmpty()) { "Artifact has no tested environments" }
+
     if (platform == "paper") {
         require(file == PAPER_ARTIFACT) { "Paper artifact filename is invalid" }
     }
+
     listing.publishedAsset(file).digest?.let { digest ->
         require(digestMatches(digest, sha256)) { "Manifest and release asset digests conflict" }
     }
-    return Artifact(file, sha256.lowercase(), platform, minimumJava, environments)
+
+    return Artifact(
+        file = file,
+        sha256 = sha256.lowercase(),
+        platform = platform,
+        minimumJava = minimumJava,
+        testedEnvironments = environments,
+    )
 }
 
 private fun JsonArray.parseAssets(): Map<String, JsonObject> {
@@ -160,10 +194,12 @@ private fun JsonArray.parseAssets(): Map<String, JsonObject> {
         val asset = assetElement.asJsonObject("release asset")
         val name = asset.requiredString("name")
         require(name.isNotBlank()) { "Release asset name is empty" }
+
         require(assets.putIfAbsent(name, asset) == null) {
             "Release contains duplicate asset '$name'"
         }
     }
+
     return assets
 }
 
@@ -177,42 +213,56 @@ private fun JsonElement.asJsonArray(description: String): JsonArray {
     return asJsonArray
 }
 
-private fun JsonObject.requiredArray(name: String): JsonArray =
-    get(name)?.takeUnless(JsonElement::isJsonNull)?.asJsonArray("'$name'")
-        ?: throw IllegalArgumentException("Required array '$name' is missing")
+private fun JsonObject.requiredArray(name: String): JsonArray {
+    val value =
+        get(name)?.takeUnless(JsonElement::isJsonNull)
+            ?: throw IllegalArgumentException("Required array '$name' is missing")
+    return value.asJsonArray("'$name'")
+}
 
-private fun JsonObject.requiredString(name: String): String = requireNotNull(optionalString(name)) { "Missing $name" }
+private fun JsonObject.requiredString(name: String): String {
+    val value = optionalString(name)
+    return requireNotNull(value) { "Missing $name" }
+}
 
-private fun JsonObject.optionalString(name: String): String? =
-    get(name)?.takeUnless(JsonElement::isJsonNull)?.let { value ->
-        require(value.isJsonPrimitive && value.asJsonPrimitive.isString) { "'$name' must be a string" }
-        value.asString
-    }
+private fun JsonObject.optionalString(name: String): String? {
+    val value = get(name)?.takeUnless(JsonElement::isJsonNull) ?: return null
 
-private fun JsonObject.requiredInt(name: String): Int =
-    requiredLong(name).let { value ->
-        require(value in Int.MIN_VALUE..Int.MAX_VALUE) { "Integer out of range: $name" }
-        value.toInt()
-    }
+    require(value.isJsonPrimitive && value.asJsonPrimitive.isString) { "'$name' must be a string" }
+    return value.asString
+}
+
+private fun JsonObject.requiredInt(name: String): Int {
+    val value = requiredLong(name)
+    require(value in Int.MIN_VALUE..Int.MAX_VALUE) { "Integer out of range: $name" }
+    return value.toInt()
+}
 
 private fun JsonObject.requiredLong(name: String): Long {
     val number = get(name)
-    require(number != null && number.isJsonPrimitive && number.asJsonPrimitive.isNumber) { "Expected integer: $name" }
+    require(number != null && number.isJsonPrimitive) { "Expected integer: $name" }
+
+    val primitive = number.asJsonPrimitive
+    require(primitive.isNumber) { "Expected integer: $name" }
     return requireNotNull(number.asString.toLongOrNull()) { "Invalid integer: $name" }
 }
 
-private fun JsonObject.requiredBoolean(name: String): Boolean =
-    get(name)?.takeUnless(JsonElement::isJsonNull)?.let { value ->
-        require(value.isJsonPrimitive && value.asJsonPrimitive.isBoolean) { "'$name' must be a boolean" }
-        value.asBoolean
-    } ?: throw IllegalArgumentException("Required boolean '$name' is missing")
+private fun JsonObject.requiredBoolean(name: String): Boolean {
+    val value =
+        get(name)?.takeUnless(JsonElement::isJsonNull)
+            ?: throw IllegalArgumentException("Required boolean '$name' is missing")
+    require(value.isJsonPrimitive) { "'$name' must be a boolean" }
+
+    val primitive = value.asJsonPrimitive
+    require(primitive.isBoolean) { "'$name' must be a boolean" }
+    return primitive.asBoolean
+}
 
 private fun digestMatches(
     actual: String,
     expected: String,
 ): Boolean {
     val normalized = actual.removePrefix("sha256:")
-    return Regex("[0-9a-fA-F]{64}").matches(normalized) && normalized.equals(expected, ignoreCase = true)
+    val validDigest = SHA_256_PATTERN.matches(normalized)
+    return validDigest && normalized.equals(expected, ignoreCase = true)
 }
-
-private const val PAPER_ARTIFACT = "ShareControl-Paper.jar"

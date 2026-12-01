@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.updates
 
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -18,14 +21,20 @@ internal class ProductVersionTest {
                 "1.2.1000000000000000000000000",
             ).map(ProductVersion::parse)
 
-        assertTrue(versions.zipWithNext().all { (lower, higher) -> lower < higher })
-        assertEquals(0, ProductVersion.parse("1.2.10+paper.9").compareTo(ProductVersion.parse("1.2.10")))
+        val ordered = versions.zipWithNext().all { (lower, higher) -> lower < higher }
+        val versionWithBuildMetadata = ProductVersion.parse("1.2.10+paper.9")
+        val versionWithoutBuildMetadata = ProductVersion.parse("1.2.10")
+
+        assertTrue(ordered)
+        assertEquals(0, versionWithBuildMetadata.compareTo(versionWithoutBuildMetadata))
     }
 
     @Test
     fun rejectsLeadingZeroesInNumericComponentsAndPrereleaseIdentifiers() {
         for (invalid in listOf("1.02.3", "1.2.3-rc.01")) {
-            assertThrows(IllegalArgumentException::class.java) { ProductVersion.parse(invalid) }
+            assertThrows(IllegalArgumentException::class.java) {
+                ProductVersion.parse(invalid)
+            }
         }
     }
 }

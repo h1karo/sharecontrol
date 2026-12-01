@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.updates
 
 import com.google.gson.JsonArray
@@ -15,7 +18,15 @@ import java.io.IOException
 import java.net.URI
 
 internal class GitHubReleaseClientTest {
-    private val input = SelectionInput("paper", "26.3", 265, 25, "stable", "1.2.2")
+    private val input =
+        SelectionInput(
+            platform = "paper",
+            minecraftVersion = "26.3",
+            paperBuild = 265,
+            javaFeature = 25,
+            channel = "stable",
+            installedVersion = "1.2.2",
+        )
 
     @Test
     fun selectsNewestCompatibleReleaseAndRetainsTestEnvironmentEvidence() {
@@ -50,7 +61,8 @@ internal class GitHubReleaseClientTest {
             )
 
         requests.forEach { request ->
-            assertEquals(SelectionResult.NoCompatibleBuild, clientWith().check(request))
+            val result = clientWith().check(request)
+            assertEquals(SelectionResult.NoCompatibleBuild, result)
         }
     }
 
@@ -59,7 +71,9 @@ internal class GitHubReleaseClientTest {
         val java26 = clientWith().check(input.copy(javaFeature = 26))
         val beta = clientWith().check(input.copy(channel = "beta"))
 
-        assertEquals("1.2.3", assertInstanceOf(SelectionResult.Update::class.java, java26).version)
+        val update = assertInstanceOf(SelectionResult.Update::class.java, java26)
+
+        assertEquals("1.2.3", update.version)
         assertEquals(SelectionResult.NoCompatibleBuild, beta)
     }
 
@@ -76,7 +90,7 @@ internal class GitHubReleaseClientTest {
 
                 val manifestOnly =
                     releases
-                        .first { it.asJsonObject.get("tag_name").asString == "v1.2.3" }
+                        .first { release -> release.asJsonObject.get("tag_name").asString == "v1.2.3" }
                         .asJsonObject
                         .deepCopy()
                         .apply {
@@ -92,10 +106,16 @@ internal class GitHubReleaseClientTest {
                         }
                 releases.add(manifestOnly)
             }
-        val manifest = manifest("1.2.3").replace("1.2.3", "1.2.6")
-        val result = clientWith(page, mapOf(1060L to manifest)).check(input)
 
-        assertEquals("1.2.6", assertInstanceOf(SelectionResult.Update::class.java, result).version)
+        val manifest = manifest("1.2.3").replace("1.2.3", "1.2.6")
+        val result =
+            clientWith(
+                page = page,
+                overrides = mapOf(1060L to manifest),
+            ).check(input)
+
+        val update = assertInstanceOf(SelectionResult.Update::class.java, result)
+        assertEquals("1.2.6", update.version)
     }
 
     @Test
@@ -104,10 +124,12 @@ internal class GitHubReleaseClientTest {
             changedReleases { releases ->
                 releaseFor(releases, "v1.2.4").addProperty("tag_name", "v1.2.x")
             }
+
         val conflictingMarkerPage =
             changedReleases { releases ->
                 releaseFor(releases, "v1.2.4").addProperty("body", "<!-- sharecontrol-release-schema: 2 -->")
             }
+
         val malformedTag = clientWith(malformedTagPage).check(input)
         val markerConflict = clientWith(conflictingMarkerPage).check(input)
         val mismatchedManifest = clientWith(overrides = mapOf(1004L to manifest("1.2.3"))).check(input)
@@ -124,20 +146,26 @@ internal class GitHubReleaseClientTest {
                 releaseFor(releases, "v1.2.4")
                     .getAsJsonArray("assets")
                     .asList()
-                    .removeIf { it.asJsonObject.get("name").asString == "ShareControl-Paper.jar" }
+                    .removeIf { asset ->
+                        asset.asJsonObject.get("name").asString == "ShareControl-Paper.jar"
+                    }
             }
         val invalidDigestPage =
             changedReleases { releases ->
                 val jar =
                     releaseFor(releases, "v1.2.4")
                         .getAsJsonArray("assets")
-                        .first { it.asJsonObject.get("name").asString == "ShareControl-Paper.jar" }
-                        .asJsonObject
+                        .first { asset ->
+                            asset.asJsonObject.get("name").asString == "ShareControl-Paper.jar"
+                        }.asJsonObject
                 jar.addProperty("digest", "sha256:not-a-valid-digest")
             }
 
-        assertInstanceOf(SelectionResult.Unavailable::class.java, clientWith(missingJarPage).check(input))
-        assertInstanceOf(SelectionResult.Unavailable::class.java, clientWith(invalidDigestPage).check(input))
+        val missingJar = clientWith(page = missingJarPage).check(input)
+        val invalidDigest = clientWith(page = invalidDigestPage).check(input)
+
+        assertInstanceOf(SelectionResult.Unavailable::class.java, missingJar)
+        assertInstanceOf(SelectionResult.Unavailable::class.java, invalidDigest)
     }
 
     @ParameterizedTest
@@ -155,19 +183,21 @@ internal class GitHubReleaseClientTest {
     ) {
         val page =
             changedReleases { releases ->
-                val asset =
+                val releaseAsset =
                     releaseFor(releases, "v1.2.4")
                         .getAsJsonArray("assets")
-                        .single { it.asJsonObject.get("name").asString == file }
+                        .single { candidateAsset -> candidateAsset.asJsonObject.get("name").asString == file }
                         .asJsonObject
                 when (state) {
-                    "missing" -> asset.remove("state")
-                    "null" -> asset.add("state", JsonNull.INSTANCE)
-                    else -> asset.addProperty("state", state)
+                    "missing" -> releaseAsset.remove("state")
+                    "null" -> releaseAsset.add("state", JsonNull.INSTANCE)
+                    else -> releaseAsset.addProperty("state", state)
                 }
             }
 
-        assertInstanceOf(SelectionResult.Unavailable::class.java, clientWith(page).check(input))
+        val result = clientWith(page = page).check(input)
+
+        assertInstanceOf(SelectionResult.Unavailable::class.java, result)
     }
 
     @ParameterizedTest
@@ -178,15 +208,21 @@ internal class GitHubReleaseClientTest {
                 val jar =
                     releaseFor(releases, "v1.2.4")
                         .getAsJsonArray("assets")
-                        .single { it.asJsonObject.get("name").asString == "ShareControl-Paper.jar" }
-                        .asJsonObject
+                        .single { releaseAsset ->
+                            releaseAsset.asJsonObject.get("name").asString == "ShareControl-Paper.jar"
+                        }.asJsonObject
                 jar.addProperty("size", 0)
             }
+
         val request = input.copy(paperBuild = serverBuild)
-        val expected = if (serverBuild == 266) "1.2.4" else "1.2.3"
-        val control = assertInstanceOf(SelectionResult.Update::class.java, clientWith().check(request))
-        assertEquals(expected, control.version)
-        assertInstanceOf(SelectionResult.Unavailable::class.java, clientWith(page).check(request))
+        val expectedVersion = if (serverBuild == 266) "1.2.4" else "1.2.3"
+        val completeReleaseResult = clientWith().check(request)
+        val completeRelease = assertInstanceOf(SelectionResult.Update::class.java, completeReleaseResult)
+
+        assertEquals(expectedVersion, completeRelease.version)
+
+        val emptyJarResult = clientWith(page = page).check(request)
+        assertInstanceOf(SelectionResult.Unavailable::class.java, emptyJarResult)
     }
 
     @ParameterizedTest
@@ -198,6 +234,7 @@ internal class GitHubReleaseClientTest {
         val field = "\"schemaVersion\""
         val json = manifest("1.2.4").replace("$field:1", "$field:$first,$field:$last")
         val result = clientWith(overrides = mapOf(1004L to json)).check(input)
+
         assertInstanceOf(SelectionResult.Unavailable::class.java, result)
     }
 
@@ -206,6 +243,7 @@ internal class GitHubReleaseClientTest {
         val field = "\"paperBuild\""
         val json = manifest("1.2.4").replace("$field:266", "$field:265,$field:266")
         val result = clientWith(overrides = mapOf(1004L to json)).check(input)
+
         assertInstanceOf(SelectionResult.Unavailable::class.java, result)
     }
 
@@ -213,7 +251,9 @@ internal class GitHubReleaseClientTest {
     @ValueSource(ints = [265, 266])
     fun placeholderRuntimeBlocksSelectionAndFallback(serverBuild: Int) {
         val json = manifest("1.2.4").replace("25.0.1+8-LTS", "unknown")
-        val result = clientWith(overrides = mapOf(1004L to json)).check(input.copy(paperBuild = serverBuild))
+        val request = input.copy(paperBuild = serverBuild)
+        val result = clientWith(overrides = mapOf(1004L to json)).check(request)
+
         assertInstanceOf(SelectionResult.Unavailable::class.java, result)
     }
 
@@ -227,7 +267,11 @@ internal class GitHubReleaseClientTest {
 
     @Test
     fun completeNewerReleasesCanRequireAnotherPlatformGameOrJavaVersion() {
-        val candidate = manifest("1.2.4").replace("\"paperBuild\":266", "\"paperBuild\":265")
+        val candidate =
+            manifest("1.2.4").replace(
+                "\"paperBuild\":266",
+                "\"paperBuild\":265",
+            )
         val alternatives =
             listOf(
                 candidate.replace("\"paper\"", "\"fabric\""),
@@ -236,13 +280,19 @@ internal class GitHubReleaseClientTest {
             )
         for (incompatible in alternatives) {
             val result = clientWith(overrides = mapOf(1004L to incompatible)).check(input)
-            assertEquals("1.2.3", assertInstanceOf(SelectionResult.Update::class.java, result).version)
+            val update = assertInstanceOf(SelectionResult.Update::class.java, result)
+
+            assertEquals("1.2.3", update.version)
         }
     }
 
     @Test
     fun compatibleNewerReleaseDoesNotReadBrokenOlderManifest() {
-        val compatibleNewer = manifest("1.2.4").replace("\"paperBuild\":266", "\"paperBuild\":265")
+        val compatibleNewer =
+            manifest("1.2.4").replace(
+                "\"paperBuild\":266",
+                "\"paperBuild\":265",
+            )
         val requestedAssets = mutableListOf<Long>()
         val client =
             GitHubReleaseClient { uri ->
@@ -251,13 +301,19 @@ internal class GitHubReleaseClientTest {
                 } else {
                     val assetId = uri.path.substringAfterLast('/').toLong()
                     requestedAssets += assetId
-                    if (assetId == 1004L) compatibleNewer else "{broken"
+                    if (assetId == 1004L) {
+                        compatibleNewer
+                    } else {
+                        "{broken"
+                    }
                 }
             }
 
         val result = client.check(input)
 
-        assertEquals("1.2.4", assertInstanceOf(SelectionResult.Update::class.java, result).version)
+        val update = assertInstanceOf(SelectionResult.Update::class.java, result)
+
+        assertEquals("1.2.4", update.version)
         assertEquals(listOf(1004L), requestedAssets)
     }
 
@@ -267,9 +323,13 @@ internal class GitHubReleaseClientTest {
         val ahead = clientWith().check(input.copy(installedVersion = "1.2.4"))
         val development = clientWith().check(input.copy(installedVersion = "0.0.0-dev"))
 
-        assertEquals("1.2.3", assertInstanceOf(SelectionResult.Current::class.java, current).version)
-        assertEquals("1.2.3", assertInstanceOf(SelectionResult.Current::class.java, ahead).version)
-        assertEquals("1.2.3", assertInstanceOf(SelectionResult.Update::class.java, development).version)
+        val currentResult = assertInstanceOf(SelectionResult.Current::class.java, current)
+        val aheadResult = assertInstanceOf(SelectionResult.Current::class.java, ahead)
+        val developmentResult = assertInstanceOf(SelectionResult.Update::class.java, development)
+
+        assertEquals("1.2.3", currentResult.version)
+        assertEquals("1.2.3", aheadResult.version)
+        assertEquals("1.2.3", developmentResult.version)
     }
 
     @Test
@@ -287,6 +347,7 @@ internal class GitHubReleaseClientTest {
 
         invalidCases.forEach { invalidManifest ->
             val result = clientWith(overrides = mapOf(1004L to invalidManifest)).check(input)
+
             assertInstanceOf(SelectionResult.Unavailable::class.java, result)
         }
     }
@@ -309,7 +370,10 @@ internal class GitHubReleaseClientTest {
 
     @Test
     fun malformedManifestIsRejectedByProductionParser() {
-        val listing = ReleaseParser.listings(resource("releases.json")).first { it.tag == "v1.2.3" }
+        val listing =
+            ReleaseParser
+                .listings(resource("releases.json"))
+                .first { release -> release.tag == "v1.2.3" }
 
         assertThrows(IllegalArgumentException::class.java) {
             ReleaseParser.manifest(listing, "{broken")
@@ -319,24 +383,39 @@ internal class GitHubReleaseClientTest {
     @Test
     fun paginationContinuesAfterFullPageOfHistoricalReleases() {
         val oldReleases = JsonArray()
-        val historical = releaseFor(JsonParser.parseString(resource("releases.json")).asJsonArray, "v2.6.4")
+        val historicalReleases = JsonParser.parseString(resource("releases.json")).asJsonArray
+        val historical = releaseFor(historicalReleases, "v2.6.4")
         repeat(100) { index ->
-            oldReleases.add(historical.deepCopy().apply { addProperty("tag_name", "v2.6.$index") })
+            oldReleases.add(
+                historical.deepCopy().apply {
+                    addProperty("tag_name", "v2.6.$index")
+                },
+            )
         }
         val requests = mutableListOf<URI>()
         val client =
             GitHubReleaseClient { uri ->
                 requests += uri
                 when {
-                    uri.path.endsWith("/releases") && uri.rawQuery.endsWith("page=1") -> oldReleases.toString()
-                    uri.path.endsWith("/releases") && uri.rawQuery.endsWith("page=2") -> resource("releases.json")
-                    else -> fixtureManifest(uri)
+                    uri.path.endsWith("/releases") && uri.rawQuery.endsWith("page=1") -> {
+                        oldReleases.toString()
+                    }
+
+                    uri.path.endsWith("/releases") && uri.rawQuery.endsWith("page=2") -> {
+                        resource("releases.json")
+                    }
+
+                    else -> {
+                        fixtureManifest(uri)
+                    }
                 }
             }
 
         val result = client.check(input)
 
-        assertEquals("1.2.3", assertInstanceOf(SelectionResult.Update::class.java, result).version)
+        val update = assertInstanceOf(SelectionResult.Update::class.java, result)
+
+        assertEquals("1.2.3", update.version)
         assertTrue(requests.any { it.rawQuery.endsWith("page=2") })
     }
 
@@ -353,7 +432,10 @@ internal class GitHubReleaseClientTest {
             }
         }
 
-    private fun fixtureManifest(uri: URI): String = manifest(versionFor(uri.path.substringAfterLast('/').toLong()))
+    private fun fixtureManifest(uri: URI): String {
+        val assetId = uri.path.substringAfterLast('/').toLong()
+        return manifest(versionFor(assetId))
+    }
 
     private fun versionFor(assetId: Long): String =
         when (assetId) {
@@ -378,7 +460,7 @@ internal class GitHubReleaseClientTest {
     private fun releaseFor(
         releases: JsonArray,
         tag: String,
-    ) = releases.first { it.asJsonObject.get("tag_name").asString == tag }.asJsonObject
+    ) = releases.first { release -> release.asJsonObject.get("tag_name").asString == tag }.asJsonObject
 
     private fun resource(name: String): String =
         requireNotNull(javaClass.getResource("/ru/h1karo/sharecontrol/updates/$name")) { "Missing fixture $name" }

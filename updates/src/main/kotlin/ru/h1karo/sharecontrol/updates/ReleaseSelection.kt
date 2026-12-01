@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.updates
 
 data class TestedEnvironment(
@@ -56,31 +59,39 @@ internal fun selectRelease(
     manifest: (Listing) -> Release,
 ): SelectionResult {
     val installed = ProductVersion.parse(input.installedVersion)
-    val ranked =
-        listings
-            .map { listing ->
-                require(listing.tag.startsWith("v")) { "Invalid product tag: ${listing.tag}" }
-                val version = ProductVersion.parse(listing.tag.substring(1))
-                require(version.stable) { "Stable release has prerelease tag: ${listing.tag}" }
-                version to listing
-            }.sortedWith(compareByDescending<Pair<ProductVersion, Listing>> { it.first }.thenBy { it.second.tag })
+    val candidates = listings.map { listing -> listing.stableVersion() to listing }
+    val newestFirst = compareByDescending<Pair<ProductVersion, Listing>> { it.first }.thenBy { it.second.tag }
 
-    for ((version, listing) in ranked) {
+    for ((version, listing) in candidates.sortedWith(newestFirst)) {
         val release = manifest(listing)
 
         val matching = release.artifacts.filter { release.channel == input.channel && it.matches(input) }
         require(matching.size <= 1) { "Ambiguous artifacts in ${listing.tag}" }
         val artifact = matching.singleOrNull() ?: continue
+
         return if (version > installed) {
             SelectionResult.Update(release.version, artifact)
         } else {
             SelectionResult.Current(release.version)
         }
     }
+
     return SelectionResult.NoCompatibleBuild
 }
 
-private fun Artifact.matches(input: SelectionInput): Boolean =
-    platform == input.platform &&
-        minimumJava <= input.javaFeature &&
-        testedEnvironments.any { it.minecraftVersion == input.minecraftVersion && it.paperBuild == input.paperBuild }
+private fun Listing.stableVersion(): ProductVersion {
+    require(tag.startsWith("v")) { "Invalid product tag: $tag" }
+    val version = ProductVersion.parse(tag.substring(1))
+    require(version.stable) { "Stable release has prerelease tag: $tag" }
+    return version
+}
+
+private fun Artifact.matches(input: SelectionInput): Boolean {
+    if (platform != input.platform || minimumJava > input.javaFeature) {
+        return false
+    }
+
+    return testedEnvironments.any { environment ->
+        environment.minecraftVersion == input.minecraftVersion && environment.paperBuild == input.paperBuild
+    }
+}

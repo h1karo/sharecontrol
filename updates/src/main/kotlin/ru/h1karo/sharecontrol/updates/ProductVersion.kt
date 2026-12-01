@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package ru.h1karo.sharecontrol.updates
 
 import java.math.BigInteger
@@ -12,20 +15,26 @@ internal class ProductVersion private constructor(
 
     override fun compareTo(other: ProductVersion): Int {
         val core = compareValuesBy(this, other, { it.major }, { it.minor }, { it.patch }, { it.stable })
-        if (core != 0) return core
+        if (core != 0) {
+            return core
+        }
 
-        val differences =
-            prerelease.zip(other.prerelease).map { (left, right) ->
-                val leftNumber = left.toBigIntegerOrNull()?.takeIf { left.all(Char::isDigit) }
-                val rightNumber = right.toBigIntegerOrNull()?.takeIf { right.all(Char::isDigit) }
-                when {
-                    leftNumber == null && rightNumber == null -> left.compareTo(right)
-                    leftNumber == null -> 1
-                    rightNumber == null -> -1
-                    else -> leftNumber.compareTo(rightNumber)
-                }
-            }
+        val differences = prerelease.zip(other.prerelease, ::compareIdentifier)
         return differences.firstOrNull { it != 0 } ?: prerelease.size.compareTo(other.prerelease.size)
+    }
+
+    private fun compareIdentifier(
+        left: String,
+        right: String,
+    ): Int {
+        val leftNumber = left.toBigIntegerOrNull()?.takeIf { left.all(Char::isDigit) }
+        val rightNumber = right.toBigIntegerOrNull()?.takeIf { right.all(Char::isDigit) }
+        return when {
+            leftNumber == null && rightNumber == null -> left.compareTo(right)
+            leftNumber == null -> 1
+            rightNumber == null -> -1
+            else -> leftNumber.compareTo(rightNumber)
+        }
     }
 
     companion object {
@@ -40,7 +49,13 @@ internal class ProductVersion private constructor(
             require(ids.none { it.length > 1 && it.startsWith('0') && it.all(Char::isDigit) }) {
                 "Invalid numeric prerelease identifier: $text"
             }
-            return ProductVersion(major.toBigInteger(), minor.toBigInteger(), patch.toBigInteger(), ids)
+
+            return ProductVersion(
+                major = major.toBigInteger(),
+                minor = minor.toBigInteger(),
+                patch = patch.toBigInteger(),
+                prerelease = ids,
+            )
         }
     }
 }
