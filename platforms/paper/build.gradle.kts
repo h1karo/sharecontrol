@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":command-api"))
     implementation(project(":runtime-api"))
+    implementation(project(":updates"))
     implementation(libs.guice)
     implementation(libs.adventure.nbt) {
         // Paper supplies Adventure's shared classes. Bundle only the NBT codec.
