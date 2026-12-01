@@ -9,6 +9,7 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readAdapters } from './adapters.mjs';
 import { getPaperJar, minecraftVersionPattern, sha256, verifyServerJar } from './paper-server.mjs';
+import { javaRuntimeFeature } from './java-runtime-version.mjs';
 
 const pluginVersionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
 
@@ -33,12 +34,20 @@ function supportsApiVersion(minecraft, apiVersion) {
 }
 
 function checkJavaVersion(java) {
-    const result = spawnSync('java', ['-version'], { encoding: 'utf8', windowsHide: true });
+    const result = spawnSync('java', ['-XshowSettings:properties', '-version'], { encoding: 'utf8', windowsHide: true });
     const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
     if (result.error || result.status !== 0 || output.match(/version "(\d+)/i)?.[1] !== String(java)) {
         throw new Error(`Paper check requires JDK ${java}. Selected Java reported:\n${output.trim() || result.error?.message}`);
     }
-    console.log(`Java runtime: ${output.trim().split(/\r?\n/)[0]}`);
+    const runtime = output.match(/^\s*java\.runtime\.version\s*=\s*(\S+)\s*$/m)?.[1];
+    if (!runtime) {
+        throw new Error(`Could not identify the exact Java runtime version:\n${output.trim()}`);
+    }
+    if (javaRuntimeFeature(runtime) !== java) {
+        throw new Error(`Could not identify a valid Java runtime version:\n${output.trim()}`);
+    }
+    console.log(`Java runtime: ${runtime}`);
+    return runtime;
 }
 
 async function checkPluginJar(pluginJar, version, apiVersion, scratch) {
@@ -141,6 +150,7 @@ async function checkOnMinecraft(minecraft, directory, pluginJar, pluginDigest, v
     await verifyServerJar(serverJar, build);
     console.log(`Paper ${minecraft}-${build.id} enabled and disabled ShareControl ${version}, then exited with status 0`);
     console.log(`Verified plugin SHA-256: ${pluginDigest}`);
+    return build;
 }
 
 async function run() {
@@ -169,8 +179,10 @@ async function run() {
             throw new Error(`Minecraft ${minecraft} is below the plugin Paper API floor ${apiVersion}`);
         }
     }
-    checkJavaVersion(paper.java);
-
+    if (process.env.SHARECONTROL_EVIDENCE_OUTPUT) {
+        await rm(process.env.SHARECONTROL_EVIDENCE_OUTPUT, { force: true });
+    }
+    const javaRuntime = checkJavaVersion(paper.java);
     const pluginJar = resolve(jarArgument);
     const options = {
         cacheDirectory: values['cache-dir'] ?? process.env.SHARECONTROL_SERVER_CACHE,
@@ -181,10 +193,24 @@ async function run() {
         const descriptorDirectory = join(temporary, 'descriptor');
         await mkdir(descriptorDirectory);
         const pluginDigest = await checkPluginJar(pluginJar, version, apiVersion, descriptorDirectory);
+        const testedEnvironments = [];
         for (const minecraft of minecraftVersions) {
             const directory = join(temporary, minecraft);
             await mkdir(directory);
-            await checkOnMinecraft(minecraft, directory, pluginJar, pluginDigest, version, options);
+            const build = await checkOnMinecraft(minecraft, directory, pluginJar, pluginDigest, version, options);
+            testedEnvironments.push({
+                minecraftVersion: minecraft,
+                platform: { type: 'paper', version: String(build.id) },
+                javaRuntime,
+            });
+        }
+        if (process.env.SHARECONTROL_EVIDENCE_OUTPUT) {
+            await writeFile(process.env.SHARECONTROL_EVIDENCE_OUTPUT, `${JSON.stringify({
+                file: basename(pluginJar),
+                sha256: pluginDigest,
+                version,
+                testedEnvironments,
+            }, null, 2)}\n`);
         }
         if (process.env.SHARECONTROL_DIGEST_OUTPUT) {
             await appendFile(process.env.SHARECONTROL_DIGEST_OUTPUT, `sha256=${pluginDigest}\n`);

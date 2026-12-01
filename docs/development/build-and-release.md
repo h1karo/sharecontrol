@@ -12,6 +12,14 @@ Each entry in the [adapter matrix](../../platforms/adapters.json) names a Gradle
 
 Changes to shared modules such as `core/`, `messages/`, `updates/` and `commands/`, or to common build infrastructure, select every adapter. Changes confined to an adapter select its own versions. Changes confined to `docs/` or the root README run only the repository checks. To add an adapter, register its Gradle project as `:<id>` in `platforms/<id>/` and list its JAR and supported versions in the matrix. Its `verifyOnServer` task builds the JAR and runs `scripts/release/check-<id>.mjs` on each supported server. CI shares the server build between both plugin versions through `SHARECONTROL_SERVER_CACHE`. On success, the verifier writes `sha256=<tested JAR digest>` to `SHARECONTROL_DIGEST_OUTPUT` when set.
 
+For release verification, each adapter also writes JSON to `SHARECONTROL_EVIDENCE_OUTPUT` with the tested JAR's `file`, `sha256`, plugin `version` and `testedEnvironments`. Each environment identifies the exact Minecraft version, platform type and version, and JVM runtime. The catalog field `java` selects the test JDK. The artifact minimum Java feature, `minimumJava`, defaults to that value. Each advertised Minecraft and platform combination needs a successful run on the declared minimum. Additional runs can record newer JVMs. The platform type defaults to the adapter ID. An adapter may declare an explicit `platforms` allowlist, for example `["paper"]` for a second Paper JAR with a different project ID. The manifest advertises only the combinations recorded by successful runs. See the [selection contract](../specs/update-selection.md).
+
+Different Paper JARs in one release can target different builds of the same
+Minecraft version. Give each JAR its own server evidence. A server that qualifies
+for both selects the one with the highest eligible tested build. Claiming the
+same Minecraft version and Paper build for two different files is ambiguous and
+stops publication. A single JAR may record several test runs.
+
 ### Local Paper checks
 
 With JDK 25 and Node.js 24 on your path, run these commands from the repository root.
@@ -23,7 +31,7 @@ See the [testing conventions](testing.md) for how CI selects module checks.
 
 ## Tagged releases
 
-The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in the history of `release`. A pull request tests the development JAR and sample release `3.0.0` for each selected adapter in the same checkout.
+The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in the history of `release`. A pull request tests the development JAR and rehearses version `1.2.3` for each selected adapter in the same checkout.
 
 CI checks commit messages, documentation and development builds on pull requests and pushes to `release`. A tag run validates the tag, verifies the full adapter matrix and publishes one tested JAR and one SHA-256 file per adapter in the same GitHub Release. For Paper, download both files to the same directory and run `sha256sum --check ShareControl-Paper26.3.jar.sha256`.
 

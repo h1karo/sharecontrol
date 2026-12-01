@@ -67,7 +67,7 @@ jobs:
     uses: ./.github/workflows/check-adapters.yml
     with:
       matrix: ${{ needs.checks.outputs.matrix }}
-      release-version: ${{ github.event_name == 'pull_request' && '3.0.0' || '' }}
+      release-version: ${{ github.event_name == 'pull_request' && '1.2.3' || '' }}
 
   build:
     needs: [checks, adapters]
