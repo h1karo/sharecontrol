@@ -6,7 +6,9 @@ ShareControl is designed for shared worlds where Creative builders and Survival 
 
 Platform-independent Gradle projects live at the repository root. The current `:core`, `:command-api`, and `:runtime-api` projects live alongside each other. Server adapters live under `platforms/`, starting with `:paper` in `platforms/paper/`. Future feature modules such as `:updates` also belong at the root. The [product specifications](../specs/README.md) define the behavior shared across adapters.
 
-The current build includes `:core`, `:command-api`, `:runtime-api`, and `:paper`, using Kotlin/JVM, the Gradle Wrapper, and JDK 25. `:core` is still empty. The Paper entry point creates one Guice injector per enablement from `PaperModule`, `RuntimeModule`, and `CommandsModule`, starts the injected `PluginRuntime`, and delegates shutdown to it. `PaperModule` supplies the `JavaPlugin` and `Server` bindings. The command registry and lifecycle registry are currently empty, so this foundation does not yet expose `/sc` or start a feature. Later feature modules can contribute to those registries through Guice. Paper 26.3 is the first server target.
+The current build includes `:core`, `:command-api`, `:runtime-api`, and `:paper`, using Kotlin/JVM, the Gradle Wrapper, and JDK 25. The Paper entry point creates one Guice injector per enablement from the platform, runtime, command, and feature modules. It delegates startup and shutdown to `PluginRuntime`. `PaperModule` supplies the `JavaPlugin` and `Server` bindings. The command registry is empty. Paper 26.3 is the first server target.
+
+`WorldPolicyModule` provides the shared Paper access service and the active world-policy settings. Its lifecycle component loads and validates the settings before registering Creative admission. Invalid configuration selects a protected recovery snapshot. The component unregisters its listener and releases permissions on shutdown. [World policy](../specs/world-policy.md)
 
 The first server check loads the packaged plugin on the selected Paper 26.3 build with Java 25 and confirms clean shutdown. The first gameplay milestone follows that bootstrap. It adds Creative block marks, the two marked-block break policies, persisted inspection through `/sc inspect`, and the storage and rule code needed for those outcomes. Later milestones add structure integrity, profile transitions, restrictions, configuration, localization, and update checks.
 
@@ -22,7 +24,7 @@ The current project set contains `:core`, `:command-api`, `:runtime-api`, and `:
 
 | Module | Responsibility |
 | --- | --- |
-| `:core` | Currently empty. As gameplay arrives, it owns platform-neutral values, game rules, permission identifiers and defaults, storage contracts, and typed operation results. Its runtime dependencies stay within Kotlin and the JDK. |
+| `:core` | Owns world identity, block policies, material eligibility and action permission contracts. Later gameplay features add storage contracts and operation results. Its runtime dependencies stay within Kotlin and the JDK. |
 | `:paper` | Implemented composition root and Paper adapter. The entry point installs platform, command, and lifecycle modules, starts `PluginRuntime`, and stops it at shutdown. `PaperModule` binds the plugin and server. Paper also owns platform command registration, sender adaptation, permission lookup, event conversion, configuration, world access, PDC codecs, message delivery, and server-thread scheduling as those features are added. |
 | `:command-api` | Implemented shared command contracts and `/sc` root dispatcher in `ru.h1karo.sharecontrol.command`. `CommandBranch` describes a feature-owned branch. `CommandContext` carries the sender locale, permission check, and reply operation. `CommandsModule` gathers branches by name. Paper registers the root command only when at least one branch is contributed. |
 | `:runtime-api` | Implemented lifecycle contract and coordinator in `ru.h1karo.sharecontrol.runtime`. `RuntimeModule` gathers `LifecycleComponent` contributions and provides `PluginRuntime`. The coordinator stops successfully started components in reverse start order, including cleanup after a later component fails to start. A component that fails during its own `start` releases resources it acquired before throwing. |
@@ -51,7 +53,7 @@ runtime-api: ru.h1karo.sharecontrol.runtime
 paper:       ru.h1karo.sharecontrol.paper
 ```
 
-The `:core` project has no Kotlin packages yet. Future gameplay packages will be assigned as their contracts are implemented. Paper-specific code stays under `ru.h1karo.sharecontrol.paper`; feature-specific command and lifecycle behavior stays in that feature's Gradle project and package.
+The `:core` project includes the `access`, `blocks`, and `context` packages. World-policy wiring and lifecycle belong to `ru.h1karo.sharecontrol.paper.worldpolicy`. Paper-specific code stays under `ru.h1karo.sharecontrol.paper`; feature-specific command and lifecycle behavior stays in that feature's Gradle project and package.
 
 ## Commands and permissions
 

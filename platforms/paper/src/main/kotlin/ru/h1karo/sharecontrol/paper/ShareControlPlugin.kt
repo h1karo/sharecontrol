@@ -8,6 +8,7 @@ import com.google.inject.Module
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
+import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicyModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
 
@@ -36,6 +37,7 @@ class ShareControlPlugin : JavaPlugin() {
             PaperModule(this),
             RuntimeModule(),
             CommandsModule(),
+            WorldPolicyModule(),
         )
 
     private fun registerRootCommand(

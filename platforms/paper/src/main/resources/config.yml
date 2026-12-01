@@ -1,0 +1,17 @@
+# Copy this file to config.yml on first startup. Replace it with a supported version
+# before restarting if ShareControl reports a configuration error.
+config-version: 1
+
+defaults:
+  marked-block-break: protect
+  creative-materials:
+    - stone
+    - cobblestone
+    - oak_planks
+    - bricks
+    - glass
+    - smooth_stone
+
+# World names are matched without case sensitivity. Overrides inherit omitted
+# settings and can narrow the default creative-materials list.
+worlds: {}
