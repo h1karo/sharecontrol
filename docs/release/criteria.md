@@ -4,9 +4,9 @@ These gates define the evidence required to accept and support the planned featu
 
 ## Bootstrap gate
 
-- Confirm that the bootstrap contains an empty `:core` project and a `:paper` JAR with a `plugin.yml` descriptor and minimal `JavaPlugin` entry point.
+- Confirm that the bootstrap contains an empty `:core` project and a `:paper` JAR with a `plugin.yml` descriptor and a `JavaPlugin` entry point that starts and stops the composed runtime.
 - Build with the repository Gradle Wrapper on JDK 25. Record the wrapper command, build result, and produced JAR.
-- Inspect the JAR to confirm the descriptor points to the intended entry point and the packaged Kotlin runtime and plugin resources are present.
+- Inspect the JAR to confirm the descriptor points to the intended entry point and the packaged Guice dependencies, Kotlin runtime and plugin resources are present.
 - Install that JAR on the selected Paper 26.3 build with Java 25. Confirm successful enable and clean server shutdown. Record the exact Paper build, Java version, and JAR SHA-256.
 - A passing result records startup compatibility for that exact Paper build and Java version.
 

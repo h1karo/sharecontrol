@@ -12,6 +12,9 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":command-api"))
+    implementation(project(":runtime-api"))
+    implementation(libs.guice)
     implementation(libs.adventure.nbt) {
         // Paper supplies Adventure's shared classes. Bundle only the NBT codec.
         isTransitive = false
@@ -26,7 +29,18 @@ val paperApiVersion =
         "Expected a pinned stable Paper API version, got $paperApi"
     }.groupValues[1]
 
+val guiceJar =
+    configurations.getByName("runtimeClasspath").elements.map { artifacts ->
+        artifacts
+            .map { it.asFile }
+            .single { it.name.startsWith("guice-") && it.extension == "jar" }
+    }
+
 tasks.processResources {
+    from(rootProject.file("LICENSE")) {
+        into("META-INF")
+    }
+
     val pluginVersion = project.version.toString()
     inputs.property("pluginVersion", pluginVersion)
     inputs.property("paperApiVersion", paperApiVersion)
@@ -37,10 +51,17 @@ tasks.processResources {
 
 tasks.shadowJar {
     archiveFileName.set("ShareControl-Paper$paperApiVersion.jar")
-    from(rootProject.file("LICENSE")) {
-        into("META-INF")
+
+    from(guiceJar.map { project.zipTree(it) }) {
+        include("META-INF/LICENSE")
+        eachFile {
+            path = "META-INF/third-party/guice/LICENSE"
+        }
+        includeEmptyDirs = false
     }
+
     relocate("net.kyori.adventure.nbt", "ru.h1karo.sharecontrol.libs.adventure.nbt")
+
     filesMatching("META-INF/*.kotlin_module") {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
     }
