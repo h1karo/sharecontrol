@@ -34,7 +34,7 @@ internal class GitHubReleaseClientTest {
         val update = assertInstanceOf(SelectionResult.Update::class.java, result)
 
         assertEquals("1.2.3", update.version)
-        assertEquals("ShareControl-Paper.jar", update.artifact.file)
+        assertEquals("ShareControl-Paper26.3.jar", update.artifact.file)
         assertEquals(
             265,
             update.artifact.testedEnvironments
@@ -147,7 +147,7 @@ internal class GitHubReleaseClientTest {
                     .getAsJsonArray("assets")
                     .asList()
                     .removeIf { asset ->
-                        asset.asJsonObject.get("name").asString == "ShareControl-Paper.jar"
+                        asset.asJsonObject.get("name").asString == "ShareControl-Paper26.3.jar"
                     }
             }
         val invalidDigestPage =
@@ -156,7 +156,7 @@ internal class GitHubReleaseClientTest {
                     releaseFor(releases, "v1.2.4")
                         .getAsJsonArray("assets")
                         .first { asset ->
-                            asset.asJsonObject.get("name").asString == "ShareControl-Paper.jar"
+                            asset.asJsonObject.get("name").asString == "ShareControl-Paper26.3.jar"
                         }.asJsonObject
                 jar.addProperty("digest", "sha256:not-a-valid-digest")
             }
@@ -170,9 +170,9 @@ internal class GitHubReleaseClientTest {
 
     @ParameterizedTest
     @CsvSource(
-        "ShareControl-Paper.jar, missing",
-        "ShareControl-Paper.jar, null",
-        "ShareControl-Paper.jar, starter",
+        "ShareControl-Paper26.3.jar, missing",
+        "ShareControl-Paper26.3.jar, null",
+        "ShareControl-Paper26.3.jar, starter",
         "sharecontrol-release.json, missing",
         "sharecontrol-release.json, null",
         "sharecontrol-release.json, starter",
@@ -209,7 +209,7 @@ internal class GitHubReleaseClientTest {
                     releaseFor(releases, "v1.2.4")
                         .getAsJsonArray("assets")
                         .single { releaseAsset ->
-                            releaseAsset.asJsonObject.get("name").asString == "ShareControl-Paper.jar"
+                            releaseAsset.asJsonObject.get("name").asString == "ShareControl-Paper26.3.jar"
                         }.asJsonObject
                 jar.addProperty("size", 0)
             }
@@ -341,6 +341,51 @@ internal class GitHubReleaseClientTest {
     }
 
     @Test
+    fun acceptsProductPaperArtifactNamesAndMatchesTheUploadedAsset() {
+        val artifacts =
+            listOf(
+                "ShareControl-Paper.jar",
+                "ShareControl-Paper26.3.jar",
+                "ShareControl-Paper27.0.1.jar",
+            )
+
+        artifacts.forEach { filename ->
+            val result = clientWithPaperArtifact(filename).check(input)
+            val update = assertInstanceOf(SelectionResult.Update::class.java, result)
+
+            assertEquals(filename, update.artifact.file)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "../ShareControl-Paper26.3.jar",
+            "nested/ShareControl-Paper26.3.jar",
+            "nested\\ShareControl-Paper26.3.jar",
+            "OtherPlugin-Paper26.3.jar",
+            "ShareControl-Paper26.3.jar.sha256",
+            "ShareControl-Paper.exe",
+        ],
+    )
+    fun rejectsUnsafeOrUnsupportedPaperArtifactNames(filename: String) {
+        val result = clientWithPaperArtifact(filename).check(input)
+
+        assertInstanceOf(SelectionResult.Unavailable::class.java, result)
+    }
+
+    @Test
+    fun rejectsAnUploadedPaperArtifactWithADigestThatConflictsWithTheManifest() {
+        val result =
+            clientWithPaperArtifact(
+                filename = "ShareControl-Paper26.3.jar",
+                uploadedDigest = "sha256:${"0".repeat(64)}",
+            ).check(input)
+
+        assertInstanceOf(SelectionResult.Unavailable::class.java, result)
+    }
+
+    @Test
     fun brokenDigestAndMalformedJsonAreUnavailable() {
         val wrongDigest = manifest("1.2.4").replace("b".repeat(64), "not-a-sha256")
         val invalidCases = listOf(wrongDigest, "{broken")
@@ -431,6 +476,33 @@ internal class GitHubReleaseClientTest {
                 overrides[assetId] ?: resource("manifest-${versionFor(assetId)}.json")
             }
         }
+
+    private fun clientWithPaperArtifact(
+        filename: String,
+        uploadedDigest: String? = null,
+    ): GitHubReleaseClient {
+        val manifest = JsonParser.parseString(manifest("1.2.3")).asJsonObject
+        val artifact = manifest.getAsJsonArray("artifacts").single().asJsonObject
+        artifact.addProperty("file", filename)
+        val artifactDigest = artifact.get("sha256").asString
+
+        val page =
+            changedReleases { releases ->
+                val uploadedArtifact =
+                    releaseFor(releases, "v1.2.3")
+                        .getAsJsonArray("assets")
+                        .single { candidate ->
+                            candidate.asJsonObject.get("name").asString == "ShareControl-Paper26.3.jar"
+                        }.asJsonObject
+                uploadedArtifact.addProperty("name", filename)
+                uploadedArtifact.addProperty("digest", uploadedDigest ?: "sha256:$artifactDigest")
+            }
+
+        return clientWith(
+            page = page,
+            overrides = mapOf(1003L to manifest.toString()),
+        )
+    }
 
     private fun fixtureManifest(uri: URI): String {
         val assetId = uri.path.substringAfterLast('/').toLong()

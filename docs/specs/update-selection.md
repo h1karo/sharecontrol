@@ -12,8 +12,11 @@ of `sample`. Each tested environment records one exact
 Minecraft version, build ID and Java runtime. The `javaRuntime` string uses the JDK
 `Runtime.Version` format, for example `25.0.5.1+2-LTS`. Selection compares the running
 JVM with the artifact's separate `minimumJava` feature number. The release tag must equal
-the manifest version prefixed with `v`. Each declared filename must match a
-release asset. GitHub must report the manifest and each declared file as `uploaded`
+the manifest version prefixed with `v`. A Paper filename must be a basename in the
+`ShareControl-Paper.jar` naming family, with an optional numeric version suffix such as
+`26.3` and the `.jar` extension. Resolve the manifest filename against that exact uploaded
+release asset and compare its optional digest. GitHub must report the manifest and each declared file
+as `uploaded`
 with a positive byte size. JSON field names must be unique within each object.
 When GitHub supplies a SHA-256 digest, both sources must agree.
 

@@ -4,7 +4,7 @@
   "channel": "stable",
   "artifacts": [
     {
-      "file": "ShareControl-Paper.jar",
+      "file": "ShareControl-Paper26.3.jar",
       "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "platform": "paper",
       "minimumJava": 25,

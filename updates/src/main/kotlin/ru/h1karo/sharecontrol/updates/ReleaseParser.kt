@@ -10,7 +10,7 @@ import com.google.gson.JsonPrimitive
 import java.security.MessageDigest
 
 private const val MANIFEST_ASSET = "sharecontrol-release.json"
-private const val PAPER_ARTIFACT = "ShareControl-Paper.jar"
+private val PAPER_ARTIFACT_PATTERN = Regex("ShareControl-Paper(?:[0-9]+(?:\\.[0-9]+)*)?\\.jar")
 private val SHA_256_PATTERN = Regex("[0-9a-fA-F]{64}")
 
 internal class Listing(
@@ -172,7 +172,7 @@ private fun JsonObject.parseArtifact(listing: Listing): Artifact {
     require(environments.isNotEmpty()) { "Artifact has no tested environments" }
 
     if (platform == "paper") {
-        require(file == PAPER_ARTIFACT) { "Paper artifact filename is invalid" }
+        require(PAPER_ARTIFACT_PATTERN.matches(file)) { "Paper artifact filename is invalid" }
     }
 
     listing.publishedAsset(file).digest?.let { digest ->
