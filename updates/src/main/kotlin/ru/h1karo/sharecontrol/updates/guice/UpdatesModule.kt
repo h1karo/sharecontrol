@@ -6,11 +6,39 @@ package ru.h1karo.sharecontrol.updates.guice
 import com.google.inject.AbstractModule
 import com.google.inject.Provides
 import com.google.inject.Singleton
+import com.google.inject.multibindings.MapBinder
+import com.google.inject.multibindings.Multibinder
+import com.google.inject.name.Named
+import ru.h1karo.sharecontrol.command.CommandBranch
+import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
+import ru.h1karo.sharecontrol.updates.UpdateCheckService
+import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand
+import ru.h1karo.sharecontrol.updates.lifecycle.UpdatesLifecycle
+import java.util.logging.Logger
 
-/** Supplies the update-selection client to the plugin's shared injector. */
+/** Contributes the update command, startup check, and shared version service. */
 class UpdatesModule : AbstractModule() {
+    override fun configure() {
+        MapBinder
+            .newMapBinder(binder(), String::class.java, CommandBranch::class.java)
+            .addBinding("update")
+            .to(UpdateCheckCommand::class.java)
+
+        Multibinder
+            .newSetBinder(binder(), LifecycleComponent::class.java)
+            .addBinding()
+            .to(UpdatesLifecycle::class.java)
+    }
+
     @Provides
     @Singleton
     fun provideGitHubReleaseClient(): GitHubReleaseClient = GitHubReleaseClient()
+
+    @Provides
+    @Singleton
+    internal fun checkService(
+        client: GitHubReleaseClient,
+        @Named("sharecontrol.updates") logger: Logger,
+    ): UpdateCheckService = UpdateCheckService(logger, client::check)
 }
