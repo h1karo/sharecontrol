@@ -6,7 +6,7 @@
       "**/src/**/{command,commands,access,delivery}/**",
       "**/src/main/resources/messages/**",
       "**/src/main/resources/{plugin,paper-plugin}.yml",
-      "commands/**",
+      "command-api/**",
       "messages/**",
       "platforms/paper/src/main/kotlin/**/{command,access,delivery}/**",
       "core/src/main/kotlin/**/access/**",
@@ -21,7 +21,7 @@
 ---
 # Commands, Permissions, and Messages
 
-The bootstrap has an empty `:core` module and a minimal loadable `:paper` entry point with a descriptor. It has no commands or gameplay configuration. The first gameplay milestone adds `/sc inspect` through `:paper`. Follow the [architecture](../../docs/architecture/README.md) and [release criteria](../../docs/release/criteria.md) for stage ownership. Later milestones add the shared `:commands` and `:messages` modules. Trace each implemented registration, input, handler, and response path through the current source.
+The bootstrap registers `/sc` when at least one feature contributes a command branch. Its initial registry is empty. The first gameplay milestone adds `/sc inspect` through `:paper`. Follow the [architecture](../../docs/architecture/README.md) and [release criteria](../../docs/release/criteria.md) for stage ownership. Features contribute their own handlers through `:command-api`. Paper adapts senders and delivers results. Trace each implemented registration, input, handler, and response path through the current source.
 
 - Check permission for an action before target lookup, state reads, and service calls. A denied inspection leaves target lookup and mark access uncalled. A denied update check leaves its service and cache untouched. Use one permission for a command and any alternate entry into the same operation. Keep separate permissions for distinct operations as defined in the [permission design](../../docs/architecture/README.md).
 - Keep input for a known command available to the common handler when the user should receive a localized denial. To verify it, run the real command as a player without permission and check that one response was sent and the operation stopped.

@@ -5,6 +5,7 @@
     "paths": [
       "**/src/**/{init,scheduler,updater}/**",
       "**/src/**/updates/**",
+      "runtime-api/**",
       "updates/**",
       "**/src/**/ShareControlPlugin.kt"
     ],
@@ -17,7 +18,7 @@
 ---
 # Lifecycle and Updates
 
-The bootstrap uses Gradle and has a minimal loadable Paper entry point with a plugin descriptor. The modules contain no commands or gameplay configuration. Verify the actual entry point and lifecycle in the [code map](../metadata/20-code-map.md).
+Paper creates one Guice injector per enablement and delegates startup and shutdown to `PluginRuntime`. The foundation has empty feature registries. Verify the actual entry point and lifecycle in the [code map](../metadata/20-code-map.md).
 
 - Verify startup and clean shutdown on the exact target Paper 26.3 build with Java 25. The initial startup check covers the loadable entry point and descriptor. Do not infer command, configuration, listener, or gameplay behavior that is not present in source.
 - When settings and catalogs are introduced, validate them before registering listeners, commands, and jobs. During `reload`, parse and validate candidate values before replacing the active set. On failure, retain the previous settings and data. A later successful call must leave exactly one registration for each handler. [Release criteria](../../docs/release/criteria.md)

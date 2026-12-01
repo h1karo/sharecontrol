@@ -10,5 +10,6 @@ kotlin {
 }
 
 dependencies {
+    implementation(libs.guice)
     implementation(libs.gson)
 }
