@@ -10,6 +10,7 @@ import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
 import java.util.Collections
+import java.util.IllformedLocaleException
 import java.util.Locale
 
 /** Immutable configuration for defaults and world-name overrides. */
@@ -17,6 +18,7 @@ class WorldPolicySnapshot private constructor(
     val defaults: BlockRules,
     worldOverrides: Map<String, BlockRules>,
     val creativeAdmissionEnabled: Boolean,
+    val serverLocale: Locale,
 ) {
     private val normalizedWorldOverrides =
         Collections.unmodifiableMap(
@@ -45,16 +47,19 @@ class WorldPolicySnapshot private constructor(
                 defaults = BlockRules.protected(),
                 worldOverrides = emptyMap(),
                 creativeAdmissionEnabled = false,
+                serverLocale = Locale.ENGLISH,
             )
 
         internal fun validated(
             defaults: BlockRules,
             worldOverrides: Map<String, BlockRules>,
+            serverLocale: Locale,
         ): WorldPolicySnapshot =
             WorldPolicySnapshot(
                 defaults = defaults,
                 worldOverrides = worldOverrides.toMap(),
                 creativeAdmissionEnabled = true,
+                serverLocale = serverLocale,
             )
 
         internal fun initialMaterials(): Set<CreativeBlockMaterial> = defaultMaterials
@@ -120,7 +125,27 @@ class WorldPolicyConfigReader {
                 readPolicy(worldSection, worldPath, defaults.markedBlockBreak, defaults.creativeMaterials)
         }
 
-        return WorldPolicySnapshot.validated(defaults, overrides)
+        return WorldPolicySnapshot.validated(defaults, overrides, readServerLocale(root))
+    }
+
+    private fun readServerLocale(root: Map<*, *>): Locale {
+        val path = "server-locale"
+        if (path !in root) {
+            return Locale.ENGLISH
+        }
+
+        val tag = root[path] as? String ?: invalid(path, "expected a language tag")
+        val locale =
+            try {
+                Locale.Builder().setLanguageTag(tag.replace('_', '-')).build()
+            } catch (failure: IllformedLocaleException) {
+                throw WorldPolicyConfigException(path, "invalid language tag", failure)
+            }
+        if (locale.language.isEmpty()) {
+            invalid(path, "expected a language tag with a language")
+        }
+
+        return locale
     }
 
     private fun readPolicy(
@@ -211,7 +236,7 @@ class WorldPolicyConfigReader {
 
     private companion object {
         const val CONFIG_VERSION = 1
-        val ROOT_KEYS = setOf("config-version", "defaults", "worlds")
+        val ROOT_KEYS = setOf("config-version", "server-locale", "defaults", "worlds")
         val POLICY_KEYS = setOf("marked-block-break", "creative-materials")
 
         fun yamlParser(): Yaml {

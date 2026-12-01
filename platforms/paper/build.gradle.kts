@@ -13,6 +13,7 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     implementation(project(":command-api"))
+    implementation(project(":messages"))
     implementation(project(":runtime-api"))
     implementation(project(":updates"))
     implementation(libs.guice)

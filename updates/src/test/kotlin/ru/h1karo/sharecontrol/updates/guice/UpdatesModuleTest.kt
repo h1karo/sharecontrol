@@ -15,6 +15,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
+import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
+import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
 import ru.h1karo.sharecontrol.updates.SelectionInput
@@ -45,7 +48,6 @@ internal class UpdatesModuleTest {
 
             assertEquals(setOf("update"), branches.keys)
             assertTrue(branches.getValue("update") is UpdateCheckCommand)
-            assertEquals(1, lifecycles.size)
             assertTrue(lifecycles.single() is UpdatesLifecycle)
             assertSame(service, injector.getInstance(UpdateCheckService::class.java))
         } finally {
@@ -187,23 +189,27 @@ internal class UpdatesModuleTest {
         environment: UpdateEnvironment,
         service: UpdateCheckService? = null,
         logger: Logger = Logger.getAnonymousLogger(),
-    ) = Guice.createInjector(
-        Modules
-            .override(UpdatesModule())
-            .with(
-                object : AbstractModule() {
-                    override fun configure() {
-                        bind(UpdateEnvironment::class.java).toInstance(environment)
-                        service?.let { providedService ->
-                            bind(UpdateCheckService::class.java).toInstance(providedService)
+    ) = Guice
+        .createInjector(
+            Modules
+                .override(UpdatesModule(), MessagesModule())
+                .with(
+                    object : AbstractModule() {
+                        override fun configure() {
+                            bind(UpdateEnvironment::class.java).toInstance(environment)
+                            bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
+                            service?.let { providedService ->
+                                bind(UpdateCheckService::class.java).toInstance(providedService)
+                            }
+                            bind(Logger::class.java)
+                                .annotatedWith(Names.named("sharecontrol.updates"))
+                                .toInstance(logger)
                         }
-                        bind(Logger::class.java)
-                            .annotatedWith(Names.named("sharecontrol.updates"))
-                            .toInstance(logger)
-                    }
-                },
-            ),
-    )
+                    },
+                ),
+        ).also { injector ->
+            injector.getInstance(MessagesLifecycle::class.java).start()
+        }
 
     private fun testLogger(handler: Handler): Logger =
         Logger.getAnonymousLogger().apply {
