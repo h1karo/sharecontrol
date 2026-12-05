@@ -2,6 +2,10 @@
 # before restarting if ShareControl reports a configuration error.
 config-version: 1
 
+# Console language and fallback for players whose language has no translation.
+# The bare tag no is accepted as Norwegian. Quote other tags read as YAML booleans.
+server-locale: en
+
 defaults:
   marked-block-break: protect
   creative-materials:

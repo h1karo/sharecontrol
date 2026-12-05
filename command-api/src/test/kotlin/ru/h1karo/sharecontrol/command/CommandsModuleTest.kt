@@ -46,6 +46,32 @@ internal class CommandsModuleTest {
     }
 
     @Test
+    fun dispatchesContributionsFromIndependentModules() {
+        val inspect =
+            FeatureModule(
+                "inspect",
+                CommandBranch { ctx, _ ->
+                    ctx.reply("inspected")
+                    true
+                },
+            )
+        val reload =
+            FeatureModule(
+                "reload",
+                CommandBranch { ctx, _ ->
+                    ctx.reply("reloaded")
+                    true
+                },
+            )
+        val root = Guice.createInjector(CommandsModule(), inspect, reload).getInstance(RootCommand::class.java)
+        val context = RecordingContext()
+
+        assertTrue(root.execute(context, listOf("inspect")))
+        assertTrue(root.execute(context, listOf("reload")))
+        assertEquals(listOf("inspected", "reloaded"), context.replies)
+    }
+
+    @Test
     fun rejectsTwoBranchesUsingTheSameName() {
         val first = FeatureModule("update", CommandBranch { _, _ -> true })
         val second = FeatureModule("update", CommandBranch { _, _ -> false })

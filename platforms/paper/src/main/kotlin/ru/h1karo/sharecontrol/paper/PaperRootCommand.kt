@@ -11,13 +11,22 @@ import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.command.RootCommand
+import ru.h1karo.sharecontrol.messages.MessageChannel
+import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.messages.RenderedMessage
+import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.command.BaseMessages
+import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import java.util.Locale
 
 internal class PaperRootCommand(
     private val plugin: JavaPlugin,
     private val rootCommand: RootCommand,
-    private val replySession: PaperReplySession,
-    private val sessionId: Long,
+    private val access: PaperAccess,
+    private val messages: MessageService,
+    private val localeProvider: MessageLocaleProvider,
+    private val isCurrentSession: () -> Boolean,
 ) : BasicCommand {
     override fun canUse(sender: CommandSender): Boolean = isActive() && super<BasicCommand>.canUse(sender)
 
@@ -29,11 +38,14 @@ internal class PaperRootCommand(
             return
         }
 
-        val context = PaperCommandContext(plugin, commandSourceStack.sender, replySession, sessionId)
+        val sender = commandSourceStack.sender
+        val locale = if (sender is Player) sender.locale() else localeProvider.serverLocale()
+        val context = PaperCommandContext(plugin, sender, access, locale, ::isActive)
         val handled = rootCommand.execute(context, args.toList())
 
         if (!handled) {
-            context.reply("Usage: /sc <${rootCommand.branchNames.sorted().joinToString("|")}>")
+            val branches = rootCommand.branchNames.sorted().joinToString("|")
+            context.reply(messages.render(BaseMessages.usage(branches), context.locale).text)
         }
     }
 
@@ -51,23 +63,17 @@ internal class PaperRootCommand(
         }
     }
 
-    private fun isActive(): Boolean = plugin.isEnabled && replySession.isCurrent(sessionId)
+    private fun isActive(): Boolean = plugin.isEnabled && isCurrentSession()
 }
 
 private class PaperCommandContext(
     private val plugin: JavaPlugin,
     private val sender: CommandSender,
-    private val replySession: PaperReplySession,
-    private val sessionId: Long,
+    private val access: PaperAccess,
+    override val locale: Locale,
+    private val canDeliver: () -> Boolean,
 ) : CommandContext {
-    override val locale: Locale =
-        if (sender is Player) {
-            sender.locale()
-        } else {
-            Locale.ENGLISH
-        }
-
-    override fun hasPermission(permission: String): Boolean = sender.hasPermission(permission)
+    override fun hasPermission(permission: String): Boolean = access.hasCommandPermission(sender, permission)
 
     override fun reply(message: String) {
         if (!canDeliver()) {
@@ -92,8 +98,6 @@ private class PaperCommandContext(
             return
         }
 
-        sender.sendPlainMessage(message)
+        deliverMessage(RenderedMessage(message, MessageChannel.CHAT), sender, plugin.logger)
     }
-
-    private fun canDeliver(): Boolean = plugin.isEnabled && replySession.isCurrent(sessionId)
 }

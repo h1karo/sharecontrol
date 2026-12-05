@@ -4,10 +4,17 @@
 package ru.h1karo.sharecontrol.paper
 
 import com.google.inject.Guice
+import com.google.inject.Injector
 import com.google.inject.Module
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
+import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.command.BaseCommandsModule
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicyModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
@@ -20,12 +27,12 @@ class ShareControlPlugin : JavaPlugin() {
     override fun onEnable() {
         val sessionId = replySession.begin()
         val injector = Guice.createInjector(pluginModules())
-        val rootCommand = injector.getInstance(RootCommand::class.java)
-        registerRootCommand(rootCommand, sessionId)
-
+        val rootCommand = resolveRootCommandAfterCatalogValidation(injector)
         val pluginRuntime = injector.getInstance(PluginRuntime::class.java)
         runtime = pluginRuntime
         pluginRuntime.start()
+
+        registerRootCommand(injector, rootCommand, sessionId)
     }
 
     override fun onDisable() {
@@ -38,11 +45,14 @@ class ShareControlPlugin : JavaPlugin() {
             PaperModule(this),
             RuntimeModule(),
             CommandsModule(),
+            MessagesModule(),
             WorldPolicyModule(),
+            BaseCommandsModule { pluginMeta.version },
             UpdatesModule(),
         )
 
     private fun registerRootCommand(
+        injector: Injector,
         rootCommand: RootCommand,
         sessionId: Long,
     ) {
@@ -53,8 +63,20 @@ class ShareControlPlugin : JavaPlugin() {
         registerCommand(
             "sc",
             "ShareControl commands",
-            emptyList(),
-            PaperRootCommand(this, rootCommand, replySession, sessionId),
+            listOf("sharecontrol"),
+            PaperRootCommand(
+                plugin = this,
+                rootCommand = rootCommand,
+                access = injector.getInstance(PaperAccess::class.java),
+                messages = injector.getInstance(MessageService::class.java),
+                localeProvider = injector.getInstance(MessageLocaleProvider::class.java),
+                isCurrentSession = { replySession.isCurrent(sessionId) },
+            ),
         )
     }
+}
+
+internal fun resolveRootCommandAfterCatalogValidation(injector: Injector): RootCommand {
+    injector.getInstance(MessagesLifecycle::class.java).start()
+    return injector.getInstance(RootCommand::class.java)
 }

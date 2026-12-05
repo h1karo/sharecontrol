@@ -16,6 +16,8 @@ See the [roadmap](ROADMAP.md) for planned platforms and versions.
 2. Run `stop` in the Paper server console. Once the server has stopped, copy the JAR into its `plugins/` directory, replacing any previous ShareControl JAR.
 3. Start the server with Java 25 and wait for `Done` in the console. Check that the `Enabling ShareControl` line shows the expected plugin version and that no ShareControl errors appeared during startup.
 
+Players and console senders can run `/sc help` for command syntax and `/sc version` for the installed version. Both commands also work under `/sharecontrol`. [Commands and languages](docs/specs/commands-and-messages.md)
+
 Configure world overrides and recover from startup errors using the [world policy guide](docs/specs/world-policy.md). ShareControl checks for a compatible release at startup and logs the result. Operators can run `/sc update check` to check again. [Update checks](docs/specs/update-selection.md)
 
 ## Build from source

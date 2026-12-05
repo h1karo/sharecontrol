@@ -5,7 +5,9 @@ package ru.h1karo.sharecontrol.paper
 
 import org.bukkit.configuration.file.YamlConfiguration
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.paper.command.BaseCommandsModule
 import ru.h1karo.sharecontrol.updates.UpdatePermissions
 
 internal class PluginDescriptorTest {
@@ -22,5 +24,7 @@ internal class PluginDescriptorTest {
         assertEquals(System.getProperty("sharecontrol.version"), descriptor.getString("version"))
 
         assertEquals("op", descriptor.getString("permissions.${UpdatePermissions.UPDATE_CHECK}.default"))
+        assertTrue(descriptor.getBoolean("permissions.${BaseCommandsModule.HELP.node}.default"))
+        assertTrue(descriptor.getBoolean("permissions.${BaseCommandsModule.VERSION.node}.default"))
     }
 }

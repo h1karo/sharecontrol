@@ -3,13 +3,19 @@
 
 package ru.h1karo.sharecontrol.paper.config
 
+import org.yaml.snakeyaml.DumperOptions
 import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
+import org.yaml.snakeyaml.nodes.NodeId
+import org.yaml.snakeyaml.nodes.Tag
+import org.yaml.snakeyaml.representer.Representer
+import org.yaml.snakeyaml.resolver.Resolver
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
 import java.util.Collections
+import java.util.IllformedLocaleException
 import java.util.Locale
 
 /** Immutable configuration for defaults and world-name overrides. */
@@ -17,6 +23,7 @@ class WorldPolicySnapshot private constructor(
     val defaults: BlockRules,
     worldOverrides: Map<String, BlockRules>,
     val creativeAdmissionEnabled: Boolean,
+    val serverLocale: Locale,
 ) {
     private val normalizedWorldOverrides =
         Collections.unmodifiableMap(
@@ -45,16 +52,19 @@ class WorldPolicySnapshot private constructor(
                 defaults = BlockRules.protected(),
                 worldOverrides = emptyMap(),
                 creativeAdmissionEnabled = false,
+                serverLocale = Locale.ENGLISH,
             )
 
         internal fun validated(
             defaults: BlockRules,
             worldOverrides: Map<String, BlockRules>,
+            serverLocale: Locale,
         ): WorldPolicySnapshot =
             WorldPolicySnapshot(
                 defaults = defaults,
                 worldOverrides = worldOverrides.toMap(),
                 creativeAdmissionEnabled = true,
+                serverLocale = serverLocale,
             )
 
         internal fun initialMaterials(): Set<CreativeBlockMaterial> = defaultMaterials
@@ -120,7 +130,38 @@ class WorldPolicyConfigReader {
                 readPolicy(worldSection, worldPath, defaults.markedBlockBreak, defaults.creativeMaterials)
         }
 
-        return WorldPolicySnapshot.validated(defaults, overrides)
+        return WorldPolicySnapshot.validated(defaults, overrides, readServerLocale(root, yaml))
+    }
+
+    private fun readServerLocale(
+        root: Map<*, *>,
+        yaml: String,
+    ): Locale {
+        val path = "server-locale"
+        if (path !in root) {
+            return Locale.ENGLISH
+        }
+
+        val configuredValue = root[path]
+        // YAML 1.1 folds bare no into false. Resolve this field as text while preserving explicit YAML tags.
+        val value =
+            if (configuredValue == false) {
+                yamlParser(LocaleResolver).load<Map<*, *>>(yaml)[path]
+            } else {
+                configuredValue
+            }
+        val tag = value as? String ?: invalid(path, "expected a language tag")
+        val locale =
+            try {
+                Locale.Builder().setLanguageTag(tag.replace('_', '-')).build()
+            } catch (failure: IllformedLocaleException) {
+                throw WorldPolicyConfigException(path, "invalid language tag", failure)
+            }
+        if (locale.language.isEmpty()) {
+            invalid(path, "expected a language tag with a language")
+        }
+
+        return locale
     }
 
     private fun readPolicy(
@@ -211,15 +252,29 @@ class WorldPolicyConfigReader {
 
     private companion object {
         const val CONFIG_VERSION = 1
-        val ROOT_KEYS = setOf("config-version", "defaults", "worlds")
+        val ROOT_KEYS = setOf("config-version", "server-locale", "defaults", "worlds")
         val POLICY_KEYS = setOf("marked-block-break", "creative-materials")
 
-        fun yamlParser(): Yaml {
+        fun yamlParser(resolver: Resolver = Resolver()): Yaml {
             val options = LoaderOptions()
             options.setAllowDuplicateKeys(false)
-            return Yaml(SafeConstructor(options))
+            val dumper = DumperOptions()
+            return Yaml(SafeConstructor(options), Representer(dumper), dumper, options, resolver)
         }
     }
+}
+
+private object LocaleResolver : Resolver() {
+    override fun resolve(
+        kind: NodeId,
+        value: String?,
+        implicit: Boolean,
+    ): Tag =
+        if (kind == NodeId.scalar && implicit && value.equals("no", ignoreCase = true)) {
+            Tag.STR
+        } else {
+            super.resolve(kind, value, implicit)
+        }
 }
 
 private fun normalizeWorldName(worldName: String): String = worldName.lowercase(Locale.ROOT)
