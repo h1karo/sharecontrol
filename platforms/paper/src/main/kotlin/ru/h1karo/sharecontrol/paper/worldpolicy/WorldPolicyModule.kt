@@ -9,6 +9,7 @@ import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import org.bukkit.Server
 import ru.h1karo.sharecontrol.core.access.ActionPermission
+import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.paper.access.BukkitPermissionRegistrar
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
@@ -18,6 +19,10 @@ internal class WorldPolicyModule : AbstractModule() {
     override fun configure() {
         bind(WorldPolicySettings::class.java).`in`(Singleton::class.java)
         Multibinder.newSetBinder(binder(), ActionPermission::class.java)
+        Multibinder
+            .newSetBinder(binder(), MessageDomain::class.java)
+            .addBinding()
+            .toInstance(RulesMessages.domain)
 
         Multibinder
             .newSetBinder(binder(), LifecycleComponent::class.java)
