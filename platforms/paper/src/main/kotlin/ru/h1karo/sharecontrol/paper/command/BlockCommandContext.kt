@@ -23,5 +23,6 @@ internal sealed interface BlockCommandTarget {
         val materialKey: String,
         val actorName: String,
         val actor: BlockAttribution,
+        val isOre: Boolean,
     ) : BlockCommandTarget
 }

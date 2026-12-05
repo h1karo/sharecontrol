@@ -17,6 +17,7 @@ internal object BlockMarkMessages {
     private const val DENIED = "denied"
     private const val NO_PLAYER = "no-player"
     private const val NO_BLOCK = "no-block"
+    private const val PENDING = "pending"
     private const val UNMARKED = "unmarked"
     private const val MARKED_PROTECTED = "marked-protected"
     private const val MARKED_DISMANTLE = "marked-dismantle"
@@ -25,6 +26,7 @@ internal object BlockMarkMessages {
     private const val EDIT_UNAVAILABLE = "edit-unavailable"
     private const val EDIT_CONFLICT = "edit-conflict"
     private const val EDIT_MULTIPOSITION = "edit-multiposition"
+    private const val EDIT_STALE_ORE = "edit-stale-ore"
     private const val SET = "set"
     private const val CLEAR = "clear"
     private const val ALREADY_MARKED = "already-marked"
@@ -41,6 +43,7 @@ internal object BlockMarkMessages {
                     DENIED to setOf("permission"),
                     NO_PLAYER to emptySet(),
                     NO_BLOCK to emptySet(),
+                    PENDING to targetArguments,
                     UNMARKED to targetArguments,
                     MARKED_PROTECTED to targetArguments + "origin",
                     MARKED_DISMANTLE to targetArguments + "origin",
@@ -49,6 +52,7 @@ internal object BlockMarkMessages {
                     EDIT_UNAVAILABLE to targetArguments,
                     EDIT_CONFLICT to targetArguments,
                     EDIT_MULTIPOSITION to targetArguments,
+                    EDIT_STALE_ORE to targetArguments,
                     SET to targetArguments,
                     CLEAR to targetArguments,
                     ALREADY_MARKED to targetArguments,
@@ -61,6 +65,8 @@ internal object BlockMarkMessages {
     fun noPlayer(): Message = Message(DOMAIN, NO_PLAYER)
 
     fun noBlock(): Message = Message(DOMAIN, NO_BLOCK)
+
+    fun pending(target: BlockCommandTarget.Found): Message = Message(DOMAIN, PENDING, target.arguments())
 
     fun inspection(
         target: BlockCommandTarget.Found,
@@ -130,6 +136,10 @@ internal object BlockMarkMessages {
 
                 BlockMarkEditResult.MultiPosition -> {
                     EDIT_MULTIPOSITION
+                }
+
+                BlockMarkEditResult.StaleUnsupportedOre -> {
+                    EDIT_STALE_ORE
                 }
 
                 is BlockMarkEditResult.IneligibleMaterial -> {

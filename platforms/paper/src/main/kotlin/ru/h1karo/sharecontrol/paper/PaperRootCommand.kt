@@ -6,6 +6,8 @@ package ru.h1karo.sharecontrol.paper
 import io.papermc.paper.command.brigadier.BasicCommand
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import org.bukkit.FluidCollisionMode
+import org.bukkit.Material
+import org.bukkit.Tag
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.plugin.IllegalPluginAccessException
@@ -92,6 +94,7 @@ private class PaperCommandContext(
                 materialKey = material.key.key,
                 actorName = player.name,
                 actor = BlockAttribution(player.uniqueId),
+                isOre = Tag.ORES.isTagged(material) || material == Material.ANCIENT_DEBRIS,
             )
         }
     }

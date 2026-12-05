@@ -21,13 +21,14 @@ internal class PendingBlockChanges
     @Inject
     constructor(
         private val plugin: JavaPlugin,
-    ) : AutoCloseable {
+    ) : AutoCloseable,
+        PendingBlockLookup {
         private val pending = mutableMapOf<BlockPosition, Change>()
         private val ownedTickets = mutableSetOf<ChunkPosition>()
 
         fun contains(block: Block): Boolean = contains(block.position())
 
-        fun contains(position: BlockPosition): Boolean = position in pending
+        override fun contains(position: BlockPosition): Boolean = position in pending
 
         @Suppress("TooGenericExceptionCaught")
         fun add(
@@ -102,5 +103,10 @@ internal class PendingBlockChanges
             const val CHUNK_SHIFT = 4
         }
     }
+
+/** Read-only view of the same block changes guarded by listeners and the chunk-backed store. */
+internal fun interface PendingBlockLookup {
+    fun contains(position: BlockPosition): Boolean
+}
 
 internal fun Block.position(): BlockPosition = BlockPosition(WorldId(world.uid), x, y, z)

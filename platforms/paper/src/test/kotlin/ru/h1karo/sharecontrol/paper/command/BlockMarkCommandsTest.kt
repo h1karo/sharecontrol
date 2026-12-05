@@ -31,6 +31,7 @@ import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessagesLifecycle
 import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.config.WorldPolicySnapshot
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
@@ -69,6 +70,30 @@ internal class BlockMarkCommandsTest {
             listOf("§7world (-2, 65, 17) §9stone§7. No mark is recorded. Ordinary breaking applies."),
             context.replies,
         )
+    }
+
+    @Test
+    fun moderationCommandsAskThePlayerToRetryWhileTheTargetIsPending() {
+        val marks = RecordingMarks()
+        val pending = PendingBlockLookup { position -> position == found.position }
+        val root = createRoot(marks, pending)
+
+        for (command in listOf("inspect", "mark", "unmark")) {
+            val context = Context(command, Locale.ENGLISH)
+
+            assertTrue(root.execute(context, listOf(command)))
+            assertEquals(1, context.lookups)
+            assertEquals(
+                listOf(
+                    "§cBlock change at world (-2, 65, 17) §9stone§c is still being processed. " +
+                        "Try this command again in a moment.",
+                ),
+                context.replies,
+            )
+        }
+
+        assertEquals(0, marks.reads)
+        assertTrue(marks.edits.isEmpty())
     }
 
     @Test
@@ -159,11 +184,38 @@ internal class BlockMarkCommandsTest {
         assertTrue(marks.edits.isEmpty())
     }
 
-    private fun createRoot(marks: BlockMarks): RootCommand {
+    @Test
+    fun unmarkingStaleUnsupportedOreNeverWrites() {
+        val ore = found.copy(materialKey = "gold_ore", isOre = true)
+        val marks = RecordingMarks(observedMaterialKey = ore.materialKey)
+        val stale = BlockMark("stone", actor)
+        marks.current = BlockMarkReadResult.MaterialMismatch(stale)
+        val root = createRoot(marks)
+        val context = Context("unmark", Locale.ENGLISH, ore)
+
+        assertTrue(root.execute(context, listOf("unmark")))
+
+        assertEquals(
+            listOf(
+                "§cCannot clear the mismatched mark at world (-2, 65, 17). " +
+                    "Ore gold_ore is ineligible in this world.",
+            ),
+            context.replies,
+        )
+        assertEquals(1, marks.reads)
+        assertEquals(BlockMarkReadResult.MaterialMismatch(stale), marks.current)
+        assertTrue(marks.edits.isEmpty())
+    }
+
+    private fun createRoot(
+        marks: BlockMarks,
+        pending: PendingBlockLookup = PendingBlockLookup { false },
+    ): RootCommand {
         val config =
             object : AbstractModule() {
                 override fun configure() {
                     bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
+                    bind(PendingBlockLookup::class.java).toInstance(pending)
                     Multibinder
                         .newSetBinder(binder(), MessageDomain::class.java)
                         .addBinding()
@@ -174,11 +226,19 @@ internal class BlockMarkCommandsTest {
                 fun commands(
                     messages: MessageService,
                     authorizer: CommandAuthorizer,
+                    pendingBlocks: PendingBlockLookup,
                 ): BlockMarkCommands {
                     val rules = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
                     val settings = WorldPolicySettings()
                     settings.current = WorldPolicySnapshot.validated(rules, emptyMap(), Locale.ENGLISH)
-                    return BlockMarkCommands(marks, settings, messages, authorizer, Logger.getAnonymousLogger())
+                    return BlockMarkCommands(
+                        marks,
+                        settings,
+                        pendingBlocks,
+                        messages,
+                        authorizer,
+                        Logger.getAnonymousLogger(),
+                    )
                 }
             }
 
@@ -210,6 +270,7 @@ internal class BlockMarkCommandsTest {
 
     private class RecordingMarks(
         private val editResult: BlockMarkEditResult.Stored = BlockMarkEditResult.RecordChanged,
+        private val observedMaterialKey: String = found.materialKey,
     ) : BlockMarks {
         var current: BlockMarkReadResult = BlockMarkReadResult.Unmarked
         val edits = mutableListOf<Pair<BlockMark?, BlockMarkEdit>>()
@@ -221,7 +282,7 @@ internal class BlockMarkCommandsTest {
             observedMaterialKey: String,
         ): BlockMarkReadResult {
             assertEquals(found.position, position)
-            assertEquals(found.materialKey, observedMaterialKey)
+            assertEquals(this.observedMaterialKey, observedMaterialKey)
             reads++
             return current
         }
@@ -233,7 +294,7 @@ internal class BlockMarkCommandsTest {
             edit: BlockMarkEdit,
         ): BlockMarkEditResult.Stored {
             assertEquals(found.position, position)
-            assertEquals(found.materialKey, observedMaterialKey)
+            assertEquals(this.observedMaterialKey, observedMaterialKey)
             edits += expectedMark to edit
             return editResult
         }
@@ -271,6 +332,7 @@ internal class BlockMarkCommandsTest {
                 materialKey = "stone",
                 actorName = "Moderator",
                 actor = actor,
+                isOre = false,
             )
     }
 }

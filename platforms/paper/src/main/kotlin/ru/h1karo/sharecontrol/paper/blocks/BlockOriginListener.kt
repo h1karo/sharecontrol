@@ -77,11 +77,11 @@ internal class BlockOriginListener(
 
         return when (val decision = CreativePlacementDecision.decide(mode, rules, permission, materialKey)) {
             CreativePlacementResult.MarkCreativeBlock -> {
-                placeCreative(event)
+                placeCreative(event, onDenied)
             }
 
             CreativePlacementResult.AllowOrdinaryPlacement -> {
-                placeOrdinary(event)
+                placeOrdinary(event, onDenied)
             }
 
             is CreativePlacementResult.Denied -> {
@@ -103,7 +103,10 @@ internal class BlockOriginListener(
         }
     }
 
-    private fun placeCreative(event: BlockPlaceEvent): Boolean {
+    private fun placeCreative(
+        event: BlockPlaceEvent,
+        onDenied: (Message) -> Unit,
+    ): Boolean {
         val block = event.blockPlaced
         if (event is BlockMultiPlaceEvent || pending.contains(block)) {
             return false
@@ -113,10 +116,22 @@ internal class BlockOriginListener(
         val position = block.position()
         val materialKey = target.material.key.key
         return when (val previousMark = inspectBlockMark(position, materialKey)) {
-            BlockMarkReadResult.Unmarked -> queueCreativePlacement(event, target, null)
-            is BlockMarkReadResult.Marked -> queueCreativePlacement(event, target, previousMark.mark)
-            is BlockMarkReadResult.MaterialMismatch -> queueCreativePlacement(event, target, previousMark.mark)
-            BlockMarkReadResult.Unavailable -> false
+            BlockMarkReadResult.Unmarked -> {
+                queueCreativePlacement(event, target, null)
+            }
+
+            is BlockMarkReadResult.Marked -> {
+                queueCreativePlacement(event, target, previousMark.mark)
+            }
+
+            is BlockMarkReadResult.MaterialMismatch -> {
+                queueCreativePlacement(event, target, previousMark.mark)
+            }
+
+            BlockMarkReadResult.Unavailable -> {
+                onDenied(RulesMessages.markUnavailable())
+                false
+            }
         }
     }
 
@@ -170,7 +185,10 @@ internal class BlockOriginListener(
         }
     }
 
-    private fun placeOrdinary(event: BlockPlaceEvent): Boolean {
+    private fun placeOrdinary(
+        event: BlockPlaceEvent,
+        onDenied: (Message) -> Unit,
+    ): Boolean {
         val replaced =
             if (event is BlockMultiPlaceEvent) {
                 event.replacedBlockStates
@@ -178,12 +196,13 @@ internal class BlockOriginListener(
                 listOf(event.blockReplacedState)
             }
 
-        return replaced.all { previous -> checkReplacement(event, previous.block) }
+        return replaced.all { previous -> checkReplacement(event, previous.block, onDenied) }
     }
 
     private fun checkReplacement(
         event: BlockPlaceEvent,
         block: Block,
+        onDenied: (Message) -> Unit,
     ): Boolean {
         if (pending.contains(block)) {
             return false
@@ -198,6 +217,7 @@ internal class BlockOriginListener(
             }
 
             OrdinaryReplacementResult.DenyUnavailable -> {
+                onDenied(RulesMessages.markUnavailable())
                 false
             }
 

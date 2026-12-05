@@ -99,6 +99,8 @@ sealed interface BlockMarkEditResult {
         val reason: CreativeMaterialDenialReason,
     ) : BlockMarkEditResult
 
+    data object StaleUnsupportedOre : BlockMarkEditResult
+
     data object MaterialChanged : Stored
 
     data object RecordChanged : Stored

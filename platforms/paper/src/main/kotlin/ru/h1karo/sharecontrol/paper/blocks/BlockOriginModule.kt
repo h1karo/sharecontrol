@@ -12,6 +12,9 @@ import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 internal class BlockOriginModule : AbstractModule() {
     override fun configure() {
         bind(BlockMarks::class.java).to(PaperBlockMarks::class.java).`in`(Singleton::class.java)
+        bind(PendingBlockLookup::class.java)
+            .to(PendingBlockChanges::class.java)
+            .`in`(Singleton::class.java)
         Multibinder
             .newSetBinder(binder(), LifecycleComponent::class.java)
             .addBinding()

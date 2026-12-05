@@ -12,11 +12,13 @@ import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.ClearBlockMark
+import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
 import ru.h1karo.sharecontrol.core.blocks.SetBlockMark
 import ru.h1karo.sharecontrol.messages.CommandAuthorizer
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
 import java.util.logging.Logger
 
@@ -24,6 +26,7 @@ import java.util.logging.Logger
 internal class BlockMarkCommands(
     private val marks: BlockMarks,
     private val settings: WorldPolicySettings,
+    private val pendingBlocks: PendingBlockLookup,
     private val messages: MessageService,
     private val authorizer: CommandAuthorizer,
     private val logger: Logger,
@@ -32,10 +35,11 @@ internal class BlockMarkCommands(
     constructor(
         marks: BlockMarks,
         settings: WorldPolicySettings,
+        pendingBlocks: PendingBlockLookup,
         messages: MessageService,
         authorizer: CommandAuthorizer,
         plugin: JavaPlugin,
-    ) : this(marks, settings, messages, authorizer, plugin.logger)
+    ) : this(marks, settings, pendingBlocks, messages, authorizer, plugin.logger)
 
     private val inspectBlockMark = InspectBlockMark(marks)
     private val clearBlockMark = ClearBlockMark(marks)
@@ -68,6 +72,10 @@ internal class BlockMarkCommands(
         command: BlockMarkCommand,
         target: BlockCommandTarget.Found,
     ): Message {
+        if (pendingBlocks.contains(target.position)) {
+            return BlockMarkMessages.pending(target)
+        }
+
         val rules = settings.current.resolve(target.worldName)
         val current = inspectBlockMark(target.position, target.materialKey)
 
@@ -93,10 +101,18 @@ internal class BlockMarkCommands(
             }
         val settingMark = command == BlockMarkCommand.MARK
         val result =
-            if (settingMark) {
-                SetBlockMark(marks, rules)(target.position, target.materialKey, target.actor, expectedMark)
-            } else {
-                clearBlockMark(target.position, target.materialKey, expectedMark)
+            when {
+                settingMark -> {
+                    SetBlockMark(marks, rules)(target.position, target.materialKey, target.actor, expectedMark)
+                }
+
+                current is BlockMarkReadResult.MaterialMismatch && isUnsupportedOre(target, rules) -> {
+                    BlockMarkEditResult.StaleUnsupportedOre
+                }
+
+                else -> {
+                    clearBlockMark(target.position, target.materialKey, expectedMark)
+                }
             }
 
         if (result is BlockMarkEditResult.Changed) {
@@ -104,6 +120,14 @@ internal class BlockMarkCommands(
         }
 
         return BlockMarkMessages.edit(target, settingMark, result)
+    }
+
+    private fun isUnsupportedOre(
+        target: BlockCommandTarget.Found,
+        rules: BlockRules,
+    ): Boolean {
+        val material = target.materialKey
+        return target.isOre && rules.evaluateCreativeMaterial(material) is CreativeMaterialEligibility.Denied
     }
 
     private fun logEdit(

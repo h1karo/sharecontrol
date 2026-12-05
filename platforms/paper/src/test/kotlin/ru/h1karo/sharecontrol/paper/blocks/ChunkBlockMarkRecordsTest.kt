@@ -220,6 +220,24 @@ internal class ChunkBlockMarkRecordsTest {
     }
 
     @Test
+    fun clearsAStaleMarkUnderOnlyAnUnpairedChest() {
+        val fixture = RecordFixture()
+        fixture.setMark()
+        val stale = fixture.readMark()
+        val bytes = fixture.data.bytes(fixture.key)
+
+        val blocked = fixture.edit("chest", stale, BlockMarkEdit.Clear, liveMultipart = true)
+        assertEquals(BlockMarkEditResult.MultiPosition, blocked)
+        assertTrue(bytes.contentEquals(fixture.data.bytes(fixture.key)))
+
+        assertEquals(
+            BlockMarkEditResult.Changed(stale, null),
+            fixture.edit("chest", stale, BlockMarkEdit.Clear, liveMultipart = false),
+        )
+        assertFalse(fixture.data.has(fixture.key))
+    }
+
+    @Test
     fun restoresTheExactPriorRecordWhenAdministrativeEditsThrowAfterMutation() {
         val fixture = RecordFixture()
         val priorBytes = BlockMarkCodec.encode(mark)
@@ -298,7 +316,15 @@ internal class ChunkBlockMarkRecordsTest {
             material: String,
             expectedMark: BlockMark?,
             edit: BlockMarkEdit,
-        ): BlockMarkEditResult.Stored = records.editBlockMark(container, key, material, expectedMark, edit)
+            liveMultipart: Boolean = material == "white_bed",
+        ): BlockMarkEditResult.Stored =
+            records.editBlockMark(
+                container,
+                key,
+                LiveBlockShape(material, liveMultipart),
+                expectedMark,
+                edit,
+            )
 
         fun setMark() {
             assertEquals(

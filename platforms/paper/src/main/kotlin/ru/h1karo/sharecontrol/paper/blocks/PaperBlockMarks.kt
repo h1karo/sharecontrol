@@ -8,7 +8,9 @@ import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.Server
 import org.bukkit.World
+import org.bukkit.block.Block
 import org.bukkit.block.data.Bisected
+import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.type.Bed
 import org.bukkit.block.data.type.Chest
 import org.bukkit.block.data.type.Piston
@@ -37,7 +39,7 @@ internal class PaperBlockMarks
         private val pending: PendingBlockChanges,
     ) : BlockMarks {
         private val keyFactory = BlockMarkKeyFactory(plugin)
-        private val records = ChunkBlockMarkRecords(::hasMultiplePositions)
+        private val records = ChunkBlockMarkRecords(::recordMayHaveMultiplePositions)
 
         override fun read(
             position: BlockPosition,
@@ -60,7 +62,7 @@ internal class PaperBlockMarks
                 observedMaterialKey,
                 StoredMarkSetResult.Unavailable,
                 StoredMarkSetResult.MaterialChanged,
-            ) { container, key ->
+            ) { container, key, _ ->
                 records.setBlockMark(container, key, observedMaterialKey, attribution)
             }
 
@@ -79,8 +81,10 @@ internal class PaperBlockMarks
                 observedMaterialKey,
                 BlockMarkEditResult.Unavailable,
                 BlockMarkEditResult.MaterialChanged,
-            ) { container, key ->
-                records.editBlockMark(container, key, observedMaterialKey, expectedMark, edit)
+            ) { container, key, block ->
+                val liveMultipart = isKnownMultipart(observedMaterialKey) || block.blockData.hasMultiplePositions()
+                val live = LiveBlockShape(observedMaterialKey, liveMultipart)
+                records.editBlockMark(container, key, live, expectedMark, edit)
             }
         }
 
@@ -95,7 +99,7 @@ internal class PaperBlockMarks
                 observedMaterialKey,
                 StoredMarkSetResult.Unavailable,
                 StoredMarkSetResult.MaterialChanged,
-            ) { container, key ->
+            ) { container, key, _ ->
                 records.recordPlacement(container, key, observedMaterialKey, attribution, expectedMark)
             }
 
@@ -148,17 +152,14 @@ internal class PaperBlockMarks
             observedMaterialKey: String,
             unavailable: T,
             materialChanged: T,
-            write: (PersistentDataContainer, NamespacedKey) -> T,
+            write: (PersistentDataContainer, NamespacedKey, Block) -> T,
         ): T =
             try {
                 val world = server.getWorld(position.world.value) ?: return unavailable
                 val container = container(world, position) ?: return unavailable
-                val materialKey =
-                    world
-                        .getBlockAt(position.x, position.y, position.z)
-                        .type.key.key
-                if (materialKey == observedMaterialKey) {
-                    write(container, keyFactory.forPosition(position))
+                val block = world.getBlockAt(position.x, position.y, position.z)
+                if (block.type.key.key == observedMaterialKey) {
+                    write(container, keyFactory.forPosition(position), block)
                 } else {
                     materialChanged
                 }
@@ -181,15 +182,27 @@ private class BlockMarkKeyFactory(
         )
 }
 
-private fun hasMultiplePositions(materialKey: String): Boolean {
-    if (CreativeBlockMaterial.fromKey(materialKey)?.multipart == true) {
+private fun isKnownMultipart(key: String): Boolean = CreativeBlockMaterial.fromKey(key)?.multipart == true
+
+private fun recordMayHaveMultiplePositions(materialKey: String): Boolean {
+    if (isKnownMultipart(materialKey)) {
         return true
     }
 
     val material = Material.matchMaterial(materialKey)?.takeIf(Material::isBlock)
-    return when (material?.createBlockData()) {
-        is Stairs, is TrapDoor -> false
-        is Bed, is Bisected, is Chest, is Piston, is TechnicalPiston -> true
-        else -> false
+    val data = material?.createBlockData()
+    // The record holds no chest pairing or piston extension information.
+    return when (data) {
+        is Chest, is Piston -> true
+        else -> data?.hasMultiplePositions() == true
     }
 }
+
+internal fun BlockData.hasMultiplePositions(): Boolean =
+    when (this) {
+        is Stairs, is TrapDoor -> false
+        is Chest -> type != Chest.Type.SINGLE
+        is Piston -> isExtended
+        is Bed, is Bisected, is TechnicalPiston -> true
+        else -> false
+    }

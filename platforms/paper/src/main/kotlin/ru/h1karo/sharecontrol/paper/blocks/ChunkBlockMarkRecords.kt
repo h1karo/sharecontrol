@@ -16,7 +16,7 @@ import ru.h1karo.sharecontrol.paper.blocks.ChunkMarkData.StoredRecord
 
 /** Conditional per-coordinate PDC record operations shared by Paper block-mark callers. */
 internal class ChunkBlockMarkRecords(
-    private val isMultipart: (String) -> Boolean,
+    private val isStoredMaterialMultipart: (String) -> Boolean,
 ) {
     private val data = ChunkMarkData()
 
@@ -90,7 +90,7 @@ internal class ChunkBlockMarkRecords(
     fun editBlockMark(
         container: PersistentDataContainer,
         key: NamespacedKey,
-        observedMaterialKey: String,
+        live: LiveBlockShape,
         expectedMark: BlockMark?,
         edit: BlockMarkEdit,
     ): BlockMarkEditResult.Stored {
@@ -106,23 +106,18 @@ internal class ChunkBlockMarkRecords(
                 BlockMarkEditResult.RecordChanged
             }
 
-            concernsMultipartBlock(observedMaterialKey, expectedMark) -> {
+            live.multipart || expectedMark?.materialKey?.let(isStoredMaterialMultipart) == true -> {
                 BlockMarkEditResult.MultiPosition
             }
 
             else -> {
                 when (edit) {
-                    is BlockMarkEdit.Mark -> mark(container, key, observedMaterialKey, edit.attribution, previous)
+                    is BlockMarkEdit.Mark -> mark(container, key, live.materialKey, edit.attribution, previous)
                     BlockMarkEdit.Clear -> unmark(container, key, previous)
                 }
             }
         }
     }
-
-    private fun concernsMultipartBlock(
-        observedMaterialKey: String,
-        expectedMark: BlockMark?,
-    ): Boolean = isMultipart(observedMaterialKey) || expectedMark?.materialKey?.let(isMultipart) == true
 
     private fun mark(
         container: PersistentDataContainer,
@@ -207,3 +202,8 @@ internal class ChunkBlockMarkRecords(
             StoredMarkSetResult.Unavailable
         }
 }
+
+internal data class LiveBlockShape(
+    val materialKey: String,
+    val multipart: Boolean,
+)
