@@ -89,7 +89,7 @@ class MessageServiceTest {
     }
 
     @Test
-    fun `renders literal arguments with regional and configured locale fallback`() {
+    fun `renders literal arguments with locale selection and fallback`() {
         val service = service()
         val argument = "<red>{player}</red>"
 
@@ -99,16 +99,15 @@ class MessageServiceTest {
                 Locale.forLanguageTag("ru-RU"),
             )
         val unsupported =
-            service.render(
+            service(LocaleSettings(default = Locale.UK)).render(
                 Message("test", "value", mapOf("player" to argument)),
                 Locale.GERMAN,
-                Locale.forLanguageTag("en-GB"),
             )
         val baseFallback = service.render(Message("test", "denied"), Locale.forLanguageTag("ru-RU"))
 
         assertEquals("Региональный игрок $argument", regionalRussian.text)
         assertEquals("Regional player $argument", unsupported.text)
-        assertEquals("Отказано", baseFallback.text)
+        assertEquals("Denied", baseFallback.text)
         assertEquals(MessageChannel.CHAT, regionalRussian.channel)
     }
 
@@ -262,14 +261,12 @@ class MessageServiceTest {
 
     @Test
     fun `catalog validation reports mismatched argument names and file`() {
-        val lifecycle =
-            MessagesLifecycle(
-                MessageCatalogStore(
-                    setOf(MessageDomain("broken", MessageServiceTest::class.java, mapOf("value" to setOf("player")))),
-                ),
+        val store =
+            MessageCatalogStore(
+                setOf(MessageDomain("broken", MessageServiceTest::class.java, mapOf("value" to setOf("player")))),
             )
 
-        val failure = assertThrows(IllegalArgumentException::class.java) { lifecycle.start() }
+        val failure = assertThrows(IllegalArgumentException::class.java) { store.reference() }
 
         assertTrue(failure.message.orEmpty().contains("broken"))
         assertTrue(failure.message.orEmpty().contains("value"))
@@ -284,9 +281,9 @@ class MessageServiceTest {
                 resourceOwner = MessageServiceTest::class.java,
                 expectedArguments = mapOf("version" to setOf("version")),
             )
-        val lifecycle = MessagesLifecycle(MessageCatalogStore(setOf(domain)))
+        val store = MessageCatalogStore(setOf(domain))
 
-        val failure = assertThrows(IllegalArgumentException::class.java) { lifecycle.start() }
+        val failure = assertThrows(IllegalArgumentException::class.java) { store.reference() }
 
         assertTrue(failure.message.orEmpty().contains("messages/shared-typo/en.properties"))
         assertTrue(failure.message.orEmpty().contains("key 'version'"))
@@ -296,14 +293,12 @@ class MessageServiceTest {
 
     @Test
     fun `catalog parser reports malformed unicode escape with key and file path`() {
-        val lifecycle =
-            MessagesLifecycle(
-                MessageCatalogStore(
-                    setOf(MessageDomain("malformed", MessageServiceTest::class.java, mapOf("value" to emptySet()))),
-                ),
+        val store =
+            MessageCatalogStore(
+                setOf(MessageDomain("malformed", MessageServiceTest::class.java, mapOf("value" to emptySet()))),
             )
 
-        val failure = assertThrows(IllegalArgumentException::class.java) { lifecycle.start() }
+        val failure = assertThrows(IllegalArgumentException::class.java) { store.reference() }
 
         assertTrue(failure.message.orEmpty().contains("messages/malformed/en.properties"))
         assertTrue(failure.message.orEmpty().contains("key 'value'"))
@@ -312,14 +307,12 @@ class MessageServiceTest {
 
     @Test
     fun `catalog parser reports duplicate key with file path`() {
-        val lifecycle =
-            MessagesLifecycle(
-                MessageCatalogStore(
-                    setOf(MessageDomain("duplicate", MessageServiceTest::class.java, mapOf("value" to emptySet()))),
-                ),
+        val store =
+            MessageCatalogStore(
+                setOf(MessageDomain("duplicate", MessageServiceTest::class.java, mapOf("value" to emptySet()))),
             )
 
-        val failure = assertThrows(IllegalArgumentException::class.java) { lifecycle.start() }
+        val failure = assertThrows(IllegalArgumentException::class.java) { store.reference() }
 
         assertTrue(failure.message.orEmpty().contains("messages/duplicate/en.properties"))
         assertTrue(failure.message.orEmpty().contains("value"))
@@ -327,14 +320,12 @@ class MessageServiceTest {
 
     @Test
     fun `catalog parser rejects invalid utf8 with file path`() {
-        val lifecycle =
-            MessagesLifecycle(
-                MessageCatalogStore(
-                    setOf(MessageDomain("invalid-utf8", MessageServiceTest::class.java, mapOf("value" to emptySet()))),
-                ),
+        val store =
+            MessageCatalogStore(
+                setOf(MessageDomain("invalid-utf8", MessageServiceTest::class.java, mapOf("value" to emptySet()))),
             )
 
-        val failure = assertThrows(IllegalArgumentException::class.java) { lifecycle.start() }
+        val failure = assertThrows(IllegalArgumentException::class.java) { store.reference() }
 
         assertTrue(failure.message.orEmpty().contains("'messages/invalid-utf8/en.properties' key 'value'"))
     }
@@ -366,14 +357,14 @@ class MessageServiceTest {
         invalidLocale: String,
     ) {
         val domain = MessageDomain(domainName, javaClass, mapOf("help" to emptySet()), regionalLocales)
-        val lifecycle = MessagesLifecycle(MessageCatalogStore(setOf(domain)))
-        val failure = assertThrows(IllegalArgumentException::class.java) { lifecycle.start() }
+        val store = MessageCatalogStore(setOf(domain))
+        val failure = assertThrows(IllegalArgumentException::class.java) { store.reference() }
 
         val path = "messages/$domainName/$invalidLocale.properties"
         assertEquals("Catalog '$path' key 'help' has no content", failure.message)
     }
 
-    private fun service(): MessageService {
+    private fun service(settings: LocaleSettings = LocaleSettings()): MessageService {
         val domain =
             MessageDomain(
                 name = "test",
@@ -391,8 +382,8 @@ class MessageServiceTest {
                 regionalLocales = setOf("ru-RU", "en-GB", "en-GB-oed", "en-GB-u-nu-latn"),
             )
         val store = MessageCatalogStore(setOf(domain))
-        store.loadAndValidate()
-        return MessageService(store, MessageLocaleProvider { Locale.ENGLISH })
+        val snapshot = store.loadPackaged(settings)
+        return MessageService { snapshot }
     }
 
     private class RecordingCommandContext(

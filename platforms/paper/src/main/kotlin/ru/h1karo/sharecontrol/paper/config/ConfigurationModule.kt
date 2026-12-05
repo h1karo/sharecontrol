@@ -7,27 +7,28 @@ import com.google.inject.AbstractModule
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 
 internal class ConfigurationModule : AbstractModule() {
     override fun configure() {
-        bind(ConfigurationState::class.java).`in`(Singleton::class.java)
-        bind(PluginSettings::class.java).to(ConfigurationState::class.java)
+        bind(PluginSettings::class.java).to(PaperConfiguration::class.java)
+        bind(MessageSnapshotProvider::class.java).to(PaperConfiguration::class.java)
         binder().bindLifecycle(StartupStage.LOAD, ConfigurationLifecycle::class.java)
     }
 
     @Provides
     fun provideConfigurationLifecycle(
         plugin: JavaPlugin,
-        reader: WorldPolicyConfigReader,
-        state: ConfigurationState,
-    ): ConfigurationLifecycle =
-        ConfigurationLifecycle(
-            file = plugin.dataFolder.toPath().resolve("config.yml"),
-            saveDefaultConfig = plugin::saveDefaultConfig,
-            reader = reader,
-            state = state,
-            logger = plugin.logger,
-        )
+        configuration: PaperConfiguration,
+    ): ConfigurationLifecycle = ConfigurationLifecycle(plugin::saveDefaultConfig, configuration)
+
+    @Provides
+    @Singleton
+    fun provideConfiguration(
+        plugin: JavaPlugin,
+        catalogs: MessageCatalogStore,
+    ): PaperConfiguration = PaperConfiguration(plugin.dataFolder.toPath(), plugin.logger, catalogs)
 }

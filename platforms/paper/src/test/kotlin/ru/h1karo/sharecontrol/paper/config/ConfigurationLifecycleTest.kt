@@ -3,6 +3,11 @@
 
 package ru.h1karo.sharecontrol.paper.config
 
+import com.google.inject.AbstractModule
+import com.google.inject.Guice
+import com.google.inject.Provides
+import com.google.inject.Singleton
+import com.google.inject.multibindings.Multibinder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -10,6 +15,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
+import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
@@ -18,7 +28,6 @@ import java.util.logging.LogRecord
 import java.util.logging.Logger
 
 internal class ConfigurationLifecycleTest {
-    private val state = ConfigurationState()
     private val diagnostics = mutableListOf<String>()
     private val logger =
         Logger.getAnonymousLogger().apply {
@@ -49,16 +58,17 @@ internal class ConfigurationLifecycleTest {
               quarry:
                 marked-block-break: dismantle-without-rewards
                 creative-materials: [stone]
-            server-locale: ru_RU
+            locale:
+              console: ru_RU
             """.trimIndent()
 
-        lifecycle(file) { Files.writeString(file, yaml) }.start()
+        val configuration = configuration(directory)
+        ConfigurationLifecycle({ Files.writeString(file, yaml) }, configuration).start()
 
-        val settings: PluginSettings = state
-        val snapshot = settings.current
+        val snapshot = configuration.current
         val quarry = snapshot.resolve("quarry")
         assertTrue(snapshot.creativeAdmissionEnabled)
-        assertEquals(Locale.forLanguageTag("ru-RU"), snapshot.serverLocale)
+        assertEquals(Locale.forLanguageTag("ru-RU"), snapshot.locales.console)
         assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, quarry.markedBlockBreak)
         assertEquals(setOf(CreativeBlockMaterial.STONE), quarry.creativeMaterials)
         assertTrue(diagnostics.isEmpty())
@@ -72,11 +82,12 @@ internal class ConfigurationLifecycleTest {
         val invalidYaml = "config-version: 999"
         Files.writeString(file, invalidYaml)
 
-        lifecycle(file).start()
+        val configuration = configuration(directory)
+        ConfigurationLifecycle({}, configuration).start()
 
-        val snapshot = state.current
+        val snapshot = configuration.current
         assertFalse(snapshot.creativeAdmissionEnabled)
-        assertEquals(Locale.ENGLISH, snapshot.serverLocale)
+        assertEquals(Locale.ENGLISH, snapshot.locales.console)
         assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.resolve("quarry").markedBlockBreak)
         assertTrue(snapshot.resolve("quarry").creativeMaterials.isEmpty())
         assertEquals(invalidYaml, Files.readString(file))
@@ -87,24 +98,29 @@ internal class ConfigurationLifecycleTest {
     fun readFailureReportsRecovery(
         @TempDir directory: Path,
     ) {
-        val file = directory.resolve("config.yml")
+        val configuration = configuration(directory)
+        ConfigurationLifecycle({}, configuration).start()
 
-        lifecycle(file).start()
-
-        assertFalse(state.current.creativeAdmissionEnabled)
+        assertFalse(configuration.current.creativeAdmissionEnabled)
         assertTrue(diagnostics.single().startsWith("Cannot load config.yml"))
         assertTrue(diagnostics.single().contains("Creative admission is suspended in every world"))
     }
 
-    private fun lifecycle(
-        file: Path,
-        saveDefaultConfig: () -> Unit = {},
-    ): ConfigurationLifecycle =
-        ConfigurationLifecycle(
-            file = file,
-            saveDefaultConfig = saveDefaultConfig,
-            reader = WorldPolicyConfigReader(),
-            state = state,
-            logger = logger,
-        )
+    private fun configuration(directory: Path): PaperConfiguration {
+        val domain =
+            object : AbstractModule() {
+                override fun configure() {
+                    Multibinder
+                        .newSetBinder(binder(), MessageDomain::class.java)
+                        .addBinding()
+                        .toInstance(BaseMessages.domain)
+                    bind(MessageSnapshotProvider::class.java).to(PaperConfiguration::class.java)
+                }
+
+                @Provides
+                @Singleton
+                fun configuration(store: MessageCatalogStore) = PaperConfiguration(directory, logger, store)
+            }
+        return Guice.createInjector(MessagesModule(), domain).getInstance(PaperConfiguration::class.java)
+    }
 }

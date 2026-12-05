@@ -6,6 +6,8 @@ package ru.h1karo.sharecontrol.updates.guice
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
 import com.google.inject.Key
+import com.google.inject.Provides
+import com.google.inject.Singleton
 import com.google.inject.TypeLiteral
 import com.google.inject.name.Names
 import com.google.inject.util.Modules
@@ -16,8 +18,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
-import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
@@ -71,7 +74,6 @@ internal class UpdatesModuleTest {
                 INPUT
             }
         val injector = createInjector(service = service, environment = environment)
-        injector.getInstance(MessagesLifecycle::class.java).start()
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
         val context = TestCommandContext(locale = Locale.forLanguageTag("ru"), permitted = false)
 
@@ -112,7 +114,13 @@ internal class UpdatesModuleTest {
             }
         val logHandler = RecordingHandler()
         val logger = testLogger(logHandler)
-        val injector = createInjector(service = service, environment = environment, logger = logger)
+        val injector =
+            createInjector(
+                service = service,
+                environment = environment,
+                logger = logger,
+                consoleLocale = Locale.forLanguageTag("ru"),
+            )
         val runtime = injector.getInstance(PluginRuntime::class.java)
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
         val context = TestCommandContext()
@@ -132,7 +140,7 @@ internal class UpdatesModuleTest {
             )
             assertTrue(logHandler.logged.await(5, TimeUnit.SECONDS))
             assertEquals(
-                listOf("Installed ShareControl 4.0.0 is current for this server."),
+                listOf("Установленная версия ShareControl 4.0.0 актуальна для этого сервера."),
                 logHandler.records.map { it.message },
             )
         } finally {
@@ -171,7 +179,6 @@ internal class UpdatesModuleTest {
                 environment = UpdateEnvironment { INPUT },
                 logger = logger,
             )
-        injector.getInstance(MessagesLifecycle::class.java).start()
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
 
         try {
@@ -213,15 +220,22 @@ internal class UpdatesModuleTest {
         environment: UpdateEnvironment,
         service: UpdateCheckService? = null,
         logger: Logger = Logger.getAnonymousLogger(),
+        consoleLocale: Locale = Locale.ENGLISH,
     ) = Guice
         .createInjector(
             Modules
                 .override(RuntimeModule(), UpdatesModule(), MessagesModule())
                 .with(
                     object : AbstractModule() {
+                        @Provides
+                        @Singleton
+                        fun snapshots(store: MessageCatalogStore): MessageSnapshotProvider {
+                            val snapshot = store.loadPackaged(LocaleSettings(console = consoleLocale))
+                            return MessageSnapshotProvider { snapshot }
+                        }
+
                         override fun configure() {
                             bind(UpdateEnvironment::class.java).toInstance(environment)
-                            bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
                             service?.let { providedService ->
                                 bind(UpdateCheckService::class.java).toInstance(providedService)
                             }

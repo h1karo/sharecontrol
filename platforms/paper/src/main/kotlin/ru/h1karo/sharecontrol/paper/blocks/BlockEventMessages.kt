@@ -7,6 +7,7 @@ import org.bukkit.entity.Player
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
+import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import java.util.logging.Logger
 
 internal class BlockEventMessages(
@@ -17,7 +18,7 @@ internal class BlockEventMessages(
         player: Player,
         message: Message,
     ) {
-        val rendered = messages.render(message, player.locale())
+        val rendered = messages.render(message, player.messageLocale())
         deliverMessage(rendered, player, logger)
     }
 }

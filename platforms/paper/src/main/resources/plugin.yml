@@ -27,3 +27,6 @@ permissions:
   sharecontrol.bypass.protected-break:
     description: Allows dismantling protected Creative blocks without rewards.
     default: false
+  sharecontrol.command.reload:
+    description: Allows the ShareControl reload command.
+    default: op
