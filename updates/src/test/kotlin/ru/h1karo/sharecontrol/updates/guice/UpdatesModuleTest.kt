@@ -15,6 +15,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
+import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
+import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
 import ru.h1karo.sharecontrol.updates.PlatformVersion
@@ -46,7 +49,6 @@ internal class UpdatesModuleTest {
 
             assertEquals(setOf("update"), branches.keys)
             assertTrue(branches.getValue("update") is UpdateCheckCommand)
-            assertEquals(1, lifecycles.size)
             assertTrue(lifecycles.single() is UpdatesLifecycle)
             assertSame(service, injector.getInstance(UpdateCheckService::class.java))
         } finally {
@@ -75,7 +77,8 @@ internal class UpdatesModuleTest {
         try {
             assertTrue(command.execute(context, listOf("check")))
             assertEquals(
-                "[ShareControl] Недостаточно прав. Требуется ${UpdateCheckCommand.PERMISSION}.",
+                "[ShareControl] §cНедостаточно прав. Требуется " +
+                    "§f${UpdateCheckCommand.PERMISSION}§c.",
                 context.replies.single(),
             )
             assertEquals(listOf(UpdateCheckCommand.PERMISSION), context.checkedPermissions)
@@ -122,7 +125,10 @@ internal class UpdatesModuleTest {
 
             finishLookup.countDown()
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
-            assertEquals("Installed ShareControl 4.0.0 is current for this server.", context.replies.single())
+            assertEquals(
+                "§7Installed ShareControl §94.0.0§7 is current for this server.",
+                context.replies.single(),
+            )
             assertTrue(logHandler.logged.await(5, TimeUnit.SECONDS))
             assertEquals(
                 listOf("Installed ShareControl 4.0.0 is current for this server."),
@@ -188,23 +194,27 @@ internal class UpdatesModuleTest {
         environment: UpdateEnvironment,
         service: UpdateCheckService? = null,
         logger: Logger = Logger.getAnonymousLogger(),
-    ) = Guice.createInjector(
-        Modules
-            .override(UpdatesModule())
-            .with(
-                object : AbstractModule() {
-                    override fun configure() {
-                        bind(UpdateEnvironment::class.java).toInstance(environment)
-                        service?.let { providedService ->
-                            bind(UpdateCheckService::class.java).toInstance(providedService)
+    ) = Guice
+        .createInjector(
+            Modules
+                .override(UpdatesModule(), MessagesModule())
+                .with(
+                    object : AbstractModule() {
+                        override fun configure() {
+                            bind(UpdateEnvironment::class.java).toInstance(environment)
+                            bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
+                            service?.let { providedService ->
+                                bind(UpdateCheckService::class.java).toInstance(providedService)
+                            }
+                            bind(Logger::class.java)
+                                .annotatedWith(Names.named("sharecontrol.updates"))
+                                .toInstance(logger)
                         }
-                        bind(Logger::class.java)
-                            .annotatedWith(Names.named("sharecontrol.updates"))
-                            .toInstance(logger)
-                    }
-                },
-            ),
-    )
+                    },
+                ),
+        ).also { injector ->
+            injector.getInstance(MessagesLifecycle::class.java).start()
+        }
 
     private fun testLogger(handler: Handler): Logger =
         Logger.getAnonymousLogger().apply {

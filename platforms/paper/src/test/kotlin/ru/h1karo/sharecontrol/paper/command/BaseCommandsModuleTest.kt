@@ -1,0 +1,165 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.command
+
+import com.google.inject.AbstractModule
+import com.google.inject.Guice
+import com.google.inject.Injector
+import com.google.inject.multibindings.Multibinder
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+import org.bukkit.entity.Player
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.command.CommandContext
+import ru.h1karo.sharecontrol.command.CommandsModule
+import ru.h1karo.sharecontrol.command.RootCommand
+import ru.h1karo.sharecontrol.core.blocks.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
+import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.delivery.broadcastMessage
+import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
+import java.lang.reflect.Proxy
+import java.util.Locale
+import java.util.logging.Logger
+
+internal class BaseCommandsModuleTest {
+    @Test
+    fun helpGrantDoesNotAuthorizeVersionAndDenialLeavesVersionUnread() {
+        var versionReads = 0
+        val injector =
+            injector {
+                versionReads++
+                "3.0.0-dev"
+            }
+        val root = injector.getInstance(RootCommand::class.java)
+        val context = RecordingContext(Locale.forLanguageTag("ru-RU"), BaseCommandsModule.HELP.node)
+
+        assertTrue(root.execute(context, listOf("help")))
+        assertTrue(root.execute(context, listOf("version")))
+
+        assertEquals(0, versionReads)
+        assertEquals(
+            listOf(
+                "§7Команды: §9/sc help§7, §9/sc version§7, §9/sc update check§7.",
+                "[ShareControl] §cУ вас нет разрешения на выполнение этой команды.",
+            ),
+            context.replies,
+        )
+    }
+
+    @Test
+    fun versionGrantDoesNotAuthorizeHelpAndVersionIsLiteral() {
+        val root = injector { "&a<red>3.0.0\u00a7a{version}" }.getInstance(RootCommand::class.java)
+        val context = RecordingContext(Locale.CANADA, BaseCommandsModule.VERSION.node)
+
+        assertTrue(root.execute(context, listOf("help")))
+        assertTrue(root.execute(context, listOf("version")))
+        assertFalse(root.execute(context, listOf("version", "unexpected")))
+
+        assertEquals(
+            listOf(
+                "[ShareControl] §cYou do not have permission to use this command.",
+                "§7Installed ShareControl version: §9&a<red>3.0.0\\u00A7a{version}§7.",
+            ),
+            context.replies,
+        )
+    }
+
+    @Test
+    fun broadcastsTheBlockRuleDenialInEachPlayersLanguage() {
+        val messages = injector().getInstance(MessageService::class.java)
+        val rules = BlockRules.protected()
+        val unverified = rules.evaluateCreativeMaterial("diamond_ore") as CreativeMaterialEligibility.Denied
+        val disabled = rules.evaluateCreativeMaterial("stone") as CreativeMaterialEligibility.Denied
+        val russianTag = Locale.forLanguageTag("ru-RU")
+        val englishPlayer = RecordingPlayer(Locale.CANADA)
+        val russianPlayer = RecordingPlayer(russianTag)
+        val notice = RulesMessages.creativeMaterialDenied(unverified, "diamond_ore")
+        val recipients = listOf(englishPlayer.sender, russianPlayer.sender)
+
+        broadcastMessage(notice, recipients, messages, Logger.getAnonymousLogger())
+
+        val serializer = LegacyComponentSerializer.legacySection()
+        assertEquals(
+            listOf(
+                serializer.deserialize(
+                    "[ShareControl] §cMaterial §6diamond_ore§c " +
+                        "is not approved for Creative building.",
+                ),
+            ),
+            englishPlayer.chat,
+        )
+        val russianNotice =
+            "[ShareControl] §cМатериал §6diamond_ore§c не разрешён " +
+                "для строительства в творческом режиме."
+        assertEquals(listOf(serializer.deserialize(russianNotice)), russianPlayer.chat)
+
+        val russian = messages.render(RulesMessages.creativeMaterialDenied(disabled, "stone"), russianTag)
+        assertEquals(
+            "[ShareControl] §cВ этом мире нельзя использовать §6stone§c для строительства в творческом режиме.",
+            russian.text,
+        )
+    }
+
+    private class RecordingPlayer(
+        locale: Locale,
+    ) {
+        val chat = mutableListOf<Component>()
+        val sender: Player =
+            Player::class.java.cast(
+                Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, args ->
+                    when (method.name) {
+                        "locale" -> {
+                            locale
+                        }
+
+                        "sendMessage" -> {
+                            chat += args.single() as Component
+                            null
+                        }
+
+                        else -> {
+                            error("Unexpected Player call: ${method.name}")
+                        }
+                    }
+                },
+            )
+    }
+
+    private fun injector(version: () -> String = { "3.0.0-dev" }): Injector {
+        val config =
+            object : AbstractModule() {
+                override fun configure() {
+                    bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
+                    Multibinder
+                        .newSetBinder(binder(), MessageDomain::class.java)
+                        .addBinding()
+                        .toInstance(RulesMessages.domain)
+                }
+            }
+        val injector = Guice.createInjector(CommandsModule(), MessagesModule(), BaseCommandsModule(version), config)
+        injector.getInstance(MessagesLifecycle::class.java).start()
+        return injector
+    }
+
+    private class RecordingContext(
+        override val locale: Locale,
+        private val grant: String,
+    ) : CommandContext {
+        val replies = mutableListOf<String>()
+
+        override fun hasPermission(permission: String): Boolean = permission == grant
+
+        override fun reply(message: String) {
+            replies += message
+        }
+    }
+}

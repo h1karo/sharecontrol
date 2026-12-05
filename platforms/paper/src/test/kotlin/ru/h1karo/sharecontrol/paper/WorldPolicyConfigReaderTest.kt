@@ -13,6 +13,7 @@ import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigException
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.config.WorldPolicySnapshot
+import java.util.Locale
 
 internal class WorldPolicyConfigReaderTest {
     private val reader = WorldPolicyConfigReader()
@@ -44,6 +45,7 @@ internal class WorldPolicyConfigReaderTest {
         assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, snapshot.resolve("MINIGAME").markedBlockBreak)
         assertEquals(setOf(CreativeBlockMaterial.STONE), snapshot.resolve("minigame").creativeMaterials)
         assertTrue(snapshot.creativeAdmissionEnabled)
+        assertEquals(Locale.ENGLISH, snapshot.serverLocale)
 
         assertThrows(UnsupportedOperationException::class.java) {
             (snapshot.worldOverrides as MutableMap)["another"] = snapshot.defaults
@@ -70,6 +72,31 @@ internal class WorldPolicyConfigReaderTest {
             snapshot.defaults.creativeMaterials,
         )
         assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.defaults.markedBlockBreak)
+        assertEquals(Locale.ENGLISH, snapshot.serverLocale)
+    }
+
+    @Test
+    fun serverLocaleAcceptsRegionalTagsAndReportsMalformedValues() {
+        fun settings(locale: String): String =
+            """
+            config-version: 1
+            defaults: {}
+            worlds: {}
+            server-locale: $locale
+            """.trimIndent()
+
+        val russian = reader.read(settings("ru_RU"))
+        val bareNorwegian = reader.read(settings("no"))
+        val quotedNorwegian = reader.read(settings("'no'"))
+
+        assertEquals(Locale.forLanguageTag("ru-RU"), russian.serverLocale)
+        assertEquals(Locale.forLanguageTag("no"), bareNorwegian.serverLocale)
+        assertEquals(Locale.forLanguageTag("no"), quotedNorwegian.serverLocale)
+        assertEquals("server-locale", assertInvalid(settings("ru--RU")).path)
+        assertEquals("server-locale", assertInvalid(settings("42")).path)
+        assertEquals("server-locale", assertInvalid(settings("!!bool no")).path)
+        assertEquals("server-locale", assertInvalid(settings("true")).path)
+        assertEquals("server-locale", assertInvalid(settings("false")).path)
     }
 
     @Test

@@ -28,7 +28,10 @@ internal class UpdatesLifecycle
 
             val input = environment.selectionInput()
             if (input == null) {
-                logger.warning("Cannot start the update check because the Paper build is unknown.")
+                logger.warning(
+                    "Cannot check for updates because this server is unsupported " +
+                        "or required version information is unavailable.",
+                )
                 return
             }
 

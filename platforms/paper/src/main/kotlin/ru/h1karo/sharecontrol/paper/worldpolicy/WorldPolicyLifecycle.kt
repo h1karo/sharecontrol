@@ -6,6 +6,7 @@ package ru.h1karo.sharecontrol.paper.worldpolicy
 import com.google.inject.Inject
 import org.bukkit.event.HandlerList
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.bootstrap.CreativeAdmission
 import ru.h1karo.sharecontrol.paper.bootstrap.SavedPlayerMode
@@ -24,6 +25,7 @@ internal class WorldPolicyLifecycle
         private val reader: WorldPolicyConfigReader,
         private val settings: WorldPolicySettings,
         private val access: PaperAccess,
+        private val actions: Set<@JvmSuppressWildcards ActionPermission>,
     ) : LifecycleComponent {
         private var admission: CreativeAdmission? = null
 
@@ -41,6 +43,7 @@ internal class WorldPolicyLifecycle
                     )
 
                 settings.current = snapshot
+                actions.forEach(access::register)
                 admission = listener
                 server.pluginManager.registerEvents(listener, plugin)
             } catch (failure: Throwable) {

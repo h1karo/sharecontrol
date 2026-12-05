@@ -3,10 +3,15 @@
 
 package ru.h1karo.sharecontrol.updates.command
 
+import com.google.inject.Guice
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandContext
+import ru.h1karo.sharecontrol.messages.CommandAuthorizer
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.updates.Artifact
 import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.SelectionInput
@@ -14,7 +19,10 @@ import ru.h1karo.sharecontrol.updates.SelectionResult
 import ru.h1karo.sharecontrol.updates.TestedEnvironment
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
+import ru.h1karo.sharecontrol.updates.UpdateMessageTestModule
+import java.util.ArrayDeque
 import java.util.Locale
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -22,18 +30,19 @@ import java.util.logging.Logger
 
 internal class UpdateCheckCommandTest {
     @Test
-    fun denialIsLocalizedAndDoesNotReadEnvironmentOrStartAServiceCheck() {
+    fun denialIsLocalizedAndDoesNotReadEnvironmentOrSubmitServiceWork() {
         val environmentCalls = AtomicInteger()
         val lookupCalls = AtomicInteger()
+        val executor = RecordingExecutor()
         val service =
-            UpdateCheckService(Logger.getAnonymousLogger()) {
+            UpdateCheckService(Logger.getAnonymousLogger(), executor) {
                 lookupCalls.incrementAndGet()
                 SelectionResult.Current("3.9.9")
             }
 
         try {
             val command =
-                UpdateCheckCommand(
+                createCommand(
                     UpdateEnvironment {
                         environmentCalls.incrementAndGet()
                         INPUT
@@ -43,11 +52,11 @@ internal class UpdateCheckCommandTest {
             val cases =
                 listOf(
                     Locale.ENGLISH to
-                        "${UpdateCheckCommand.PREFIX} You do not have permission. Required: " +
-                        "${UpdateCheckCommand.PERMISSION}.",
+                        "[ShareControl] §cYou do not have permission. Required: " +
+                        "§f${UpdateCheckCommand.PERMISSION}§c.",
                     Locale.forLanguageTag("ru") to
-                        "${UpdateCheckCommand.PREFIX} Недостаточно прав. Требуется " +
-                        "${UpdateCheckCommand.PERMISSION}.",
+                        "[ShareControl] §cНедостаточно прав. Требуется " +
+                        "§f${UpdateCheckCommand.PERMISSION}§c.",
                 )
 
             for ((locale, expected) in cases) {
@@ -59,35 +68,65 @@ internal class UpdateCheckCommandTest {
                 val prefixOccurrences =
                     context.replies
                         .single()
-                        .windowed(UpdateCheckCommand.PREFIX.length)
-                        .count { it == UpdateCheckCommand.PREFIX }
+                        .windowed("[ShareControl]".length)
+                        .count { it == "[ShareControl]" }
                 assertEquals(1, prefixOccurrences)
             }
 
             assertEquals(0, environmentCalls.get())
             assertEquals(0, lookupCalls.get())
+            assertEquals(0, executor.submittedCount)
         } finally {
             service.close()
         }
     }
 
     @Test
-    fun unknownBuildDoesNotStartAServiceCheck() {
+    fun serviceCheckSubmitsWorkToTheRecordingExecutor() {
         val lookupCalls = AtomicInteger()
+        val executor = RecordingExecutor()
         val service =
-            UpdateCheckService(Logger.getAnonymousLogger()) {
+            UpdateCheckService(Logger.getAnonymousLogger(), executor) {
                 lookupCalls.incrementAndGet()
-                SelectionResult.Current("3.9.9")
+                SelectionResult.NoCompatibleBuild
             }
 
         try {
-            val command = UpdateCheckCommand(UpdateEnvironment { null }, service)
-            val context = TestCommandContext()
+            val result = service.check(INPUT)
 
-            assertTrue(command.execute(context, listOf("check")))
-            assertEquals("Cannot check for updates because the Paper build is unknown.", context.replies.single())
-            assertEquals(listOf(UpdateCheckCommand.PERMISSION), context.checkedPermissions)
+            assertEquals(1, executor.submittedCount)
             assertEquals(0, lookupCalls.get())
+            executor.runPending()
+            assertEquals(SelectionResult.NoCompatibleBuild, result.toCompletableFuture().get())
+            assertEquals(1, lookupCalls.get())
+        } finally {
+            service.close()
+        }
+    }
+
+    @Test
+    fun unavailableEnvironmentReturnsLocalizedReplyWithoutStartingAServiceCheck() {
+        val executor = RecordingExecutor()
+        val service = UpdateCheckService(Logger.getAnonymousLogger(), executor) { SelectionResult.Current("3.9.9") }
+
+        try {
+            val command = createCommand(UpdateEnvironment { null }, service)
+            val replies =
+                mapOf(
+                    Locale.ENGLISH to
+                        "§cCannot check for updates because this server is unsupported " +
+                        "or required version information is unavailable.",
+                    Locale.forLanguageTag("ru") to
+                        "§cНе удалось проверить обновления: сервер не поддерживается " +
+                        "или недоступна необходимая информация о версиях.",
+                )
+            for ((locale, reply) in replies) {
+                val context = TestCommandContext(locale = locale)
+                assertTrue(command.execute(context, listOf("check")))
+                assertEquals(reply, context.replies.single())
+                assertEquals(listOf(UpdateCheckCommand.PERMISSION), context.checkedPermissions)
+            }
+            assertEquals(0, executor.submittedCount)
         } finally {
             service.close()
         }
@@ -106,23 +145,25 @@ internal class UpdateCheckCommandTest {
             listOf(
                 Triple(
                     SelectionResult.Update("4.1.0", artifact),
-                    "ShareControl update 4.1.0 is available: ShareControl-Paper26.3.jar.",
-                    "Доступно обновление ShareControl 4.1.0: ShareControl-Paper26.3.jar.",
+                    "§7ShareControl update §94.1.0§7 is available: " +
+                        "§9ShareControl-Paper26.3.jar§7.",
+                    "§7Доступно обновление ShareControl §94.1.0§7: " +
+                        "§9ShareControl-Paper26.3.jar§7.",
                 ),
                 Triple(
                     SelectionResult.Current("3.9.9"),
-                    "Installed ShareControl 4.0.0 is current for this server.",
-                    "Установленная версия ShareControl 4.0.0 актуальна для этого сервера.",
+                    "§7Installed ShareControl §94.0.0§7 is current for this server.",
+                    "§7Установленная версия ShareControl §94.0.0§7 актуальна для этого сервера.",
                 ),
                 Triple(
                     SelectionResult.NoCompatibleBuild,
-                    "No compatible ShareControl update was found for this server.",
-                    "Совместимое обновление ShareControl для этого сервера не найдено.",
+                    "§7No compatible ShareControl update was found for this server.",
+                    "§7Совместимое обновление ShareControl для этого сервера не найдено.",
                 ),
                 Triple(
                     SelectionResult.Unavailable("source offline"),
-                    "Could not check for ShareControl updates. Try again later.",
-                    "Не удалось проверить обновления ShareControl. Повторите попытку позже.",
+                    "§cCould not check for ShareControl updates. Try again later.",
+                    "§cНе удалось проверить обновления ShareControl. Повторите попытку позже.",
                 ),
             )
 
@@ -137,12 +178,12 @@ internal class UpdateCheckCommandTest {
         val service = UpdateCheckService(Logger.getAnonymousLogger()) { SelectionResult.NoCompatibleBuild }
 
         try {
-            val command = UpdateCheckCommand(UpdateEnvironment { INPUT }, service)
+            val command = createCommand(UpdateEnvironment { INPUT }, service)
             val context = TestCommandContext()
 
             assertTrue(command.execute(context, listOf("CHECK")))
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
-            assertEquals("No compatible ShareControl update was found for this server.", context.replies.single())
+            assertEquals("§7No compatible ShareControl update was found for this server.", context.replies.single())
         } finally {
             service.close()
         }
@@ -155,7 +196,7 @@ internal class UpdateCheckCommandTest {
         val service = UpdateCheckService(Logger.getAnonymousLogger()) { result }
 
         try {
-            val command = UpdateCheckCommand(UpdateEnvironment { INPUT }, service)
+            val command = createCommand(UpdateEnvironment { INPUT }, service)
             val context = TestCommandContext(locale = locale)
 
             assertTrue(command.execute(context, listOf("check")))
@@ -165,6 +206,58 @@ internal class UpdateCheckCommandTest {
         } finally {
             service.close()
         }
+    }
+
+    private fun createCommand(
+        environment: UpdateEnvironment,
+        service: UpdateCheckService,
+    ): UpdateCheckCommand {
+        val injector = Guice.createInjector(MessagesModule(), UpdateMessageTestModule())
+        injector.getInstance(MessagesLifecycle::class.java).start()
+        return UpdateCheckCommand(
+            environment = environment,
+            service = service,
+            messages = injector.getInstance(MessageService::class.java),
+            authorizer = injector.getInstance(CommandAuthorizer::class.java),
+        )
+    }
+
+    private class RecordingExecutor : AbstractExecutorService() {
+        private val pending = ArrayDeque<Runnable>()
+        private var stopped = false
+
+        var submittedCount = 0
+            private set
+
+        override fun execute(command: Runnable) {
+            check(!stopped) { "Executor is shut down" }
+            submittedCount += 1
+            pending.addLast(command)
+        }
+
+        fun runPending() {
+            pending.removeFirst().run()
+        }
+
+        override fun shutdown() {
+            stopped = true
+        }
+
+        override fun shutdownNow(): MutableList<Runnable> {
+            stopped = true
+            val remaining = pending.toMutableList()
+            pending.clear()
+            return remaining
+        }
+
+        override fun isShutdown(): Boolean = stopped
+
+        override fun isTerminated(): Boolean = stopped && pending.isEmpty()
+
+        override fun awaitTermination(
+            timeout: Long,
+            unit: TimeUnit,
+        ): Boolean = isTerminated
     }
 
     private class TestCommandContext(

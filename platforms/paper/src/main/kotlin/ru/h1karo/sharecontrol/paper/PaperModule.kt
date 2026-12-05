@@ -5,12 +5,15 @@ package ru.h1karo.sharecontrol.paper
 
 import com.google.inject.AbstractModule
 import com.google.inject.Inject
+import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.MapBinder
 import com.google.inject.name.Names
 import io.papermc.paper.ServerBuildInfo
 import org.bukkit.Server
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
+import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
 import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
 import ru.h1karo.sharecontrol.updates.SelectionInput
@@ -35,6 +38,11 @@ internal class PaperModule(
             .annotatedWith(Names.named("sharecontrol.updates"))
             .toInstance(plugin.logger)
     }
+
+    @Provides
+    @Singleton
+    fun provideMessageLocaleProvider(settings: WorldPolicySettings): MessageLocaleProvider =
+        MessageLocaleProvider { settings.current.serverLocale }
 }
 
 internal class PaperUpdateEnvironment

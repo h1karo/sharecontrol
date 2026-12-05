@@ -9,5 +9,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ShareControl"
-include(":command-api", ":core", ":paper", ":runtime-api", ":updates")
+include(":command-api", ":core", ":messages", ":paper", ":runtime-api", ":updates")
 project(":paper").projectDir = file("platforms/paper")

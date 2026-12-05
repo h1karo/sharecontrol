@@ -3,6 +3,12 @@ version: '${pluginVersion}'
 main: ru.h1karo.sharecontrol.paper.ShareControlPlugin
 api-version: '${paperApiVersion}'
 permissions:
+  sharecontrol.command.help:
+    description: Allows showing ShareControl command help.
+    default: true
+  sharecontrol.command.version:
+    description: Allows showing the installed ShareControl version.
+    default: true
   sharecontrol.command.update-check:
     description: Allows checking for ShareControl updates.
     default: op

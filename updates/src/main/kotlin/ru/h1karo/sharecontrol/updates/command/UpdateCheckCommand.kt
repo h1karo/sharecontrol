@@ -6,12 +6,14 @@ package ru.h1karo.sharecontrol.updates.command
 import com.google.inject.Inject
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
+import ru.h1karo.sharecontrol.messages.CommandAuthorizer
+import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.SelectionResult
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import ru.h1karo.sharecontrol.updates.UpdatePermissions
-import java.util.Locale
 
 /** Handles the feature-owned `/sc update check` command. */
 internal class UpdateCheckCommand
@@ -19,35 +21,43 @@ internal class UpdateCheckCommand
     constructor(
         private val environment: UpdateEnvironment,
         private val service: UpdateCheckService,
+        private val messages: MessageService,
+        private val authorizer: CommandAuthorizer,
     ) : CommandBranch {
         override fun execute(
             context: CommandContext,
             arguments: List<String>,
         ): Boolean {
-            val locale = context.locale
-            val immediateReply =
-                when {
-                    !isCheckCommand(arguments) -> usage(locale)
-                    !context.hasPermission(PERMISSION) -> permissionDenied(locale)
-                    else -> null
-                }
+            if (!isCheckCommand(arguments)) {
+                context.reply(render(message(USAGE), context))
+                return true
+            }
 
-            if (immediateReply != null) {
-                context.reply(immediateReply)
-            } else {
-                val input = environment.selectionInput()
-                if (input == null) {
-                    context.reply(environmentUnavailable(locale))
-                } else {
-                    service
-                        .check(input)
-                        .thenAccept { result ->
-                            context.reply(commandResult(input, result, locale))
-                        }
-                }
+            authorizer.authorize(
+                context = context,
+                permission = PERMISSION,
+                denial = message(PERMISSION_DENIED, mapOf("permission" to PERMISSION)),
+            ) {
+                handleAuthorized(context, environment.selectionInput())
             }
 
             return true
+        }
+
+        private fun handleAuthorized(
+            context: CommandContext,
+            input: SelectionInput?,
+        ) {
+            if (input == null) {
+                context.reply(render(message(ENVIRONMENT_UNAVAILABLE), context))
+                return
+            }
+
+            service
+                .check(input)
+                .thenAccept { result ->
+                    context.reply(render(commandResult(input, result), context))
+                }
         }
 
         private fun isCheckCommand(arguments: List<String>): Boolean =
@@ -56,74 +66,44 @@ internal class UpdateCheckCommand
         private fun commandResult(
             input: SelectionInput,
             result: SelectionResult,
-            locale: Locale,
-        ): String =
+        ): Message =
             when (result) {
-                is SelectionResult.Update -> updateAvailable(result, locale)
-                is SelectionResult.Current -> current(input, locale)
-                SelectionResult.NoCompatibleBuild -> noCompatibleBuild(locale)
-                is SelectionResult.Unavailable -> sourceUnavailable(locale)
+                is SelectionResult.Update -> {
+                    message(UPDATE_AVAILABLE, mapOf("version" to result.version, "file" to result.artifact.file))
+                }
+
+                is SelectionResult.Current -> {
+                    message(CURRENT, mapOf("version" to input.installedVersion))
+                }
+
+                SelectionResult.NoCompatibleBuild -> {
+                    message(NO_COMPATIBLE_BUILD)
+                }
+
+                is SelectionResult.Unavailable -> {
+                    message(SOURCE_UNAVAILABLE)
+                }
             }
 
-        private fun isRussian(locale: Locale): Boolean = locale.language.lowercase(Locale.ROOT) == "ru"
+        private fun message(
+            key: String,
+            arguments: Map<String, String> = emptyMap(),
+        ) = Message(domain = DOMAIN, key = key, arguments = arguments)
 
-        private fun usage(locale: Locale): String =
-            if (isRussian(locale)) {
-                "Использование: /sc update check"
-            } else {
-                "Usage: /sc update check"
-            }
-
-        private fun permissionDenied(locale: Locale): String =
-            if (isRussian(locale)) {
-                "$PREFIX Недостаточно прав. Требуется $PERMISSION."
-            } else {
-                "$PREFIX You do not have permission. Required: $PERMISSION."
-            }
-
-        private fun environmentUnavailable(locale: Locale): String =
-            if (isRussian(locale)) {
-                "Невозможно проверить обновления: не удалось определить сборку Paper."
-            } else {
-                "Cannot check for updates because the Paper build is unknown."
-            }
-
-        private fun updateAvailable(
-            update: SelectionResult.Update,
-            locale: Locale,
-        ): String =
-            if (isRussian(locale)) {
-                "Доступно обновление ShareControl ${update.version}: ${update.artifact.file}."
-            } else {
-                "ShareControl update ${update.version} is available: ${update.artifact.file}."
-            }
-
-        private fun current(
-            input: SelectionInput,
-            locale: Locale,
-        ): String =
-            if (isRussian(locale)) {
-                "Установленная версия ShareControl ${input.installedVersion} актуальна для этого сервера."
-            } else {
-                "Installed ShareControl ${input.installedVersion} is current for this server."
-            }
-
-        private fun noCompatibleBuild(locale: Locale): String =
-            if (isRussian(locale)) {
-                "Совместимое обновление ShareControl для этого сервера не найдено."
-            } else {
-                "No compatible ShareControl update was found for this server."
-            }
-
-        private fun sourceUnavailable(locale: Locale): String =
-            if (isRussian(locale)) {
-                "Не удалось проверить обновления ShareControl. Повторите попытку позже."
-            } else {
-                "Could not check for ShareControl updates. Try again later."
-            }
+        private fun render(
+            message: Message,
+            context: CommandContext,
+        ): String = messages.render(message, context.locale).text
 
         companion object {
             const val PERMISSION = UpdatePermissions.UPDATE_CHECK
-            const val PREFIX = "[ShareControl]"
+            const val DOMAIN = "updates"
+            const val USAGE = "usage"
+            const val PERMISSION_DENIED = "permission-denied"
+            const val ENVIRONMENT_UNAVAILABLE = "environment-unavailable"
+            const val UPDATE_AVAILABLE = "update-available"
+            const val CURRENT = "current"
+            const val NO_COMPATIBLE_BUILD = "no-compatible-build"
+            const val SOURCE_UNAVAILABLE = "source-unavailable"
         }
     }

@@ -65,6 +65,7 @@ allprojects {
 dependencies {
     kover(project(":command-api"))
     kover(project(":core"))
+    kover(project(":messages"))
     kover(project(":paper"))
     kover(project(":runtime-api"))
     kover(project(":updates"))
