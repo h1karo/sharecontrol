@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.delivery
 
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.messages.MessageChannel
@@ -14,20 +15,22 @@ import java.util.logging.Logger
 
 internal class PaperMessageDeliveryTest {
     @Test
-    fun deliversLiteralTextToTheSelectedAudienceChannelOrNamedLogger() {
+    fun parsesTemplateColorsWhilePreservingLiteralArgumentsAndLogText() {
         val recipient = RecordingAudience()
         val logger = RecordingLogger()
-        val literal = "<red>\u00a7a{player}"
+        val literalArgument = "\\u00A7aB &a"
+        val formattedTemplate = "§cA$literalArgument"
+        val expectedComponent = Component.text("A$literalArgument", NamedTextColor.RED)
 
-        deliverMessage(RenderedMessage(literal, MessageChannel.CHAT), recipient, logger)
-        deliverMessage(RenderedMessage("Action bar", MessageChannel.ACTION_BAR), recipient, logger)
-        deliverMessage(RenderedMessage("Log", MessageChannel.LOG), recipient, logger)
+        deliverMessage(RenderedMessage(formattedTemplate, MessageChannel.CHAT), recipient, logger)
+        deliverMessage(RenderedMessage(formattedTemplate, MessageChannel.ACTION_BAR), recipient, logger)
+        deliverMessage(RenderedMessage("Log §a raw", MessageChannel.LOG), recipient, logger)
 
-        assertEquals(listOf(Component.text(literal)), recipient.chat)
-        assertEquals(listOf(Component.text("Action bar")), recipient.actionBar)
+        assertEquals(listOf(expectedComponent), recipient.chat)
+        assertEquals(listOf(expectedComponent), recipient.actionBar)
         val record = logger.records.single()
         assertEquals("ShareControl", record.loggerName)
-        assertEquals("Log", record.message)
+        assertEquals("Log §a raw", record.message)
     }
 
     private class RecordingAudience : Audience {

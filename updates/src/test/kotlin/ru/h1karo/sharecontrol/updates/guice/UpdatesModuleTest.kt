@@ -77,7 +77,8 @@ internal class UpdatesModuleTest {
         try {
             assertTrue(command.execute(context, listOf("check")))
             assertEquals(
-                "[ShareControl] Недостаточно прав. Требуется ${UpdateCheckCommand.PERMISSION}.",
+                "[ShareControl] §cНедостаточно прав. Требуется " +
+                    "§f${UpdateCheckCommand.PERMISSION}§c.",
                 context.replies.single(),
             )
             assertEquals(listOf(UpdateCheckCommand.PERMISSION), context.checkedPermissions)
@@ -124,7 +125,10 @@ internal class UpdatesModuleTest {
 
             finishLookup.countDown()
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
-            assertEquals("Installed ShareControl 4.0.0 is current for this server.", context.replies.single())
+            assertEquals(
+                "§7Installed ShareControl §94.0.0§7 is current for this server.",
+                context.replies.single(),
+            )
             assertTrue(logHandler.logged.await(5, TimeUnit.SECONDS))
             assertEquals(
                 listOf("Installed ShareControl 4.0.0 is current for this server."),

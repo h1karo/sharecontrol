@@ -8,6 +8,7 @@ import com.google.inject.Guice
 import com.google.inject.Injector
 import com.google.inject.multibindings.Multibinder
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.entity.Player
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -47,8 +48,8 @@ internal class BaseCommandsModuleTest {
         assertEquals(0, versionReads)
         assertEquals(
             listOf(
-                "Команды: /sc help, /sc version, /sc update check.",
-                "[ShareControl] У вас нет разрешения на выполнение этой команды.",
+                "§7Команды: §9/sc help§7, §9/sc version§7, §9/sc update check§7.",
+                "[ShareControl] §cУ вас нет разрешения на выполнение этой команды.",
             ),
             context.replies,
         )
@@ -56,7 +57,7 @@ internal class BaseCommandsModuleTest {
 
     @Test
     fun versionGrantDoesNotAuthorizeHelpAndVersionIsLiteral() {
-        val root = injector { "<red>3.0.0\u00a7a{version}" }.getInstance(RootCommand::class.java)
+        val root = injector { "&a<red>3.0.0\u00a7a{version}" }.getInstance(RootCommand::class.java)
         val context = RecordingContext(Locale.CANADA, BaseCommandsModule.VERSION.node)
 
         assertTrue(root.execute(context, listOf("help")))
@@ -65,8 +66,8 @@ internal class BaseCommandsModuleTest {
 
         assertEquals(
             listOf(
-                "[ShareControl] You do not have permission to use this command.",
-                "Installed ShareControl version: <red>3.0.0\\u00A7a{version}.",
+                "[ShareControl] §cYou do not have permission to use this command.",
+                "§7Installed ShareControl version: §9&a<red>3.0.0\\u00A7a{version}§7.",
             ),
             context.replies,
         )
@@ -86,16 +87,24 @@ internal class BaseCommandsModuleTest {
 
         broadcastMessage(notice, recipients, messages, Logger.getAnonymousLogger())
 
+        val serializer = LegacyComponentSerializer.legacySection()
         assertEquals(
-            listOf(Component.text("[ShareControl] Material diamond_ore is not approved for Creative building.")),
+            listOf(
+                serializer.deserialize(
+                    "[ShareControl] §cMaterial §6diamond_ore§c " +
+                        "is not approved for Creative building.",
+                ),
+            ),
             englishPlayer.chat,
         )
-        val russianNotice = "[ShareControl] Материал diamond_ore не разрешён для строительства в творческом режиме."
-        assertEquals(listOf(Component.text(russianNotice)), russianPlayer.chat)
+        val russianNotice =
+            "[ShareControl] §cМатериал §6diamond_ore§c не разрешён " +
+                "для строительства в творческом режиме."
+        assertEquals(listOf(serializer.deserialize(russianNotice)), russianPlayer.chat)
 
         val russian = messages.render(RulesMessages.creativeMaterialDenied(disabled, "stone"), russianTag)
         assertEquals(
-            "[ShareControl] В этом мире нельзя использовать stone для строительства в творческом режиме.",
+            "[ShareControl] §cВ этом мире нельзя использовать §6stone§c для строительства в творческом режиме.",
             russian.text,
         )
     }

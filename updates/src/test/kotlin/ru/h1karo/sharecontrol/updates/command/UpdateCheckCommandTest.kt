@@ -52,11 +52,11 @@ internal class UpdateCheckCommandTest {
             val cases =
                 listOf(
                     Locale.ENGLISH to
-                        "[ShareControl] You do not have permission. Required: " +
-                        "${UpdateCheckCommand.PERMISSION}.",
+                        "[ShareControl] §cYou do not have permission. Required: " +
+                        "§f${UpdateCheckCommand.PERMISSION}§c.",
                     Locale.forLanguageTag("ru") to
-                        "[ShareControl] Недостаточно прав. Требуется " +
-                        "${UpdateCheckCommand.PERMISSION}.",
+                        "[ShareControl] §cНедостаточно прав. Требуется " +
+                        "§f${UpdateCheckCommand.PERMISSION}§c.",
                 )
 
             for ((locale, expected) in cases) {
@@ -114,10 +114,10 @@ internal class UpdateCheckCommandTest {
             val replies =
                 mapOf(
                     Locale.ENGLISH to
-                        "Cannot check for updates because this server is unsupported " +
+                        "§cCannot check for updates because this server is unsupported " +
                         "or required version information is unavailable.",
                     Locale.forLanguageTag("ru") to
-                        "Не удалось проверить обновления: сервер не поддерживается " +
+                        "§cНе удалось проверить обновления: сервер не поддерживается " +
                         "или недоступна необходимая информация о версиях.",
                 )
             for ((locale, reply) in replies) {
@@ -145,23 +145,25 @@ internal class UpdateCheckCommandTest {
             listOf(
                 Triple(
                     SelectionResult.Update("4.1.0", artifact),
-                    "ShareControl update 4.1.0 is available: ShareControl-Paper26.3.jar.",
-                    "Доступно обновление ShareControl 4.1.0: ShareControl-Paper26.3.jar.",
+                    "§7ShareControl update §94.1.0§7 is available: " +
+                        "§9ShareControl-Paper26.3.jar§7.",
+                    "§7Доступно обновление ShareControl §94.1.0§7: " +
+                        "§9ShareControl-Paper26.3.jar§7.",
                 ),
                 Triple(
                     SelectionResult.Current("3.9.9"),
-                    "Installed ShareControl 4.0.0 is current for this server.",
-                    "Установленная версия ShareControl 4.0.0 актуальна для этого сервера.",
+                    "§7Installed ShareControl §94.0.0§7 is current for this server.",
+                    "§7Установленная версия ShareControl §94.0.0§7 актуальна для этого сервера.",
                 ),
                 Triple(
                     SelectionResult.NoCompatibleBuild,
-                    "No compatible ShareControl update was found for this server.",
-                    "Совместимое обновление ShareControl для этого сервера не найдено.",
+                    "§7No compatible ShareControl update was found for this server.",
+                    "§7Совместимое обновление ShareControl для этого сервера не найдено.",
                 ),
                 Triple(
                     SelectionResult.Unavailable("source offline"),
-                    "Could not check for ShareControl updates. Try again later.",
-                    "Не удалось проверить обновления ShareControl. Повторите попытку позже.",
+                    "§cCould not check for ShareControl updates. Try again later.",
+                    "§cНе удалось проверить обновления ShareControl. Повторите попытку позже.",
                 ),
             )
 
@@ -181,7 +183,7 @@ internal class UpdateCheckCommandTest {
 
             assertTrue(command.execute(context, listOf("CHECK")))
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
-            assertEquals("No compatible ShareControl update was found for this server.", context.replies.single())
+            assertEquals("§7No compatible ShareControl update was found for this server.", context.replies.single())
         } finally {
             service.close()
         }

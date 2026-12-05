@@ -70,7 +70,7 @@ As gameplay is implemented, the permission catalog in `:core` names actions and 
 
 ## Messages and output
 
-The current `CommandContext` exposes the sender locale and accepts an already-formatted `String` reply. Paper captures a player's locale, uses the configured server locale for console senders, and schedules off-thread replies through Paper after checking that the plugin and player are still available. Paper delivers plain text as an Adventure component. Each feature maps its outcomes to its own catalog. The command contracts are independent of rendering.
+The current `CommandContext` exposes the sender locale and accepts an already-formatted `String` reply. Paper captures a player's locale, uses the configured server locale for console senders, and schedules off-thread replies through Paper after checking that the plugin and player are still available. The renderer resolves legacy color codes in template text before inserting literal arguments. Paper delivers chat and action-bar output as styled Adventure components. Each feature maps its outcomes to its own catalog. The command contracts are independent of rendering.
 
 Resolve a player's exact locale, its base language, the configured server locale, its base language, then built-in English. Console uses the configured server locale. Broadcasts resolve each recipient separately.
 

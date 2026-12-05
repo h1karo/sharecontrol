@@ -126,6 +126,71 @@ class MessageServiceTest {
     }
 
     @Test
+    fun translatesOnlyLegacyCodesInTemplatesAndKeepsArgumentsLiteral() {
+        val messages = service()
+        val argument = "A&aB §cC &zD{player}"
+        val message = Message("test", "colored", mapOf("player" to argument))
+
+        assertEquals(
+            "§cTrusted §aA&aB \\u00A7cC &zD{player}§l bold§r done &z",
+            messages.render(message, Locale.ENGLISH).text,
+        )
+        assertEquals(
+            "§cTrusted §aA&aB \\u00A7cC &zD{player}§l bold§r done &z",
+            messages.render(message.copy(channel = MessageChannel.ACTION_BAR), Locale.ENGLISH).text,
+        )
+        assertEquals(
+            "Trusted A&aB §cC &zD{player} bold done &z",
+            messages.render(message.copy(channel = MessageChannel.LOG), Locale.ENGLISH).text,
+        )
+    }
+
+    @Test
+    fun doesNotFormLegacyCodesAcrossTemplateAndArgumentBoundary() {
+        val messages = service()
+        val rendered =
+            messages.render(
+                Message("test", "boundary", mapOf("player" to "a")),
+                Locale.ENGLISH,
+            )
+
+        assertEquals("Code boundary &a", rendered.text)
+
+        val sectionSignBoundary =
+            messages.render(
+                Message("test", "section-boundary", mapOf("player" to "a")),
+                Locale.ENGLISH,
+            )
+        assertEquals("Code boundary \\u00A7a", sectionSignBoundary.text)
+    }
+
+    @Test
+    fun doesNotRescanTextCreatedWhileRemovingCodesFromLogTemplates() {
+        val logged =
+            service().render(
+                Message("test", "nested", mapOf("player" to "Mira"), channel = MessageChannel.LOG),
+                Locale.ENGLISH,
+            )
+
+        assertEquals("Before {format} after Mira", logged.text)
+    }
+
+    @Test
+    fun supportsTheLegacyColorAndDecorationCodes() {
+        val messages = service()
+        val message = Message("test", "codes")
+
+        assertEquals(
+            "§0§1§2§3§4§5§6§7§8§9§a§b§c§d§e§f§k§l§m§n§o§r &g &x",
+            messages.render(message, Locale.ENGLISH).text,
+        )
+        assertEquals(
+            " &g &x",
+            messages.render(message.copy(channel = MessageChannel.LOG), Locale.ENGLISH).text,
+        )
+    }
+
+    @Test
     fun `applies prefix by cause and channel`() {
         val service = service()
 
@@ -284,6 +349,17 @@ class MessageServiceTest {
         assertInvalidTranslation("empty-override", setOf("en-GB"), "en-GB")
     }
 
+    @Test
+    fun rejectsRegionalTranslationContainingOnlyLegacyFormatting() {
+        assertInvalidTranslation("empty-override", setOf("ru-RU"), "ru-RU")
+    }
+
+    @Test
+    fun acceptsTranslationWithOnlyAStyledArgument() {
+        val message = Message("test", "colored", mapOf("player" to "&aMira"))
+        assertEquals("§9&aMira§r", service().render(message, Locale.UK).text)
+    }
+
     private fun assertInvalidTranslation(
         domainName: String,
         regionalLocales: Set<String>,
@@ -305,6 +381,11 @@ class MessageServiceTest {
                 expectedArguments =
                     mapOf(
                         "value" to setOf("player"),
+                        "colored" to setOf("player"),
+                        "boundary" to setOf("player"),
+                        "section-boundary" to setOf("player"),
+                        "nested" to setOf("player"),
+                        "codes" to emptySet(),
                         "denied" to emptySet(),
                     ),
                 regionalLocales = setOf("ru-RU", "en-GB", "en-GB-oed", "en-GB-u-nu-latn"),

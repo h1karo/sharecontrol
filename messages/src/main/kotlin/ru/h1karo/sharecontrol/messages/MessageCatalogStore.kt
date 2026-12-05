@@ -67,7 +67,7 @@ internal class MessageCatalogStore(
 
         for ((key, template) in properties) {
             val expected = requireNotNull(domain.expectedArguments[key]) { "Catalog '$path' has undeclared key '$key'" }
-            require(template.isNotBlank()) { "Catalog '$path' key '$key' has no content" }
+            require(hasTemplateContent(template)) { "Catalog '$path' key '$key' has no content" }
             val actual = argumentNames(template)
             require(actual == expected) {
                 "Catalog '$path' key '$key' has mismatched arguments " +
