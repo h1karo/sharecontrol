@@ -4,9 +4,9 @@ ShareControl is designed for shared worlds where Creative builders and Survival 
 
 ## Build and startup boundary
 
-Platform-independent Gradle projects live at the repository root. The current `:core`, `:command-api`, `:runtime-api`, and `:updates` projects live alongside each other. Server adapters live under `platforms/`, starting with `:paper` in `platforms/paper/`. The [product specifications](../specs/README.md) define the behavior shared across adapters.
+Platform-independent Gradle projects live at the repository root. The current `:core`, `:command-api`, `:runtime-api`, `:messages`, and `:updates` projects live alongside each other. Server adapters live under `platforms/`, starting with `:paper` in `platforms/paper/`. The [product specifications](../specs/README.md) define the behavior shared across adapters.
 
-The current build includes `:core`, `:command-api`, `:runtime-api`, `:updates`, and `:paper`, using Kotlin/JVM, the Gradle Wrapper, and JDK 25. The Paper entry point creates one Guice injector per enablement from the platform, runtime, command, and feature modules. It delegates startup and shutdown to `PluginRuntime`. `PaperModule` supplies the `JavaPlugin` and `Server` bindings. Paper registers the shared `/sc` root with the update branch contributed by `:updates`. Paper 26.3 is the first server target.
+The current build includes `:core`, `:command-api`, `:runtime-api`, `:messages`, `:updates`, and `:paper`, using Kotlin/JVM, the Gradle Wrapper, and JDK 25. The Paper entry point creates one Guice injector per enablement from the platform, runtime, command, and feature modules. It delegates startup and shutdown to `PluginRuntime`. `PaperModule` supplies the `JavaPlugin` and `Server` bindings. Paper registers the shared `/sc` root with the update branch contributed by `:updates`. Paper 26.3 is the first server target.
 
 `WorldPolicyModule` provides the shared Paper access service and the active world-policy settings. Its lifecycle component loads and validates the settings before registering Creative admission. Invalid configuration selects a protected recovery snapshot. The component unregisters its listener and releases permissions on shutdown. [World policy](../specs/world-policy.md)
 
@@ -22,7 +22,7 @@ For block placement, record a mark only after the final event outcome accepts th
 
 ## Module responsibilities and dependencies
 
-The current project set contains `:core`, `:command-api`, `:runtime-api`, `:updates`, and `:paper`. The first gameplay milestone extends `:core` and `:paper` with block-mark behavior and inspection. The reusable command and lifecycle contracts are implemented now, while feature behavior remains in its owning module. The `:updates` project owns compatible release selection, the GitHub release client, command handling, the startup check and their Guice bindings. Any shared message-rendering module is conditional on a common facility being useful across features. It must not depend on feature result types. Features own their message keys, translations, and mapping from feature outcomes to messages.
+The current project set contains `:core`, `:command-api`, `:runtime-api`, `:messages`, `:updates`, and `:paper`. The first gameplay milestone extends `:core` and `:paper` with block-mark behavior and inspection. The reusable command and lifecycle contracts are implemented now, while feature behavior remains in its owning module. The `:updates` project owns compatible release selection, the GitHub release client, command handling, the startup check and their Guice bindings. The shared `:messages` module validates and renders catalogs contributed by features. Features own their message keys, translations, and mapping from feature outcomes to messages.
 
 | Module | Responsibility |
 | --- | --- |
@@ -31,13 +31,14 @@ The current project set contains `:core`, `:command-api`, `:runtime-api`, `:upda
 | `:command-api` | Implemented shared command contracts and `/sc` root dispatcher in `ru.h1karo.sharecontrol.command`. `CommandBranch` describes a feature-owned branch. `CommandContext` carries the sender locale, permission check, and reply operation. `CommandsModule` gathers branches by name. Paper registers the root command only when at least one branch is contributed. |
 | `:runtime-api` | Implemented lifecycle contract and coordinator in `ru.h1karo.sharecontrol.runtime`. `RuntimeModule` gathers `LifecycleComponent` contributions and provides `PluginRuntime`. The coordinator stops successfully started components in reverse start order, including cleanup after a later component fails to start. A component that fails during its own `start` releases resources it acquired before throwing. |
 | `:updates` | Owns release metadata, compatible artifact selection, the GitHub release client, and `UpdatesModule`. The module registers its command and lifecycle component and provides their shared check service. The service owns background requests for this enablement. |
-| `:messages` (conditional) | Add only if features need a shared locale-selection or message-rendering facility. It can provide generic rendering, but feature modules own their message keys, translated text, and mapping from feature outcomes to messages. It must not depend on feature result types. |
+| `:messages` | Loads and validates contributed catalogs at startup, selects a locale per recipient and renders literal arguments according to cause and channel. |
 
 The implemented dependency graph is:
 
 ```text
 :command-api -> Guice
 :runtime-api -> Guice
+:messages -> :command-api, :runtime-api, Guice
 :updates -> :command-api, :runtime-api, Gson, Guice
 :paper -> :core, :command-api, :runtime-api, :updates, Guice, Paper API
 ```
