@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.blocks
+
+import org.bukkit.World
+import org.bukkit.block.Block
+import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
+import ru.h1karo.sharecontrol.core.context.WorldId
+import java.util.logging.Level
+
+/**
+ * Paper placement and breaking finish after event dispatch. Hold affected positions against
+ * another guarded operation, and keep their chunks loaded until the completed outcome is known.
+ */
+internal class PendingBlockChanges(
+    private val plugin: JavaPlugin,
+) : AutoCloseable {
+    private val pending = mutableMapOf<BlockPosition, Change>()
+    private val ownedTickets = mutableSetOf<ChunkPosition>()
+
+    fun contains(block: Block): Boolean = block.position() in pending
+
+    @Suppress("TooGenericExceptionCaught")
+    fun add(
+        block: Block,
+        finish: () -> Boolean,
+    ): Boolean {
+        val position = block.position()
+        val chunk = ChunkPosition(block.world, block.x shr CHUNK_SHIFT, block.z shr CHUNK_SHIFT)
+        if (pending.putIfAbsent(position, Change(chunk, finish)) != null) {
+            return false
+        }
+
+        return try {
+            if (chunk !in ownedTickets && chunk.world.addPluginChunkTicket(chunk.x, chunk.z, plugin)) {
+                ownedTickets += chunk
+            }
+
+            true
+        } catch (failure: RuntimeException) {
+            pending.remove(position)
+            plugin.logger.log(Level.WARNING, "Cannot keep the chunk at $position loaded for a block change.", failure)
+            false
+        }
+    }
+
+    fun settle() {
+        if (pending.isEmpty()) {
+            return
+        }
+
+        for ((position, change) in pending.toMap()) {
+            if (change.finish()) {
+                pending.remove(position)
+            }
+        }
+
+        val occupied = pending.values.mapTo(mutableSetOf(), Change::chunk)
+        val released = ownedTickets - occupied
+        for (chunk in released) {
+            chunk.world.removePluginChunkTicket(chunk.x, chunk.z, plugin)
+        }
+
+        ownedTickets.removeAll(released)
+    }
+
+    override fun close() {
+        try {
+            settle()
+        } finally {
+            for (chunk in ownedTickets) {
+                chunk.world.removePluginChunkTicket(chunk.x, chunk.z, plugin)
+            }
+
+            ownedTickets.clear()
+            pending.clear()
+        }
+    }
+
+    private data class ChunkPosition(
+        val world: World,
+        val x: Int,
+        val z: Int,
+    )
+
+    private data class Change(
+        val chunk: ChunkPosition,
+        val finish: () -> Boolean,
+    )
+
+    private companion object {
+        const val CHUNK_SHIFT = 4
+    }
+}
+
+internal fun Block.position(): BlockPosition = BlockPosition(WorldId(world.uid), x, y, z)

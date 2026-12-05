@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.blocks
+
+import org.bukkit.block.Block
+import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
+import java.util.logging.Logger
+
+internal class BlockMarkCleanup(
+    private val logger: Logger,
+    private val marks: BlockMarks,
+    private val pending: PendingBlockChanges,
+) {
+    fun queue(
+        block: Block,
+        expectedMark: BlockMark,
+        confirmed: () -> Boolean,
+    ): Boolean {
+        val position = block.position()
+        var retries = 0
+        return pending.add(block) {
+            if (!confirmed() || marks.clearBlockMark(position, expectedMark) != ClearBlockMarkResult.Unavailable) {
+                true
+            } else {
+                if (retries == 0) {
+                    logger.warning("Cannot clear the previous mark at $position. Retrying the conditional removal.")
+                }
+
+                retries++
+                if (retries > CLEAR_RETRIES) {
+                    logger.warning("Could not clear the previous mark at $position after $CLEAR_RETRIES retries.")
+                }
+
+                retries > CLEAR_RETRIES
+            }
+        }
+    }
+
+    private companion object {
+        const val CLEAR_RETRIES = 3
+    }
+}
