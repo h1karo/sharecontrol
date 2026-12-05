@@ -11,7 +11,7 @@ A mark records that a block was placed in Creative. The world can keep that bloc
 - Record a mark only after placement is accepted and the resulting block matches the placement. A cancelled placement writes no new mark and does not overwrite prior state.
 - Identify a mark by both world and position. The same coordinates in different worlds are independent.
 - Keep mark data consistent with the block at its position. Replacing a marked block must not leave a stale mark.
-- Preserve marks across chunk unload and a normal saved restart.
+- Preserve marks across chunk unload and a normal saved restart. Paper reads version 1 records in place and writes version 2 records with an identifier for each new mark. Deferred cleanup checks that identifier before removing a record.
 - For supported movement or multi-part world operations, move or update marks only when the world operation succeeds. A cancelled or failed operation preserves the source state. If the operation cannot safely handle all affected chunks, leave the affected structure in place.
 
 ## Breaking marked blocks
