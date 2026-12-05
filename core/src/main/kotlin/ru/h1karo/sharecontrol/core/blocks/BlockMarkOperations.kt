@@ -24,6 +24,22 @@ class SetBlockMark(
             StoredMarkSetResult.Unavailable -> SetBlockMarkResult.Unavailable
         }
     }
+
+    operator fun invoke(
+        position: BlockPosition,
+        observedMaterialKey: String,
+        attribution: BlockAttribution,
+        expectedMark: BlockMark?,
+    ): BlockMarkEditResult =
+        when (val eligibility = rules.evaluateCreativeMaterial(observedMaterialKey)) {
+            CreativeMaterialEligibility.Allowed -> {
+                marks.editBlockMark(position, observedMaterialKey, expectedMark, BlockMarkEdit.Mark(attribution))
+            }
+
+            is CreativeMaterialEligibility.Denied -> {
+                BlockMarkEditResult.IneligibleMaterial(eligibility.reason)
+            }
+        }
 }
 
 /** Performs a read-only inspection using the same store as placement and mining. */
@@ -44,4 +60,10 @@ class ClearBlockMark(
         position: BlockPosition,
         expectedMaterialKey: String,
     ): ClearBlockMarkResult = marks.clearBlockMark(position, expectedMaterialKey)
+
+    operator fun invoke(
+        position: BlockPosition,
+        liveMaterial: String,
+        expectedMark: BlockMark?,
+    ): BlockMarkEditResult.Stored = marks.editBlockMark(position, liveMaterial, expectedMark, BlockMarkEdit.Clear)
 }

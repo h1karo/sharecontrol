@@ -37,6 +37,12 @@ record or unavailable position cancels the entire operation. Unmarked operations
 
 ## Inspection
 
-The planned `/sc inspect` command uses a read-only check. Check its permission before looking up the crosshair target or reading mark data. On denial, return immediately. For an authorized check, report marked, unmarked, material-mismatch, and unavailable states distinctly. Inspection leaves the mark unchanged.
+Aim at a block and run `/sc inspect` to see its world, coordinates, observed material, recorded origin and break policy. A position without a record may contain generated terrain or an ordinary placement. When a record describes a different material, inspection reports the mismatch and preserves the record.
+
+Use `/sc mark` to mark an eligible block in the current world, or `/sc unmark` to clear its record. Removing a mark allows ordinary Survival rewards. A protected-break bypass only permits reward-free dismantling. Each command requires its own permission, granted to operators by default. ShareControl checks that permission before resolving the target. An authorized console sender receives a player-only reply.
+
+Single-block edits preserve records for structures such as beds that span multiple positions. This also applies when the current block has replaced one part of a recorded structure. Filled storage blocks are ineligible for marking.
+
+An explicit edit can replace or clear a readable stale record. If the material or record changes during the edit, inspect the block again before retrying. Repeating a successful edit preserves the current state. The server logs the actor, position and before/after state for a successful change. If the record is unreadable, back up the world and investigate the chunk data or restore a known-good backup with the server stopped. Unknown record versions require a compatible reader.
 
 See the [first gameplay gate](../release/criteria.md#first-gameplay-gate) and [structure gate](../release/criteria.md#structure-and-world-mechanics-gate) for the server scenarios that verify these outcomes.

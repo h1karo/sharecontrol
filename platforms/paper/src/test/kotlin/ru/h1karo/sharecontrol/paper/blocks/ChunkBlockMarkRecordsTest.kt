@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkEdit
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
 import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
@@ -163,6 +165,80 @@ internal class ChunkBlockMarkRecordsTest {
     }
 
     @Test
+    fun conditionalMarkRepairsAReadableStaleRecordAndPreservesItOnRepeat() {
+        val fixture = RecordFixture()
+        fixture.data.putBytes(fixture.key, BlockMarkCodec.encode(mark))
+        val edit = BlockMarkEdit.Mark(newAttribution)
+
+        val result = fixture.edit("glass", mark, edit)
+        val replacement = fixture.readMark("glass")
+        val replacementBytes = fixture.data.bytes(fixture.key)
+        assertEquals(BlockMarkEditResult.Changed(mark, replacement), result)
+        assertEquals(BlockMark("glass", newAttribution), replacement.copy(revision = null))
+        assertNotNull(replacement.revision)
+        assertEquals(BlockMarkEditResult.Unchanged, fixture.edit("glass", replacement, BlockMarkEdit.Mark(attribution)))
+        assertTrue(replacementBytes.contentEquals(fixture.data.bytes(fixture.key)))
+    }
+
+    @Test
+    fun conditionalEditsCompareTheRevisionBeforeNoOpOrRemoval() {
+        val fixture = RecordFixture()
+        fixture.setMark()
+        val current = fixture.readMark()
+        val old = current.copy(revision = null)
+        val priorBytes = fixture.data.bytes(fixture.key)
+
+        assertEquals(BlockMarkEditResult.RecordChanged, fixture.edit("stone", old, BlockMarkEdit.Mark(newAttribution)))
+        assertEquals(BlockMarkEditResult.RecordChanged, fixture.edit("glass", old, BlockMarkEdit.Clear))
+        assertTrue(priorBytes.contentEquals(fixture.data.bytes(fixture.key)))
+
+        assertEquals(BlockMarkEditResult.Changed(current, null), fixture.edit("glass", current, BlockMarkEdit.Clear))
+        assertEquals(BlockMarkEditResult.Unchanged, fixture.edit("glass", null, BlockMarkEdit.Clear))
+        assertFalse(fixture.data.has(fixture.key))
+    }
+
+    @Test
+    fun refusesConditionalEditsToEitherPartOfAMultipartRecord() {
+        val fixture = RecordFixture()
+        val bed = mark.copy(materialKey = "white_bed")
+        val encoded = BlockMarkCodec.encode(bed)
+        fixture.data.putBytes(fixture.key, encoded)
+
+        assertEquals(BlockMarkEditResult.MultiPosition, fixture.edit("white_bed", bed, BlockMarkEdit.Clear))
+        assertEquals(BlockMarkEditResult.MultiPosition, fixture.edit("stone", bed, BlockMarkEdit.Clear))
+        assertEquals(
+            BlockMarkEditResult.MultiPosition,
+            fixture.edit("stone", bed, BlockMarkEdit.Mark(newAttribution)),
+        )
+        assertTrue(encoded.contentEquals(fixture.data.bytes(fixture.key)))
+
+        val singleFixture = RecordFixture()
+        singleFixture.setMark()
+        val single = singleFixture.readMark()
+        assertEquals(BlockMarkEditResult.MultiPosition, singleFixture.edit("white_bed", single, BlockMarkEdit.Clear))
+        assertEquals(single, singleFixture.readMark())
+    }
+
+    @Test
+    fun restoresTheExactPriorRecordWhenAdministrativeEditsThrowAfterMutation() {
+        val fixture = RecordFixture()
+        val priorBytes = BlockMarkCodec.encode(mark)
+        fixture.data.putBytes(fixture.key, priorBytes)
+        fixture.data.nextSetFailure = MutationFailure.AFTER_MUTATION
+
+        val setResult = fixture.edit("glass", mark, BlockMarkEdit.Mark(newAttribution))
+
+        assertEquals(BlockMarkEditResult.Unavailable, setResult)
+        assertTrue(priorBytes.contentEquals(fixture.data.bytes(fixture.key)))
+
+        fixture.data.nextRemoveFailure = MutationFailure.AFTER_MUTATION
+        val clearResult = fixture.edit("glass", mark, BlockMarkEdit.Clear)
+
+        assertEquals(BlockMarkEditResult.Unavailable, clearResult)
+        assertTrue(priorBytes.contentEquals(fixture.data.bytes(fixture.key)))
+    }
+
+    @Test
     fun preservesTheOriginalRecordWhenRemoveThrowsBeforeOrAfterMutation() {
         for (failureMoment in listOf(MutationFailure.BEFORE_MUTATION, MutationFailure.AFTER_MUTATION)) {
             val fixture = RecordFixture()
@@ -196,13 +272,15 @@ internal class ChunkBlockMarkRecordsTest {
             fixture.records.clearBlockMark(fixture.container, fixture.key, "stone"),
         )
         assertEquals(StoredMarkSetResult.Unavailable, fixture.place("stone", null))
+        assertEquals(BlockMarkEditResult.Unavailable, fixture.edit("stone", null, BlockMarkEdit.Mark(attribution)))
+        assertEquals(BlockMarkEditResult.Unavailable, fixture.edit("stone", null, BlockMarkEdit.Clear))
     }
 
     private class RecordFixture {
         val key = NamespacedKey("sharecontrol", "block_mark_-17_-64_33")
         val data = FakePersistentData()
         val container = data.container
-        val records = ChunkBlockMarkRecords()
+        val records = ChunkBlockMarkRecords { it == "white_bed" }
 
         fun readMark(material: String = "stone"): BlockMark {
             val result = records.read(container, key, material) as BlockMarkReadResult.Marked
@@ -215,6 +293,12 @@ internal class ChunkBlockMarkRecordsTest {
         ): StoredMarkSetResult = records.recordPlacement(container, key, material, newAttribution, expectedMark)
 
         fun clear(expectedMark: BlockMark): ClearBlockMarkResult = records.clearBlockMark(container, key, expectedMark)
+
+        fun edit(
+            material: String,
+            expectedMark: BlockMark?,
+            edit: BlockMarkEdit,
+        ): BlockMarkEditResult.Stored = records.editBlockMark(container, key, material, expectedMark, edit)
 
         fun setMark() {
             assertEquals(

@@ -5,18 +5,22 @@ package ru.h1karo.sharecontrol.paper
 
 import io.papermc.paper.command.brigadier.BasicCommand
 import io.papermc.paper.command.brigadier.CommandSourceStack
+import org.bukkit.FluidCollisionMode
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.command.RootCommand
+import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
 import ru.h1karo.sharecontrol.messages.MessageChannel
 import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.RenderedMessage
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.blocks.position
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
+import ru.h1karo.sharecontrol.paper.command.BlockCommandContext
+import ru.h1karo.sharecontrol.paper.command.BlockCommandTarget
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import java.util.Locale
 
@@ -72,8 +76,25 @@ private class PaperCommandContext(
     private val access: PaperAccess,
     override val locale: Locale,
     private val canDeliver: () -> Boolean,
-) : CommandContext {
+) : BlockCommandContext {
     override fun hasPermission(permission: String): Boolean = access.hasCommandPermission(sender, permission)
+
+    override fun findBlockTarget(): BlockCommandTarget {
+        val player = sender as? Player ?: return BlockCommandTarget.NoPlayer
+        val block = player.getTargetBlockExact(BLOCK_COMMAND_REACH, FluidCollisionMode.NEVER)
+        val material = block?.type
+        return if (block == null || material == null || material.isAir) {
+            BlockCommandTarget.NoBlock
+        } else {
+            BlockCommandTarget.Found(
+                position = block.position(),
+                worldName = block.world.name,
+                materialKey = material.key.key,
+                actorName = player.name,
+                actor = BlockAttribution(player.uniqueId),
+            )
+        }
+    }
 
     override fun reply(message: String) {
         if (!canDeliver()) {
@@ -99,5 +120,9 @@ private class PaperCommandContext(
         }
 
         deliverMessage(RenderedMessage(message, MessageChannel.CHAT), sender, plugin.logger)
+    }
+
+    private companion object {
+        const val BLOCK_COMMAND_REACH = 5
     }
 }

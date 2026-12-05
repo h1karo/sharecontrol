@@ -5,22 +5,27 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.NamespacedKey
 import org.bukkit.persistence.PersistentDataContainer
-import org.bukkit.persistence.PersistentDataType
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkEdit
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
 import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
-import java.util.UUID
+import ru.h1karo.sharecontrol.paper.blocks.ChunkMarkData.StoredRecord
 
 /** Conditional per-coordinate PDC record operations shared by Paper block-mark callers. */
-internal class ChunkBlockMarkRecords {
+internal class ChunkBlockMarkRecords(
+    private val isMultipart: (String) -> Boolean,
+) {
+    private val data = ChunkMarkData()
+
     fun read(
         container: PersistentDataContainer,
         key: NamespacedKey,
         observedMaterialKey: String,
     ): BlockMarkReadResult =
-        when (val record = readRecord(container, key)) {
+        when (val record = data.read(container, key)) {
             StoredRecord.Empty -> {
                 BlockMarkReadResult.Unmarked
             }
@@ -44,9 +49,9 @@ internal class ChunkBlockMarkRecords {
         observedMaterialKey: String,
         attribution: BlockAttribution,
     ): StoredMarkSetResult =
-        when (val record = readRecord(container, key)) {
+        when (val record = data.read(container, key)) {
             StoredRecord.Empty -> {
-                writeRecord(container, key, observedMaterialKey, attribution, previousBytes = null)
+                writePlacement(container, key, observedMaterialKey, attribution, previousBytes = null)
             }
 
             StoredRecord.Unavailable -> {
@@ -69,16 +74,88 @@ internal class ChunkBlockMarkRecords {
         attribution: BlockAttribution,
         expectedMark: BlockMark?,
     ): StoredMarkSetResult {
-        val record = readRecord(container, key)
+        val record = data.read(container, key)
         if (record == StoredRecord.Unavailable) {
             return StoredMarkSetResult.Unavailable
         }
 
         val previous = record as? StoredRecord.Available
         return if (previous?.mark == expectedMark) {
-            writeRecord(container, key, observedMaterialKey, attribution, previous?.encoded)
+            writePlacement(container, key, observedMaterialKey, attribution, previous?.encoded)
         } else {
             StoredMarkSetResult.MaterialChanged
+        }
+    }
+
+    fun editBlockMark(
+        container: PersistentDataContainer,
+        key: NamespacedKey,
+        observedMaterialKey: String,
+        expectedMark: BlockMark?,
+        edit: BlockMarkEdit,
+    ): BlockMarkEditResult.Stored {
+        val record = data.read(container, key)
+        val previous = record as? StoredRecord.Available
+
+        return when {
+            record == StoredRecord.Unavailable -> {
+                BlockMarkEditResult.Unavailable
+            }
+
+            previous?.mark != expectedMark -> {
+                BlockMarkEditResult.RecordChanged
+            }
+
+            concernsMultipartBlock(observedMaterialKey, expectedMark) -> {
+                BlockMarkEditResult.MultiPosition
+            }
+
+            else -> {
+                when (edit) {
+                    is BlockMarkEdit.Mark -> mark(container, key, observedMaterialKey, edit.attribution, previous)
+                    BlockMarkEdit.Clear -> unmark(container, key, previous)
+                }
+            }
+        }
+    }
+
+    private fun concernsMultipartBlock(
+        observedMaterialKey: String,
+        expectedMark: BlockMark?,
+    ): Boolean = isMultipart(observedMaterialKey) || expectedMark?.materialKey?.let(isMultipart) == true
+
+    private fun mark(
+        container: PersistentDataContainer,
+        key: NamespacedKey,
+        materialKey: String,
+        attribution: BlockAttribution,
+        previous: StoredRecord.Available?,
+    ): BlockMarkEditResult.Stored {
+        if (previous?.mark?.materialKey == materialKey) {
+            return BlockMarkEditResult.Unchanged
+        }
+
+        val mark = data.write(container, key, materialKey, attribution, previous?.encoded)
+        return if (mark == null) {
+            BlockMarkEditResult.Unavailable
+        } else {
+            BlockMarkEditResult.Changed(previous?.mark, mark)
+        }
+    }
+
+    private fun unmark(
+        container: PersistentDataContainer,
+        key: NamespacedKey,
+        previous: StoredRecord.Available?,
+    ): BlockMarkEditResult.Stored {
+        if (previous == null) {
+            return BlockMarkEditResult.Unchanged
+        }
+
+        return if (data.remove(container, key, previous.encoded) == ClearBlockMarkResult.Cleared) {
+            BlockMarkEditResult.Changed(previous.mark, null)
+        } else {
+            BlockMarkEditResult.Unavailable
         }
     }
 
@@ -99,7 +176,7 @@ internal class ChunkBlockMarkRecords {
         key: NamespacedKey,
         matches: (BlockMark) -> Boolean,
     ): ClearBlockMarkResult =
-        when (val record = readRecord(container, key)) {
+        when (val record = data.read(container, key)) {
             StoredRecord.Empty -> {
                 ClearBlockMarkResult.AlreadyUnmarked
             }
@@ -110,111 +187,23 @@ internal class ChunkBlockMarkRecords {
 
             is StoredRecord.Available -> {
                 if (matches(record.mark)) {
-                    removeRecord(container, key, record.encoded)
+                    data.remove(container, key, record.encoded)
                 } else {
                     ClearBlockMarkResult.MaterialMismatch
                 }
             }
         }
 
-    private fun readRecord(
-        container: PersistentDataContainer,
-        key: NamespacedKey,
-    ): StoredRecord =
-        when {
-            !container.has(key) -> {
-                StoredRecord.Empty
-            }
-
-            !container.has(key, PersistentDataType.BYTE_ARRAY) -> {
-                StoredRecord.Unavailable
-            }
-
-            else -> {
-                val encoded = container.get(key, PersistentDataType.BYTE_ARRAY)
-                when (val decoded = encoded?.let(BlockMarkCodec::decode)) {
-                    is BlockMarkCodec.DecodeResult.Decoded -> StoredRecord.Available(decoded.mark, encoded)
-
-                    BlockMarkCodec.DecodeResult.Malformed,
-                    BlockMarkCodec.DecodeResult.UnsupportedVersion,
-                    null,
-                    -> StoredRecord.Unavailable
-                }
-            }
-        }
-
-    private fun writeRecord(
+    private fun writePlacement(
         container: PersistentDataContainer,
         key: NamespacedKey,
         materialKey: String,
         attribution: BlockAttribution,
         previousBytes: ByteArray?,
-    ): StoredMarkSetResult {
-        val encoded = BlockMarkCodec.encode(BlockMark(materialKey, attribution, UUID.randomUUID()))
-        return try {
-            container.set(key, PersistentDataType.BYTE_ARRAY, encoded)
+    ): StoredMarkSetResult =
+        if (data.write(container, key, materialKey, attribution, previousBytes) != null) {
             StoredMarkSetResult.Marked
-        } catch (_: RuntimeException) {
-            restoreAfterWriteFailure(container, key, encoded, previousBytes)
+        } else {
             StoredMarkSetResult.Unavailable
         }
-    }
-
-    private fun restoreAfterWriteFailure(
-        container: PersistentDataContainer,
-        key: NamespacedKey,
-        attemptedBytes: ByteArray,
-        previousBytes: ByteArray?,
-    ) {
-        try {
-            val current = container.get(key, PersistentDataType.BYTE_ARRAY)
-            if (current?.contentEquals(attemptedBytes) == true) {
-                if (previousBytes == null) {
-                    container.remove(key)
-                } else {
-                    container.set(key, PersistentDataType.BYTE_ARRAY, previousBytes)
-                }
-            }
-        } catch (_: RuntimeException) {
-            // Report the record as unavailable and retain any bytes the container kept.
-        }
-    }
-
-    private fun removeRecord(
-        container: PersistentDataContainer,
-        key: NamespacedKey,
-        encoded: ByteArray,
-    ): ClearBlockMarkResult =
-        try {
-            container.remove(key)
-            ClearBlockMarkResult.Cleared
-        } catch (_: RuntimeException) {
-            restoreRecord(container, key, encoded)
-            ClearBlockMarkResult.Unavailable
-        }
-
-    private fun restoreRecord(
-        container: PersistentDataContainer,
-        key: NamespacedKey,
-        encoded: ByteArray,
-    ) {
-        try {
-            if (!container.has(key)) {
-                container.set(key, PersistentDataType.BYTE_ARRAY, encoded)
-            }
-        } catch (_: RuntimeException) {
-            // Keep the record unavailable when the restore cannot be confirmed.
-        }
-    }
-
-    private sealed interface StoredRecord {
-        data object Empty : StoredRecord
-
-        data class Available(
-            val mark: BlockMark,
-            val encoded: ByteArray,
-        ) : StoredRecord
-
-        data object Unavailable : StoredRecord
-    }
 }

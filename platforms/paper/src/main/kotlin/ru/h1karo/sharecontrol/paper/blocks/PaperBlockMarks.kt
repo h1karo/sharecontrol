@@ -4,17 +4,28 @@
 package ru.h1karo.sharecontrol.paper.blocks
 
 import com.google.inject.Inject
+import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.Server
 import org.bukkit.World
+import org.bukkit.block.data.Bisected
+import org.bukkit.block.data.type.Bed
+import org.bukkit.block.data.type.Chest
+import org.bukkit.block.data.type.Piston
+import org.bukkit.block.data.type.Stairs
+import org.bukkit.block.data.type.TechnicalPiston
+import org.bukkit.block.data.type.TrapDoor
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkEdit
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
+import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
 
 /** Resolves block positions to chunk PDC records and checks the live material before writes. */
@@ -23,9 +34,10 @@ internal class PaperBlockMarks
     constructor(
         plugin: JavaPlugin,
         private val server: Server,
+        private val pending: PendingBlockChanges,
     ) : BlockMarks {
         private val keyFactory = BlockMarkKeyFactory(plugin)
-        private val records = ChunkBlockMarkRecords()
+        private val records = ChunkBlockMarkRecords(::hasMultiplePositions)
 
         override fun read(
             position: BlockPosition,
@@ -43,9 +55,34 @@ internal class PaperBlockMarks
             observedMaterialKey: String,
             attribution: BlockAttribution,
         ): StoredMarkSetResult =
-            writeForMaterial(position, observedMaterialKey) { container, key ->
+            writeForMaterial(
+                position,
+                observedMaterialKey,
+                StoredMarkSetResult.Unavailable,
+                StoredMarkSetResult.MaterialChanged,
+            ) { container, key ->
                 records.setBlockMark(container, key, observedMaterialKey, attribution)
             }
+
+        override fun editBlockMark(
+            position: BlockPosition,
+            observedMaterialKey: String,
+            expectedMark: BlockMark?,
+            edit: BlockMarkEdit,
+        ): BlockMarkEditResult.Stored {
+            if (pending.contains(position)) {
+                return BlockMarkEditResult.RecordChanged
+            }
+
+            return writeForMaterial(
+                position,
+                observedMaterialKey,
+                BlockMarkEditResult.Unavailable,
+                BlockMarkEditResult.MaterialChanged,
+            ) { container, key ->
+                records.editBlockMark(container, key, observedMaterialKey, expectedMark, edit)
+            }
+        }
 
         override fun recordPlacement(
             position: BlockPosition,
@@ -53,7 +90,12 @@ internal class PaperBlockMarks
             attribution: BlockAttribution,
             expectedMark: BlockMark?,
         ): StoredMarkSetResult =
-            writeForMaterial(position, observedMaterialKey) { container, key ->
+            writeForMaterial(
+                position,
+                observedMaterialKey,
+                StoredMarkSetResult.Unavailable,
+                StoredMarkSetResult.MaterialChanged,
+            ) { container, key ->
                 records.recordPlacement(container, key, observedMaterialKey, attribution, expectedMark)
             }
 
@@ -101,14 +143,16 @@ internal class PaperBlockMarks
                 ?.persistentDataContainer
         }
 
-        private fun writeForMaterial(
+        private fun <T> writeForMaterial(
             position: BlockPosition,
             observedMaterialKey: String,
-            write: (PersistentDataContainer, NamespacedKey) -> StoredMarkSetResult,
-        ): StoredMarkSetResult =
+            unavailable: T,
+            materialChanged: T,
+            write: (PersistentDataContainer, NamespacedKey) -> T,
+        ): T =
             try {
-                val world = server.getWorld(position.world.value) ?: return StoredMarkSetResult.Unavailable
-                val container = container(world, position) ?: return StoredMarkSetResult.Unavailable
+                val world = server.getWorld(position.world.value) ?: return unavailable
+                val container = container(world, position) ?: return unavailable
                 val materialKey =
                     world
                         .getBlockAt(position.x, position.y, position.z)
@@ -116,10 +160,10 @@ internal class PaperBlockMarks
                 if (materialKey == observedMaterialKey) {
                     write(container, keyFactory.forPosition(position))
                 } else {
-                    StoredMarkSetResult.MaterialChanged
+                    materialChanged
                 }
             } catch (_: RuntimeException) {
-                StoredMarkSetResult.Unavailable
+                unavailable
             }
 
         private companion object {
@@ -135,4 +179,17 @@ private class BlockMarkKeyFactory(
             plugin,
             "block_mark_${position.x}_${position.y}_${position.z}",
         )
+}
+
+private fun hasMultiplePositions(materialKey: String): Boolean {
+    if (CreativeBlockMaterial.fromKey(materialKey)?.multipart == true) {
+        return true
+    }
+
+    val material = Material.matchMaterial(materialKey)?.takeIf(Material::isBlock)
+    return when (material?.createBlockData()) {
+        is Stairs, is TrapDoor -> false
+        is Bed, is Bisected, is Chest, is Piston, is TechnicalPiston -> true
+        else -> false
+    }
 }
