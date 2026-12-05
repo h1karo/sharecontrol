@@ -3,16 +3,20 @@
 
 package ru.h1karo.sharecontrol.updates
 
+data class PlatformVersion(
+    val type: String,
+    val version: String,
+)
+
 data class TestedEnvironment(
     val minecraftVersion: String,
-    val paperBuild: Int,
+    val platform: PlatformVersion,
     val javaRuntime: String,
 )
 
 class Artifact(
     val file: String,
     val sha256: String,
-    val platform: String,
     val minimumJava: Int,
     testedEnvironments: List<TestedEnvironment>,
 ) {
@@ -28,13 +32,17 @@ class Release(
 }
 
 data class SelectionInput(
-    val platform: String,
+    val platform: PlatformVersion,
     val minecraftVersion: String,
-    val paperBuild: Int,
     val javaFeature: Int,
     val channel: String,
     val installedVersion: String,
 )
+
+private val exactPlatformVersionCompatibility =
+    PlatformVersionCompatibility { testedVersion, runningVersion ->
+        0.takeIf { testedVersion == runningVersion }
+    }
 
 sealed interface SelectionResult {
     data class Update(
@@ -56,18 +64,19 @@ sealed interface SelectionResult {
 internal fun selectRelease(
     input: SelectionInput,
     listings: List<Listing>,
+    platformVersionCompatibility: Map<String, PlatformVersionCompatibility> = emptyMap(),
     manifest: (Listing) -> Release,
 ): SelectionResult {
     val installed = ProductVersion.parse(input.installedVersion)
+    val versionCompatibility =
+        platformVersionCompatibility[input.platform.type] ?: exactPlatformVersionCompatibility
     val candidates = listings.map { listing -> listing.stableVersion() to listing }
     val newestFirst = compareByDescending<Pair<ProductVersion, Listing>> { it.first }.thenBy { it.second.tag }
 
     for ((version, listing) in candidates.sortedWith(newestFirst)) {
         val release = manifest(listing)
-
-        val matching = release.artifacts.filter { release.channel == input.channel && it.matches(input) }
-        require(matching.size <= 1) { "Ambiguous artifacts in ${listing.tag}" }
-        val artifact = matching.singleOrNull() ?: continue
+        release.validatePlatformVersions(platformVersionCompatibility)
+        val artifact = release.preferredArtifact(input, versionCompatibility, listing.tag) ?: continue
 
         return if (version > installed) {
             SelectionResult.Update(release.version, artifact)
@@ -79,6 +88,14 @@ internal fun selectRelease(
     return SelectionResult.NoCompatibleBuild
 }
 
+private fun Release.validatePlatformVersions(policies: Map<String, PlatformVersionCompatibility>) {
+    for (artifact in artifacts) {
+        for (environment in artifact.testedEnvironments) {
+            policies[environment.platform.type]?.validateTestedVersion(environment.platform.version)
+        }
+    }
+}
+
 private fun Listing.stableVersion(): ProductVersion {
     require(tag.startsWith("v")) { "Invalid product tag: $tag" }
     val version = ProductVersion.parse(tag.substring(1))
@@ -86,12 +103,37 @@ private fun Listing.stableVersion(): ProductVersion {
     return version
 }
 
-private fun Artifact.matches(input: SelectionInput): Boolean {
-    if (platform != input.platform || minimumJava > input.javaFeature) {
-        return false
+private fun Release.preferredArtifact(
+    input: SelectionInput,
+    versionCompatibility: PlatformVersionCompatibility,
+    tag: String,
+): Artifact? {
+    if (channel != input.channel) {
+        return null
     }
 
-    return testedEnvironments.any { environment ->
-        environment.minecraftVersion == input.minecraftVersion && environment.paperBuild == input.paperBuild
+    val ranked =
+        artifacts.mapNotNull { artifact ->
+            artifact.rank(input, versionCompatibility)?.let { rank -> artifact to rank }
+        }
+    val bestRank = ranked.maxOfOrNull { (_, rank) -> rank }
+    val best = ranked.filter { (_, rank) -> rank == bestRank }
+    require(best.size <= 1) { "Ambiguous artifacts in $tag" }
+    return best.singleOrNull()?.first
+}
+
+private fun Artifact.rank(
+    input: SelectionInput,
+    versionCompatibility: PlatformVersionCompatibility,
+): Int? {
+    if (minimumJava > input.javaFeature) {
+        return null
     }
+
+    return testedEnvironments
+        .filter { environment ->
+            environment.minecraftVersion == input.minecraftVersion && environment.platform.type == input.platform.type
+        }.mapNotNull { environment ->
+            versionCompatibility.rank(environment.platform.version, input.platform.version)
+        }.maxOrNull()
 }

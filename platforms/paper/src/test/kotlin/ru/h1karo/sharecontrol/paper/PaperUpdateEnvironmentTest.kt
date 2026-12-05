@@ -8,6 +8,7 @@ import net.kyori.adventure.key.Key
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import java.lang.reflect.Proxy
 import java.util.OptionalInt
@@ -24,9 +25,8 @@ internal class PaperUpdateEnvironmentTest {
 
         assertEquals(
             SelectionInput(
-                platform = "paper",
+                platform = PlatformVersion(type = "paper", version = "273"),
                 minecraftVersion = "26.3",
-                paperBuild = 273,
                 javaFeature = 25,
                 channel = "stable",
                 installedVersion = "3.0.0-dev",

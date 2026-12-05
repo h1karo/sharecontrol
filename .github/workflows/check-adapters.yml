@@ -54,7 +54,63 @@ jobs:
           ADAPTER: ${{ matrix.id }}
           CHECK_SHARED: ${{ matrix.checkShared }}
           RELEASE_VERSION: ${{ inputs.release-version }}
+          JAR_NAME: ${{ matrix.jar }}
         run: bash .github/scripts/release/verify.sh
+      - name: Prepare and check the verified adapter release manifest
+        if: inputs.release-version != ''
+        env:
+          RELEASE_VERSION: ${{ inputs.release-version }}
+          JAR: ${{ github.workspace }}/platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
+          EVIDENCE: ${{ runner.temp }}/${{ matrix.jar }}.evidence.json
+          MANIFEST: ${{ runner.temp }}/${{ matrix.jar }}.manifest.json
+        run: |
+          node .github/scripts/release/manifest.mjs "$RELEASE_VERSION" "$EVIDENCE" "$JAR" "$MANIFEST"
+          SHARECONTROL_RELEASE_MANIFEST="$MANIFEST" \
+          SHARECONTROL_RELEASE_EVIDENCE="$EVIDENCE" \
+          SHARECONTROL_RELEASE_JAR="$JAR" \
+            ./gradlew :updates:test --rerun --tests '*ReleasePlatformManifestTest.generatedReleaseManifestSelectsTheVerifiedJar'
+      - name: Test the synthetic rehearsal with expanded live coverage
+        if: github.event_name == 'pull_request' && inputs.release-version != '' && matrix.id == 'paper'
+        env:
+          RELEASE_VERSION: ${{ inputs.release-version }}
+        run: |
+          # Give the real generator a default catalog that requires a second server run.
+          # The single-version rehearsal must succeed using its own catalog.
+          rehearsal_repo="$RUNNER_TEMP/rehearsal-repo"
+          mkdir -p "$rehearsal_repo/.github/scripts/release" "$rehearsal_repo/scripts" "$rehearsal_repo/platforms"
+          cp .github/scripts/release/manifest.mjs "$rehearsal_repo/.github/scripts/release/"
+          cp -R scripts/release "$rehearsal_repo/scripts/"
+          cd "$rehearsal_repo"
+          cat > platforms/adapters.json <<'EOF'
+          [{"id":"paper","jar":"ShareControl-Paper26.3.jar","java":25,"versions":["26.3","26.4"]}]
+          EOF
+          synthetic_directory="$RUNNER_TEMP/synthetic-release"
+          mkdir -p "$synthetic_directory"
+          synthetic_jar="$synthetic_directory/ShareControl-Paper26.3.jar"
+          synthetic_evidence="$synthetic_directory/sharecontrol-evidence.json"
+          synthetic_manifest="$synthetic_directory/sharecontrol-release.json"
+          synthetic_catalog="$synthetic_directory/adapters.json"
+          printf sample > "$synthetic_jar"
+          synthetic_digest=$(sha256sum "$synthetic_jar" | cut -d' ' -f1)
+          cat > "$synthetic_catalog" <<'EOF'
+          [
+            {
+              "id": "paper",
+              "jar": "ShareControl-Paper26.3.jar",
+              "java": 25,
+              "minimumJava": 25,
+              "versions": ["26.3"]
+            }
+          ]
+          EOF
+          cat > "$synthetic_evidence" <<EOF
+          {"version":"$RELEASE_VERSION","file":"ShareControl-Paper26.3.jar","sha256":"$synthetic_digest","testedEnvironments":[{"minecraftVersion":"26.3","platform":{"type":"paper","version":"265"},"javaRuntime":"25.0.5.1+2-LTS"}]}
+          EOF
+          node .github/scripts/release/manifest.mjs "$RELEASE_VERSION" "$synthetic_evidence" "$synthetic_jar" "$synthetic_manifest" --catalog "$synthetic_catalog"
+          SHARECONTROL_RELEASE_MANIFEST="$synthetic_manifest" \
+          SHARECONTROL_RELEASE_EVIDENCE="$synthetic_evidence" \
+          SHARECONTROL_RELEASE_JAR="$synthetic_jar" \
+            "$GITHUB_WORKSPACE/gradlew" -p "$GITHUB_WORKSPACE" :updates:test --rerun --tests '*ReleasePlatformManifestTest.generatedReleaseManifestSelectsTheVerifiedJar'
       - name: Compare the packaged license with the repository license
         env:
           JAR: platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
@@ -82,3 +138,21 @@ jobs:
           TESTED_DIGEST: ${{ steps.verify.outputs.sha256 }}
           ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
         run: test -n "$TESTED_DIGEST" && test "$ARTIFACT_DIGEST" = "$TESTED_DIGEST"
+      - name: Upload adapter release evidence
+        if: inputs.release-version != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.jar }}.evidence.json
+          path: ${{ runner.temp }}/${{ matrix.jar }}.evidence.json
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+      - name: Upload validated adapter release manifest
+        if: inputs.release-version != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.jar }}.manifest.json
+          path: ${{ runner.temp }}/${{ matrix.jar }}.manifest.json
+          archive: false
+          overwrite: true
+          if-no-files-found: error

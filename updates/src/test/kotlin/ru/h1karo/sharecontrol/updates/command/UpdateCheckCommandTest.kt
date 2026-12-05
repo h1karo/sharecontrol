@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.updates.Artifact
+import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.SelectionResult
 import ru.h1karo.sharecontrol.updates.TestedEnvironment
@@ -98,9 +99,8 @@ internal class UpdateCheckCommandTest {
             Artifact(
                 file = "ShareControl-Paper26.3.jar",
                 sha256 = "a".repeat(64),
-                platform = "paper",
                 minimumJava = 25,
-                testedEnvironments = listOf(TestedEnvironment("26.3", 265, "25.0.1")),
+                testedEnvironments = listOf(TestedEnvironment("26.3", INPUT.platform, "25.0.1")),
             )
         val outcomes =
             listOf(
@@ -189,9 +189,8 @@ internal class UpdateCheckCommandTest {
     private companion object {
         val INPUT =
             SelectionInput(
-                platform = "paper",
+                platform = PlatformVersion(type = "paper", version = "265"),
                 minecraftVersion = "26.3",
-                paperBuild = 265,
                 javaFeature = 25,
                 channel = "stable",
                 installedVersion = "4.0.0",

@@ -17,6 +17,7 @@ import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
+import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.SelectionResult
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
@@ -252,9 +253,8 @@ internal class UpdatesModuleTest {
     private companion object {
         val INPUT =
             SelectionInput(
-                platform = "paper",
+                platform = PlatformVersion(type = "paper", version = "265"),
                 minecraftVersion = "26.3",
-                paperBuild = 265,
                 javaFeature = 25,
                 channel = "stable",
                 installedVersion = "4.0.0",

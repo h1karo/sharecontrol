@@ -9,7 +9,7 @@ import { readAdapters, validateAdapters } from '../../../scripts/release/adapter
 import { changedPaths, selectAdapters, validateAdapterInventory } from './adapter-matrix.mjs';
 
 const scriptPath = fileURLToPath(new URL('./adapter-matrix.mjs', import.meta.url));
-const paper = { id: 'paper', jar: 'ShareControl-Paper26.3.jar', java: 25, versions: ['26.3'] };
+const paper = { id: 'paper', jar: 'ShareControl-Paper26.3.jar', java: 25, minimumJava: 25, versions: ['26.3'] };
 const velocity = { id: 'velocity', jar: 'ShareControl-Velocity.jar', java: 25, versions: ['1.21.4', '1.21.5'] };
 
 function runGit(cwd, ...args) {
@@ -71,7 +71,16 @@ test('validates catalog structure, safe names, collisions, and supported version
     assert.throws(() => validateAdapters([paper, { ...paper, id: 'paper2' }]), /duplicate JAR filename/);
     assert.throws(() => validateAdapters([paper, { ...paper, jar: 'ShareControl-Other.jar' }]), /duplicate adapter id/);
     assert.throws(() => validateAdapters([{ ...paper, java: 25.5 }]), /invalid Java version/);
-    assert.throws(() => validateAdapters([{ ...paper, extra: true }]), /exactly id, jar, java, and versions/);
+    assert.throws(() => validateAdapters([{ ...paper, minimumJava: 26 }]), /invalid minimumJava/);
+    assert.throws(() => validateAdapters([{ ...paper, extra: true }]), /requires id, jar, java and versions/);
+});
+
+test('allows an adapter to declare the platform types it can verify', () => {
+    const adapter = { ...paper, id: 'legacy', platforms: ['paper', 'fabric'] };
+    assert.deepEqual(validateAdapters([adapter]), [adapter]);
+    for (const platforms of [null, [], ['Bad ID'], ['paper', 'paper']]) {
+        assert.throws(() => validateAdapters([{ ...adapter, platforms }]), /distinct platform identifiers/);
+    }
 });
 
 test('all mode selects every adapter and runs shared checks once on the first row', () => {

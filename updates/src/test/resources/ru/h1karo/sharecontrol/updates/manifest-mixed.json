@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "version": "1.2.3",
+  "channel": "stable",
+  "artifacts": [
+    {
+      "file": "ShareControl-Paper26.3.jar",
+      "sha256": "af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf",
+      "minimumJava": 25,
+      "testedEnvironments": [
+        {
+          "minecraftVersion": "26.3",
+          "platform": {
+            "type": "paper",
+            "version": "265"
+          },
+          "javaRuntime": "25.0.5.1+2-LTS"
+        }
+      ]
+    },
+    {
+      "file": "ShareControl-Fabric26.4.jar",
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "minimumJava": 25,
+      "testedEnvironments": [
+        {
+          "minecraftVersion": "26.4",
+          "platform": {
+            "type": "fabric",
+            "version": "0.17.2"
+          },
+          "javaRuntime": "25.0.5.1+2-LTS"
+        }
+      ]
+    },
+    {
+      "file": "ShareControl-Quilt26.3.jar",
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "minimumJava": 25,
+      "testedEnvironments": [
+        {
+          "minecraftVersion": "26.3",
+          "platform": {
+            "type": "quilt",
+            "version": "0.28.1"
+          },
+          "javaRuntime": "25.0.5.1+2-LTS"
+        }
+      ]
+    }
+  ]
+}
