@@ -1,0 +1,363 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.event.profiles
+
+import com.google.inject.AbstractModule
+import com.google.inject.Guice
+import com.google.inject.multibindings.Multibinder
+import net.kyori.adventure.text.Component
+import org.bukkit.GameMode
+import org.bukkit.World
+import org.bukkit.entity.Player
+import org.bukkit.event.Event
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.HandlerList
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerGameModeChangeEvent
+import org.bukkit.event.player.PlayerGameModeChangeEvent.Cause
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.InventoryView
+import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.PlayerInventory
+import org.bukkit.plugin.EventExecutor
+import org.bukkit.plugin.Plugin
+import org.bukkit.plugin.RegisteredListener
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.core.access.ActionPermission
+import ru.h1karo.sharecontrol.core.context.PlayerMode
+import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
+import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
+import ru.h1karo.sharecontrol.core.profiles.ProfileRead
+import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
+import ru.h1karo.sharecontrol.core.profiles.ProfileWrite
+import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.access.PermissionProvider
+import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
+import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
+import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
+import java.lang.reflect.Proxy
+import java.util.Locale
+import java.util.UUID
+import java.util.logging.Logger
+
+internal class ProfileModeListenerTest {
+    @Test
+    fun lateNeighborCancellationRestoresTheRecordAndLeavesTheLiveProfileUntouched() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            val original = fixture.records.saved
+            val neighbor =
+                object : Listener {
+                    @EventHandler(priority = EventPriority.MONITOR)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        event.isCancelled = true
+                    }
+                }
+            fixture.events.register(neighbor)
+
+            assertFalse(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
+            assertNotNull(fixture.records.saved?.transition)
+            fixture.runNextTick()
+
+            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertEquals(original, fixture.records.saved)
+            assertEquals(INITIAL_LEVEL, fixture.level)
+            assertEquals(INITIAL_SLOT, fixture.slot)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(0, fixture.inventoryWrites)
+            assertFalse(fixture.profiles.state(fixture.player.uniqueId).pendingOrQuarantined)
+        }
+    }
+
+    @Test
+    fun worldFallbackUsesRegularProfileTransitionWithoutTheSurvivalGrant() {
+        ModeFixture(GameMode.CREATIVE).use { fixture ->
+            assertFalse(fixture.changeMode(GameMode.SURVIVAL, Cause.COMMAND))
+            assertEquals(GameMode.CREATIVE, fixture.mode)
+            assertEquals(1, fixture.records.writes)
+
+            fixture.enterRestrictedWorld()
+            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertTrue(fixture.profiles.state(fixture.player.uniqueId).pendingOrQuarantined)
+            fixture.runNextTick()
+
+            val completed = checkNotNull(fixture.records.saved)
+            assertEquals(PlayerMode.SURVIVAL, completed.activeMode)
+            assertNull(completed.transition)
+            val creative = completed.inactive.getValue(PlayerMode.CREATIVE)
+            assertEquals(INITIAL_LEVEL, creative.level)
+            assertEquals(INITIAL_SLOT, creative.selectedSlot)
+            assertEquals(INITIAL_EXPERIENCE, creative.totalExperience)
+            assertEquals(0, fixture.level)
+            assertEquals(0, fixture.slot)
+            assertEquals(0, fixture.experience)
+            assertEquals(1, fixture.inventoryWrites)
+            assertTrue(fixture.profiles.state(fixture.player.uniqueId).usableProfile)
+        }
+    }
+
+    @Test
+    fun refusesCreativeInARestrictedWorldBeforeWritingTheJournal() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            val original = fixture.records.saved
+            fixture.enterRestrictedWorld()
+
+            assertFalse(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
+            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertEquals(original, fixture.records.saved)
+            assertEquals(1, fixture.records.writes)
+            assertEquals(0, fixture.inventoryWrites)
+        }
+    }
+
+    private companion object {
+        const val INITIAL_LEVEL = 7
+        const val INITIAL_SLOT = 3
+        const val INITIAL_EXPERIENCE = 91
+        const val INVENTORY_SIZE = 41
+    }
+
+    private class ModeFixture(
+        initialMode: GameMode,
+    ) : AutoCloseable {
+        val records = MemoryProfiles()
+        val events = TestProfileEvents()
+        private val logger = Logger.getAnonymousLogger()
+        private val playerId: UUID = UUID.randomUUID()
+        val profiles = ProfileCoordinator(records, logger)
+        private val queue = ArrayDeque<() -> Unit>()
+        var mode = initialMode
+            private set
+        var level = INITIAL_LEVEL
+            private set
+        var slot = INITIAL_SLOT
+            private set
+        var inventoryWrites = 0
+            private set
+        private var items = arrayOfNulls<ItemStack>(INVENTORY_SIZE)
+        private var progress = 0f
+        var experience = INITIAL_EXPERIENCE
+            private set
+        private var world = world("ordinary")
+        private val inventory =
+            proxy(PlayerInventory::class.java) { method, args ->
+                when (method) {
+                    "getSize" -> items.size
+                    "getContents" -> items.copyOf()
+                    "setContents" -> replaceInventory(args.single())
+                    "getHeldItemSlot" -> slot
+                    "setHeldItemSlot" -> slot = args.single() as Int
+                    else -> error("Unexpected inventory call: $method")
+                }
+            }
+        private val emptyTop =
+            proxy(Inventory::class.java) { method, _ ->
+                check(method == "getContents") { "Unexpected top inventory call: $method" }
+                emptyArray<ItemStack>()
+            }
+        private val view =
+            proxy(InventoryView::class.java) { method, _ ->
+                when (method) {
+                    "getCursor" -> null
+                    "getTopInventory" -> emptyTop
+                    else -> error("Unexpected inventory view call: $method")
+                }
+            }
+        val player: Player =
+            proxy(Player::class.java) { method, args ->
+                when (method) {
+                    "getUniqueId" -> playerId
+                    "getGameMode" -> mode
+                    "setGameMode" -> changeMode(args.single() as GameMode, Cause.PLUGIN)
+                    "getWorld" -> world
+                    "getInventory" -> inventory
+                    "getOpenInventory" -> view
+                    "getLevel" -> level
+                    "setLevel" -> level = args.single() as Int
+                    "getExp" -> progress
+                    "setExp" -> progress = args.single() as Float
+                    "getTotalExperience" -> experience
+                    "setTotalExperience" -> experience = args.single() as Int
+                    "getActivePotionEffects" -> emptyList<Any>()
+                    "locale" -> Locale.ENGLISH
+                    "closeInventory", "sendMessage" -> Unit
+                    else -> error("Unexpected player call: $method")
+                }
+            }
+
+        init {
+            val settings = WorldPolicySettings()
+            settings.current =
+                WorldPolicyConfigReader().read(
+                    """
+                    config-version: 1
+                    defaults: {}
+                    worlds:
+                      restricted:
+                        creative-admission: false
+                    """.trimIndent(),
+                )
+            val access =
+                PaperAccess(
+                    PermissionProvider { _, node -> node != ProfilePermissions.forMode(PlayerMode.SURVIVAL).node },
+                    object : PermissionRegistrar {
+                        override fun register(action: ActionPermission) = Unit
+
+                        override fun unregister(permissionNode: String) = Unit
+                    },
+                )
+            PlayerMode.entries.map(ProfilePermissions::forMode).forEach(access::register)
+
+            val modes =
+                ProfileModeListener(profiles, settings, access, messages(), logger) { _, task ->
+                    queue.addLast(task)
+                }
+            events.register(modes)
+            events.dispatch(PlayerJoinEvent(player, Component.empty()))
+        }
+
+        fun changeMode(
+            requested: GameMode,
+            cause: Cause,
+        ): Boolean {
+            val event = PlayerGameModeChangeEvent(player, requested, cause, null)
+            events.dispatch(event)
+            if (!event.isCancelled) {
+                mode = requested
+            }
+
+            return !event.isCancelled
+        }
+
+        fun enterRestrictedWorld() {
+            val from = world
+            world = world("restricted")
+            events.dispatch(PlayerChangedWorldEvent(player, from))
+        }
+
+        fun runNextTick() {
+            queue.removeFirst().invoke()
+        }
+
+        override fun close() {
+            events.close()
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun replaceInventory(contents: Any?) {
+            items = (contents as Array<ItemStack?>).copyOf()
+            inventoryWrites++
+        }
+
+        private fun world(name: String): World {
+            val id = UUID.randomUUID()
+            return proxy(World::class.java) { method, _ ->
+                when (method) {
+                    "getUID" -> id
+                    "getName" -> name
+                    else -> error("Unexpected world call: $method")
+                }
+            }
+        }
+
+        private fun messages(): MessageService {
+            val injector =
+                Guice.createInjector(
+                    MessagesModule(),
+                    object : AbstractModule() {
+                        override fun configure() {
+                            bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
+                            Multibinder
+                                .newSetBinder(binder(), MessageDomain::class.java)
+                                .addBinding()
+                                .toInstance(ProfileMessages.domain)
+                        }
+                    },
+                )
+            injector.getInstance(MessagesLifecycle::class.java).start()
+            return injector.getInstance(MessageService::class.java)
+        }
+    }
+
+    private class MemoryProfiles : PlayerProfiles {
+        var saved: ProfileRecord? = null
+            private set
+        var writes = 0
+            private set
+
+        override fun read(playerId: UUID): ProfileRead = saved?.let { ProfileRead.Valid(it) } ?: ProfileRead.Missing
+
+        override fun write(
+            playerId: UUID,
+            record: ProfileRecord,
+        ): ProfileWrite {
+            saved = record
+            writes++
+            return ProfileWrite.WRITTEN
+        }
+
+        override fun quarantine(playerId: UUID): ProfileWrite = error("Unexpected quarantine for $playerId")
+    }
+}
+
+private class TestProfileEvents : AutoCloseable {
+    private val plugin = proxy(Plugin::class.java) { method, _ -> error("Unexpected plugin call: $method") }
+    private val listeners = mutableListOf<Listener>()
+
+    fun register(listener: Listener) {
+        listeners += listener
+        for (method in listener.javaClass.methods) {
+            val handler = method.getAnnotation(EventHandler::class.java) ?: continue
+            val eventType = method.parameterTypes.single().asSubclass(Event::class.java)
+            val handlers = eventType.getMethod("getHandlerList").invoke(null) as HandlerList
+            handlers.register(
+                RegisteredListener(
+                    listener,
+                    EventExecutor.create(method, eventType),
+                    handler.priority,
+                    plugin,
+                    handler.ignoreCancelled,
+                ),
+            )
+        }
+    }
+
+    fun dispatch(event: Event) {
+        for (registration in event.handlers.registeredListeners) {
+            if (registration.plugin === plugin) {
+                registration.callEvent(event)
+            }
+        }
+    }
+
+    override fun close() {
+        listeners.forEach(HandlerList::unregisterAll)
+    }
+}
+
+private fun <T> proxy(
+    type: Class<T>,
+    call: (String, Array<out Any?>) -> Any?,
+): T =
+    type.cast(
+        Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { instance, method, args ->
+            when (method.name) {
+                "hashCode" -> System.identityHashCode(instance)
+                "equals" -> instance === args?.single()
+                else -> call(method.name, args ?: emptyArray())
+            }
+        },
+    )

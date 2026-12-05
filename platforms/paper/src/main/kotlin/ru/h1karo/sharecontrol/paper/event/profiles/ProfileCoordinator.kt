@@ -1,0 +1,387 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.event.profiles
+
+import org.bukkit.GameMode
+import org.bukkit.entity.Player
+import ru.h1karo.sharecontrol.core.profiles.ModeAdmission
+import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
+import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
+import ru.h1karo.sharecontrol.core.profiles.ProfileMode
+import ru.h1karo.sharecontrol.core.profiles.ProfileRead
+import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
+import ru.h1karo.sharecontrol.core.profiles.ProfileRules
+import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
+import ru.h1karo.sharecontrol.core.profiles.ProfileWrite
+import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
+import ru.h1karo.sharecontrol.core.profiles.TransitionPhase
+import java.util.UUID
+import java.util.logging.Level
+import java.util.logging.Logger
+
+/** Owns each online transition on the player event thread. Durable state lives in PlayerProfiles. */
+internal class ProfileCoordinator(
+    private val records: PlayerProfiles,
+    private val logger: Logger,
+) : ProfileAccess {
+    private val sessions = mutableMapOf<UUID, ProfileSession>()
+    private val spectatorRequests = mutableSetOf<Player>()
+
+    override fun state(playerId: UUID): ProfileState {
+        val session = sessions[playerId] ?: return ProfileState(null, false, true)
+        val actual = session.actualMode
+        val ready = session.status == Status.READY && session.activeMode == actual
+        return ProfileState(actual, ready && actual != ProfileMode.SPECTATOR, !ready)
+    }
+
+    /** Consumes the single event emitted by this coordinator's synchronous Spectator request. */
+    fun isQuarantineRequest(
+        player: Player,
+        target: ProfileMode,
+    ): Boolean = target == ProfileMode.SPECTATOR && spectatorRequests.remove(player)
+
+    fun join(player: Player) {
+        val session = ProfileSession(player, records, logger, ::requestSpectator)
+        sessions.put(player.uniqueId, session)?.detached = true
+        session.runOrQuarantine(Unit) {
+            val reconciliation = ProfileReconciliation(session)
+            when (val read = session.read()) {
+                ProfileRead.Missing -> reconciliation.bootstrap()
+                is ProfileRead.Valid -> reconciliation.reconcile(read.record, currentAttempt = false)
+                ProfileRead.Quarantined -> session.restrict(markerSaved = true)
+                else -> session.quarantine("read result ${read.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun quit(player: Player) {
+        val session = sessionFor(player) ?: return
+        try {
+            finish(player)
+        } finally {
+            session.detached = true
+            sessions.remove(player.uniqueId, session)
+        }
+    }
+
+    fun prepare(
+        player: Player,
+        request: ModeAdmission,
+    ): TransitionOutcome {
+        val session = sessionFor(player) ?: return TransitionOutcome.PENDING
+        return when {
+            session.status == Status.QUARANTINED -> TransitionOutcome.QUARANTINED
+            session.status != Status.READY -> TransitionOutcome.PENDING
+            player.world.uid != request.world.value || !request.allowed() -> TransitionOutcome.DENIED
+            else -> session.runOrQuarantine(TransitionOutcome.QUARANTINED) { begin(session, request.requested) }
+        }
+    }
+
+    /** Called after Paper applies a mode change, or before the player's quit save. */
+    fun finish(player: Player) {
+        val session = sessionFor(player) ?: return
+        if (session.status != Status.PENDING) {
+            return
+        }
+
+        session.status = Status.RECONCILING
+        session.runOrQuarantine(Unit) {
+            val read = session.read()
+            if (read is ProfileRead.Valid && read.record.transition != null) {
+                ProfileReconciliation(session).reconcile(read.record, currentAttempt = true)
+            } else {
+                session.quarantine("could not read pending transition")
+            }
+        }
+    }
+
+    private fun begin(
+        session: ProfileSession,
+        requested: ProfileMode,
+    ): TransitionOutcome {
+        val record = (session.read() as? ProfileRead.Valid)?.record
+        val actual = session.actualMode
+        val requiresRecovery = record?.transition != null || record?.quarantine != null
+        return when {
+            record == null -> session.quarantine("profile is unavailable before transition")
+            record.activeMode != actual -> session.quarantine("profile does not match the live mode")
+            requiresRecovery -> session.quarantine("profile requires recovery")
+            requested == actual -> TransitionOutcome.ALLOWED
+            session.live.hasTemporaryItems() -> TransitionOutcome.TEMPORARY_ITEMS
+            else -> startTransition(session, record, requested)
+        }
+    }
+
+    private fun startTransition(
+        session: ProfileSession,
+        record: ProfileRecord,
+        requested: ProfileMode,
+    ): TransitionOutcome {
+        val live = session.live
+        val target =
+            ProfileRules.target(record, requested, live.size)
+                ?: return session.quarantine("target profile is missing")
+        live.decode(target)
+        val source = live.capture()
+        val spectatorHasResources =
+            session.actualMode == ProfileMode.SPECTATOR && (source.hasResources() || live.effects().isNotEmpty())
+        val pending = ProfileRules.prepare(record, requested, source, target)
+        return when {
+            spectatorHasResources -> {
+                session.quarantine("Spectator has live resources or effects")
+            }
+
+            pending == null -> {
+                session.quarantine("profile generation cannot advance")
+            }
+
+            else -> {
+                session.status = Status.PENDING
+                if (session.write(pending)) TransitionOutcome.STARTED else TransitionOutcome.QUARANTINED
+            }
+        }
+    }
+
+    private fun requestSpectator(player: Player) {
+        spectatorRequests.add(player)
+        try {
+            player.gameMode = GameMode.SPECTATOR
+        } finally {
+            spectatorRequests.remove(player)
+        }
+    }
+
+    private fun sessionFor(player: Player): ProfileSession? {
+        val session = sessions[player.uniqueId]
+        return session?.takeIf { it.player === player }
+    }
+}
+
+private class ProfileReconciliation(
+    private val session: ProfileSession,
+) {
+    private val live = session.live
+
+    fun bootstrap() {
+        val mode = session.actualMode
+        val effects = if (mode == ProfileMode.SPECTATOR) live.effects() else emptyList()
+        val record = ProfileRules.bootstrap(mode, live.capture(), effects)
+        if (!session.write(record)) {
+            return
+        }
+
+        if (record.quarantine != null) {
+            session.quarantine("first login in Spectator has live resources or effects")
+        } else {
+            session.ready(mode)
+        }
+    }
+
+    fun reconcile(
+        record: ProfileRecord,
+        currentAttempt: Boolean,
+    ) {
+        val actual = session.actualMode
+        if (record.quarantine != null) {
+            session.quarantine("saved Spectator quarantine")
+            return
+        }
+
+        for (snapshot in record.inactive.values) {
+            live.decode(snapshot)
+        }
+
+        val transition = record.transition
+        when {
+            transition == null -> verifyCompleted(record, actual)
+            actual == transition.source -> restoreSource(record, transition, currentAttempt)
+            actual == transition.target -> confirmTarget(record, transition)
+            else -> session.quarantine("mode conflicts with transition ${transition.description()}")
+        }
+    }
+
+    private fun verifyCompleted(
+        record: ProfileRecord,
+        actual: ProfileMode,
+    ) {
+        val nonemptySpectator =
+            actual == ProfileMode.SPECTATOR && (live.capture().hasResources() || live.effects().isNotEmpty())
+        when {
+            record.activeMode != actual -> session.quarantine("mode conflicts with the completed profile")
+            nonemptySpectator -> session.quarantine("completed Spectator has live resources or effects")
+            else -> session.ready(actual)
+        }
+    }
+
+    private fun restoreSource(
+        record: ProfileRecord,
+        transition: ProfileTransition,
+        currentAttempt: Boolean,
+    ) {
+        val prepared = transition.phase == TransitionPhase.PREPARED
+        val source = transition.sourceSnapshot
+        if (!prepared || (!currentAttempt && !live.matches(source, live.decode(source)))) {
+            session.quarantine("source conflicts with transition ${transition.description()}")
+            return
+        }
+
+        if (session.write(record.copy(transition = null))) {
+            session.ready(transition.source)
+        }
+    }
+
+    private fun confirmTarget(
+        record: ProfileRecord,
+        transition: ProfileTransition,
+    ) {
+        val target = transition.targetSnapshot
+        val targetItems = live.decode(target)
+        val prepared = transition.phase == TransitionPhase.PREPARED
+        if (prepared) {
+            if (!prepareApplication(transition)) {
+                return
+            }
+
+            live.apply(target, targetItems)
+        }
+
+        val confirmed = live.matches(target, targetItems) && session.actualMode == transition.target
+        if (!confirmed) {
+            session.quarantine("target conflicts with transition ${transition.description()}")
+            return
+        }
+
+        val applied = !prepared || persistApplied(record, transition)
+        if (applied && session.write(ProfileRules.complete(record, transition))) {
+            session.ready(transition.target)
+        }
+    }
+
+    private fun persistApplied(
+        record: ProfileRecord,
+        transition: ProfileTransition,
+    ): Boolean {
+        if (transition.source != ProfileMode.SPECTATOR) {
+            live.clearEffects()
+        }
+
+        val target = transition.targetSnapshot
+        val confirmed = live.matches(target, live.decode(target)) && session.actualMode == transition.target
+        if (!confirmed) {
+            session.quarantine("effect removal changed data during transition ${transition.description()}")
+            return false
+        }
+
+        return session.write(record.copy(transition = transition.copy(phase = TransitionPhase.APPLIED)))
+    }
+
+    private fun prepareApplication(transition: ProfileTransition): Boolean {
+        if (!inventoryMatches(transition)) {
+            session.quarantine("live data conflicts with transition ${transition.description()}")
+            return false
+        }
+
+        session.player.closeInventory()
+        // A close listener can disconnect this player. The next join reconciles the journal.
+        val expectedMode = session.actualMode == transition.target
+        val canApply = !session.detached && expectedMode && inventoryMatches(transition)
+        if (!canApply && !session.detached) {
+            session.quarantine("inventory close changed data during transition ${transition.description()}")
+        }
+
+        return canApply
+    }
+
+    private fun inventoryMatches(transition: ProfileTransition): Boolean {
+        if (live.hasTemporaryItems()) {
+            return false
+        }
+
+        val source = transition.sourceSnapshot
+        val target = transition.targetSnapshot
+        return live.matches(source, live.decode(source)) || live.matches(target, live.decode(target))
+    }
+
+    private fun ProfileTransition.description(): String = "$generation $phase"
+}
+
+private class ProfileSession(
+    val player: Player,
+    private val records: PlayerProfiles,
+    private val logger: Logger,
+    private val requestSpectator: (Player) -> Unit,
+) {
+    val live = LiveProfile(player)
+    val actualMode: ProfileMode
+        get() = player.gameMode.profileMode()
+
+    var status = Status.RECONCILING
+    var activeMode: ProfileMode? = null
+        private set
+    var detached = false
+
+    fun read(): ProfileRead = records.read(player.uniqueId)
+
+    fun ready(mode: ProfileMode) {
+        activeMode = mode
+        status = Status.READY
+    }
+
+    fun write(record: ProfileRecord): Boolean {
+        if (detached) {
+            return false
+        }
+
+        val result = records.write(player.uniqueId, record)
+        if (result != ProfileWrite.WRITTEN) {
+            val generation = record.transition?.generation ?: record.generation
+            val phase = record.transition?.phase ?: "completed"
+            quarantine("write failed at $generation / $phase ($result)")
+        }
+
+        return result == ProfileWrite.WRITTEN
+    }
+
+    // Paper inventory, codec and holder operations can throw different runtime exceptions.
+    @Suppress("TooGenericExceptionCaught")
+    fun <T> runOrQuarantine(
+        failureResult: T,
+        operation: () -> T,
+    ): T =
+        try {
+            operation()
+        } catch (failure: RuntimeException) {
+            quarantine("could not complete profile operation", failure)
+            failureResult
+        }
+
+    fun quarantine(
+        reason: String,
+        failure: RuntimeException? = null,
+    ): TransitionOutcome {
+        if (status != Status.QUARANTINED && !detached) {
+            status = Status.QUARANTINED
+            val playerId = player.uniqueId
+            logger.log(Level.WARNING, "Player profile $playerId quarantined: $reason.", failure)
+            restrict(markerSaved = records.quarantine(playerId) == ProfileWrite.WRITTEN)
+        }
+
+        return TransitionOutcome.QUARANTINED
+    }
+
+    fun restrict(markerSaved: Boolean) {
+        status = Status.QUARANTINED
+        if (markerSaved && actualMode != ProfileMode.SPECTATOR) {
+            requestSpectator(player)
+        }
+    }
+}
+
+private enum class Status {
+    READY,
+    PENDING,
+    RECONCILING,
+    QUARANTINED,
+}

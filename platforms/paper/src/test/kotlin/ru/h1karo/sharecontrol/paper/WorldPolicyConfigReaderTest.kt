@@ -73,6 +73,7 @@ internal class WorldPolicyConfigReaderTest {
         )
         assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.defaults.markedBlockBreak)
         assertEquals(Locale.ENGLISH, snapshot.serverLocale)
+        assertTrue(snapshot.admitsCreative("world"))
     }
 
     @Test
@@ -320,8 +321,46 @@ internal class WorldPolicyConfigReaderTest {
         val recovery = WorldPolicySnapshot.recovery()
 
         assertFalse(recovery.creativeAdmissionEnabled)
+        assertFalse(recovery.admitsCreative("any-world"))
         assertEquals(MarkedBlockBreakPolicy.PROTECT, recovery.resolve("any-world").markedBlockBreak)
         assertTrue(recovery.resolve("any-world").creativeMaterials.isEmpty())
+    }
+
+    @Test
+    fun creativeAdmissionInheritsDefaultsAndResolvesWorldNamesIgnoringCase() {
+        val snapshot =
+            reader.read(
+                """
+                config-version: 1
+                defaults:
+                  creative-admission: false
+                worlds:
+                  creative:
+                    creative-admission: true
+                  quarry: {}
+                """.trimIndent(),
+            )
+
+        assertTrue(snapshot.creativeAdmissionEnabled)
+        assertTrue(snapshot.admitsCreative("CREATIVE"))
+        assertFalse(snapshot.admitsCreative("quarry"))
+        assertFalse(snapshot.admitsCreative("overworld"))
+    }
+
+    @Test
+    fun creativeAdmissionRequiresABoolean() {
+        val failure =
+            assertInvalid(
+                """
+                config-version: 1
+                defaults: {}
+                worlds:
+                  quarry:
+                    creative-admission: "false"
+                """.trimIndent(),
+            )
+
+        assertEquals("worlds.quarry.creative-admission", failure.path)
     }
 
     private fun assertInvalid(yaml: String): WorldPolicyConfigException =

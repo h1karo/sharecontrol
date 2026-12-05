@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.event.profiles
+
+import com.google.inject.AbstractModule
+import com.google.inject.Inject
+import com.google.inject.Provides
+import com.google.inject.Singleton
+import com.google.inject.multibindings.Multibinder
+import org.bukkit.event.HandlerList
+import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.core.access.ActionPermission
+import ru.h1karo.sharecontrol.core.context.PlayerMode
+import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
+import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
+import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
+import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.storage.profiles.PaperPlayerProfiles
+import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
+import ru.h1karo.sharecontrol.runtime.LifecycleComponent
+
+internal class ProfileModule : AbstractModule() {
+    override fun configure() {
+        bind(ProfileAccess::class.java).to(ProfileCoordinator::class.java)
+        bind(PlayerProfiles::class.java).to(PaperPlayerProfiles::class.java).`in`(Singleton::class.java)
+
+        val actions = Multibinder.newSetBinder(binder(), ActionPermission::class.java)
+        for (mode in PlayerMode.entries) {
+            actions.addBinding().toInstance(ProfilePermissions.forMode(mode))
+        }
+
+        Multibinder
+            .newSetBinder(binder(), MessageDomain::class.java)
+            .addBinding()
+            .toInstance(ProfileMessages.domain)
+        Multibinder
+            .newSetBinder(binder(), LifecycleComponent::class.java)
+            .addBinding()
+            .to(ProfileLifecycle::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideCoordinator(
+        records: PlayerProfiles,
+        plugin: JavaPlugin,
+    ): ProfileCoordinator = ProfileCoordinator(records, plugin.logger)
+
+    @Provides
+    @Singleton
+    fun provideModeListener(
+        plugin: JavaPlugin,
+        profiles: ProfileCoordinator,
+        settings: WorldPolicySettings,
+        access: PaperAccess,
+        messages: MessageService,
+    ): ProfileModeListener =
+        ProfileModeListener(profiles, settings, access, messages, plugin.logger) { player, complete ->
+            plugin.server.scheduler.runTask(
+                plugin,
+                Runnable {
+                    if (plugin.server.getPlayer(player.uniqueId) === player && !player.isDead) {
+                        complete()
+                    }
+                },
+            )
+        }
+}
+
+internal class ProfileLifecycle
+    @Inject
+    constructor(
+        private val plugin: JavaPlugin,
+        mode: ProfileModeListener,
+        death: ProfileDeathListener,
+        items: ProfileItemGuard,
+        world: ProfileWorldGuard,
+    ) : LifecycleComponent {
+        private val listeners = listOf(mode, death, items, world)
+
+        @Suppress("TooGenericExceptionCaught")
+        override fun start() {
+            try {
+                for (listener in listeners) {
+                    plugin.server.pluginManager.registerEvents(listener, plugin)
+                }
+            } catch (failure: Throwable) {
+                runCatching { stop() }.exceptionOrNull()?.let { cleanupFailure ->
+                    if (cleanupFailure !== failure) {
+                        failure.addSuppressed(cleanupFailure)
+                    }
+                }
+                throw failure
+            }
+        }
+
+        override fun stop() {
+            listeners.forEach(HandlerList::unregisterAll)
+        }
+    }
