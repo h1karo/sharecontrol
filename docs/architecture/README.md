@@ -39,7 +39,7 @@ The implemented dependency graph is:
 :command-api -> Guice
 :runtime-api -> Guice
 :messages -> :command-api, :runtime-api, Guice
-:updates -> :command-api, :runtime-api, Gson, Guice
+:updates -> :messages, :command-api, :runtime-api, Gson, Guice
 :paper -> :messages, :core, :command-api, :runtime-api, :updates, Guice, Paper API
 ```
 

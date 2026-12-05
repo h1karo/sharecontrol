@@ -14,7 +14,7 @@ Set `server-locale` in `plugins/ShareControl/config.yml` to choose the console l
 
 For Norwegian, both `server-locale: no` and `server-locale: 'no'` work. Console replies fall back to English when a Norwegian translation is unavailable.
 
-For help, version and root command usage, each player receives the first available translation for the requested key in their exact locale, their base language, the configured server locale, its base language, or English, in that order. Console replies start with the server locale. Broadcasts use each recipient’s language.
+Each player receives the first available translation for the requested key in their exact locale, their base language, the configured server locale, its base language, or English, in that order. Console replies start with the server locale. Broadcasts use each recipient’s language.
 
 Ordinary replies contain no prefix. Permission denials and standalone chat notices begin with `[ShareControl]` once. Action-bar messages have no prefix by default. The named plugin logger identifies the source of log messages. Names and other substituted values appear literally, including formatting syntax. Chat and action-bar replies display a section sign (`§`) inside an argument as the six characters `\u00A7`, so a value such as `A§aB` appears as `A\u00A7aB`. Log messages preserve the original value.
 
