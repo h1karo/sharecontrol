@@ -14,6 +14,7 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessagesLifecycle
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.blocks.BlockOriginModule
 import ru.h1karo.sharecontrol.paper.command.BaseCommandsModule
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicyModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
@@ -47,6 +48,7 @@ class ShareControlPlugin : JavaPlugin() {
             CommandsModule(),
             MessagesModule(),
             WorldPolicyModule(),
+            BlockOriginModule(),
             BaseCommandsModule { pluginMeta.version },
             UpdatesModule(),
         )

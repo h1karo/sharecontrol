@@ -12,3 +12,9 @@ permissions:
   sharecontrol.command.update-check:
     description: Allows checking for ShareControl updates.
     default: op
+  sharecontrol.creative.place:
+    description: Allows eligible Creative placement under the active world policy.
+    default: true
+  sharecontrol.bypass.protected-break:
+    description: Allows dismantling protected Creative blocks without rewards.
+    default: false
