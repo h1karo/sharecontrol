@@ -19,13 +19,13 @@ import ru.h1karo.sharecontrol.messages.CommandAuthorizer
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import java.util.logging.Logger
 
 @Singleton
 internal class BlockMarkCommands(
     private val marks: BlockMarks,
-    private val settings: WorldPolicySettings,
+    private val settings: PluginSettings,
     private val pendingBlocks: PendingBlockLookup,
     private val messages: MessageService,
     private val authorizer: CommandAuthorizer,
@@ -34,7 +34,7 @@ internal class BlockMarkCommands(
     @Inject
     constructor(
         marks: BlockMarks,
-        settings: WorldPolicySettings,
+        settings: PluginSettings,
         pendingBlocks: PendingBlockLookup,
         messages: MessageService,
         authorizer: CommandAuthorizer,

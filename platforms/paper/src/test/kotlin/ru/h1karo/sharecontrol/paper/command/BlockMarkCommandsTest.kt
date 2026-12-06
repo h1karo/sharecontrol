@@ -32,9 +32,9 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessagesLifecycle
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.config.ConfigurationState
 import ru.h1karo.sharecontrol.paper.config.WorldPolicySnapshot
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
 import java.util.Locale
 import java.util.UUID
 import java.util.logging.Logger
@@ -229,8 +229,8 @@ internal class BlockMarkCommandsTest {
                     pendingBlocks: PendingBlockLookup,
                 ): BlockMarkCommands {
                     val rules = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
-                    val settings = WorldPolicySettings()
-                    settings.current = WorldPolicySnapshot.validated(rules, emptyMap(), Locale.ENGLISH)
+                    val settings = ConfigurationState()
+                    settings.publish(WorldPolicySnapshot.validated(rules, emptyMap(), Locale.ENGLISH))
                     return BlockMarkCommands(
                         marks,
                         settings,

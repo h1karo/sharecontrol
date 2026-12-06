@@ -11,28 +11,23 @@ import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.bootstrap.CreativeAdmission
 import ru.h1karo.sharecontrol.paper.bootstrap.SavedPlayerMode
 import ru.h1karo.sharecontrol.paper.bootstrap.readInitialPlayerMode
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigException
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
-import ru.h1karo.sharecontrol.paper.config.WorldPolicySnapshot
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
-import java.io.IOException
-import java.nio.file.Files
 
 internal class WorldPolicyLifecycle
     @Inject
     constructor(
         private val plugin: JavaPlugin,
-        private val reader: WorldPolicyConfigReader,
-        private val settings: WorldPolicySettings,
+        private val settings: PluginSettings,
         private val access: PaperAccess,
         private val actions: Set<@JvmSuppressWildcards ActionPermission>,
     ) : LifecycleComponent {
         private var admission: CreativeAdmission? = null
+        private val registeredActions = mutableListOf<ActionPermission>()
 
         @Suppress("TooGenericExceptionCaught")
         override fun start() {
             try {
-                val snapshot = loadInitialSettings()
                 val server = plugin.server
                 val listener =
                     CreativeAdmission(
@@ -42,8 +37,11 @@ internal class WorldPolicyLifecycle
                         logger = plugin.logger,
                     )
 
-                settings.current = snapshot
-                actions.forEach(access::register)
+                for (action in actions) {
+                    access.register(action)
+                    registeredActions += action
+                }
+
                 admission = listener
                 server.pluginManager.registerEvents(listener, plugin)
             } catch (failure: Throwable) {
@@ -61,26 +59,8 @@ internal class WorldPolicyLifecycle
                 admission?.let(HandlerList::unregisterAll)
             } finally {
                 admission = null
-                access.close()
+                registeredActions.asReversed().forEach(access::unregister)
+                registeredActions.clear()
             }
-        }
-
-        private fun loadInitialSettings(): WorldPolicySnapshot =
-            try {
-                plugin.saveDefaultConfig()
-                reader.read(Files.readString(plugin.dataFolder.resolve("config.yml").toPath()))
-            } catch (failure: WorldPolicyConfigException) {
-                recoverSettings(failure)
-            } catch (failure: IOException) {
-                recoverSettings(failure)
-            }
-
-        private fun recoverSettings(failure: Exception): WorldPolicySnapshot {
-            val details = failure.message ?: failure.javaClass.simpleName
-            plugin.logger.severe(
-                "Cannot load config.yml ($details). " +
-                    "Creative admission is suspended in every world. Fix config.yml and restart.",
-            )
-            return WorldPolicySnapshot.recovery()
         }
     }
