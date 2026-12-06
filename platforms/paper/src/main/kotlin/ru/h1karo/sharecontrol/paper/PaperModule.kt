@@ -13,7 +13,11 @@ import io.papermc.paper.ServerBuildInfo
 import org.bukkit.Server
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
+import ru.h1karo.sharecontrol.paper.command.CommandAssemblyLifecycle
+import ru.h1karo.sharecontrol.paper.command.PaperCommandRegistrationLifecycle
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.runtime.StartupStage
+import ru.h1karo.sharecontrol.runtime.bindLifecycle
 import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
 import ru.h1karo.sharecontrol.updates.SelectionInput
@@ -27,6 +31,8 @@ internal class PaperModule(
     override fun configure() {
         bind(JavaPlugin::class.java).toInstance(plugin)
         bind(Server::class.java).toInstance(plugin.server)
+        binder().bindLifecycle(StartupStage.ASSEMBLE, CommandAssemblyLifecycle::class.java)
+        binder().bindLifecycle(StartupStage.EXPOSE, PaperCommandRegistrationLifecycle::class.java)
         bind(UpdateEnvironment::class.java)
             .to(PaperUpdateEnvironment::class.java)
             .`in`(Singleton::class.java)
@@ -41,7 +47,7 @@ internal class PaperModule(
 
     @Provides
     @Singleton
-    fun provideMessageLocaleProvider(settings: WorldPolicySettings): MessageLocaleProvider =
+    fun provideMessageLocaleProvider(settings: PluginSettings): MessageLocaleProvider =
         MessageLocaleProvider { settings.current.serverLocale }
 }
 

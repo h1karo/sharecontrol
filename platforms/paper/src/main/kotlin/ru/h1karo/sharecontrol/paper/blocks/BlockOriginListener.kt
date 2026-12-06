@@ -26,13 +26,13 @@ import ru.h1karo.sharecontrol.core.blocks.OrdinaryReplacementResult
 import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import java.util.logging.Level
 import java.util.logging.Logger
 
 internal class BlockOriginListener(
     private val logger: Logger,
-    private val settings: WorldPolicySettings,
+    private val settings: PluginSettings,
     private val access: PaperAccess,
     private val marks: BlockMarks,
     private val pending: PendingBlockChanges,

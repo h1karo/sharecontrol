@@ -19,10 +19,10 @@ import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 
 internal class BlockMiningListener(
-    private val settings: WorldPolicySettings,
+    private val settings: PluginSettings,
     private val access: PaperAccess,
     marks: BlockMarks,
     private val pending: PendingBlockChanges,

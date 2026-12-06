@@ -10,14 +10,14 @@ import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 
 internal class BlockOriginLifecycle
     @Inject
     constructor(
         private val plugin: JavaPlugin,
-        private val settings: WorldPolicySettings,
+        private val settings: PluginSettings,
         private val access: PaperAccess,
         private val marks: BlockMarks,
     ) : LifecycleComponent {
