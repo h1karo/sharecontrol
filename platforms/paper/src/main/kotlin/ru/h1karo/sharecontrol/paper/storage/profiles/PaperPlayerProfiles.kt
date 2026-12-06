@@ -26,6 +26,7 @@ import java.util.UUID
 internal class PaperPlayerProfiles
     private constructor(
         private val server: Server,
+        private val saved: SavedPlayerProfiles,
         keys: Keys,
     ) : PlayerProfiles {
         private val profileKey = keys.profile
@@ -37,14 +38,16 @@ internal class PaperPlayerProfiles
             server: Server,
         ) : this(
             server,
+            SavedPlayerProfiles(server.levelDirectory),
             Keys(NamespacedKey(plugin, "player_profiles"), NamespacedKey(plugin, "profiles_quarantine")),
         )
 
         internal constructor(
             server: Server,
+            saved: SavedPlayerProfiles,
             profileKey: NamespacedKey,
             quarantineKey: NamespacedKey,
-        ) : this(server, Keys(profileKey, quarantineKey))
+        ) : this(server, saved, Keys(profileKey, quarantineKey))
 
         override fun read(playerId: UUID): ProfileRead {
             val player = server.getPlayer(playerId) ?: return ProfileRead.Unavailable
@@ -121,7 +124,7 @@ internal class PaperPlayerProfiles
                     val container = player.persistentDataContainer
                     when (readQuarantineMarker(container)) {
                         MarkerRead.Quarantined -> {
-                            saveMarker(player)
+                            saveAndConfirm(player, quarantineKey, QUARANTINE_MARKER).toWriteResult()
                         }
 
                         MarkerRead.Corrupt -> {
@@ -151,14 +154,6 @@ internal class PaperPlayerProfiles
                 writeBytes(player, container, profileKey, encoded)
             } catch (_: IllegalArgumentException) {
                 ProfileWrite.CORRUPT
-            }
-
-        private fun saveMarker(player: Player): ProfileWrite =
-            try {
-                player.saveData()
-                ProfileWrite.WRITTEN
-            } catch (_: RuntimeException) {
-                ProfileWrite.UNAVAILABLE
             }
 
         private fun readProfileRecord(container: PersistentDataContainer): ProfileRead =
@@ -249,18 +244,34 @@ internal class PaperPlayerProfiles
             key: NamespacedKey,
             attempted: ByteArray,
             previous: PreviousBytes,
-        ): ProfileWrite =
-            try {
-                container.set(key, PersistentDataType.BYTE_ARRAY, attempted)
-                player.saveData()
-                ProfileWrite.WRITTEN
-            } catch (_: RuntimeException) {
-                restore(player, container, key, WriteAttempt(attempted, previous))
-                ProfileWrite.UNAVAILABLE
+        ): ProfileWrite {
+            val confirmed =
+                try {
+                    container.set(key, PersistentDataType.BYTE_ARRAY, attempted)
+                    saveAndConfirm(player, key, attempted)
+                } catch (_: RuntimeException) {
+                    false
+                }
+            if (!confirmed) {
+                restore(container, key, WriteAttempt(attempted, previous))
             }
 
-        private fun restore(
+            return confirmed.toWriteResult()
+        }
+
+        private fun saveAndConfirm(
             player: Player,
+            key: NamespacedKey,
+            attempted: ByteArray,
+        ): Boolean {
+            // Paper logs disk failures internally and returns from saveData even if saving is disabled.
+            player.saveData()
+            return saved.contains(player.uniqueId, key, attempted)
+        }
+
+        private fun Boolean.toWriteResult(): ProfileWrite = if (this) ProfileWrite.WRITTEN else ProfileWrite.UNAVAILABLE
+
+        private fun restore(
             container: PersistentDataContainer,
             key: NamespacedKey,
             attempt: WriteAttempt,
@@ -273,10 +284,9 @@ internal class PaperPlayerProfiles
                     } else {
                         container.remove(key)
                     }
-                    player.saveData()
                 }
             } catch (_: RuntimeException) {
-                // Keep the last raw value available for recovery if the save or restore fails.
+                // Keep the last raw value available for recovery if the container cannot be restored.
             }
         }
 
