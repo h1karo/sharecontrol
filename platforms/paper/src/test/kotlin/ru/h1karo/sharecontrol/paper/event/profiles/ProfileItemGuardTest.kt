@@ -9,8 +9,12 @@ import org.bukkit.entity.AbstractArrow
 import org.bukkit.entity.Item
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerEditBookEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerPickupArrowEvent
+import org.bukkit.inventory.meta.BookMeta
 import org.bukkit.plugin.EventExecutor
 import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.RegisteredListener
@@ -68,15 +72,57 @@ internal class ProfileItemGuardTest {
         val item = proxy(Item::class.java) { error("Unexpected pickup item call: $it") }
         val arrow = proxy(AbstractArrow::class.java) { error("Unexpected arrow call: $it") }
 
+        var cancellationReachedTheLaterHandler = false
+        val laterHandler =
+            object : Listener {
+                @EventHandler(priority = EventPriority.HIGHEST)
+                fun reopenPickup(event: PlayerPickupArrowEvent) {
+                    if (event.player.uniqueId == pending.uniqueId) {
+                        cancellationReachedTheLaterHandler = event.isCancelled
+                    }
+                    event.isCancelled = false
+                }
+            }
+
         TestProfileEvents().use { events ->
             events.register(ProfileItemGuard(ProfileActionGuard(profiles, settings)))
+            events.register(laterHandler)
             val blockedPickup = PlayerPickupArrowEvent(pending, item, arrow)
             val allowedPickup = PlayerPickupArrowEvent(ready, item, arrow)
             events.dispatch(blockedPickup)
             events.dispatch(allowedPickup)
 
-            assertTrue(blockedPickup.isCancelled)
+            assertTrue(cancellationReachedTheLaterHandler)
+            assertTrue(
+                blockedPickup.isCancelled,
+                "the final guard restores cancellation after another HIGHEST listener",
+            )
             assertFalse(allowedPickup.isCancelled)
+        }
+    }
+
+    @Test
+    fun blocksBookEditsDuringTransitionsButAllowsReadyPlayersToEdit() {
+        val pending = player(GameMode.SURVIVAL)
+        val ready = player(GameMode.SURVIVAL)
+        val settings = WorldPolicySettings()
+        val profiles =
+            ProfileAccess { id ->
+                val blocked = id == pending.uniqueId
+                ProfileState(GameMode.SURVIVAL.profileMode(), !blocked, blocked)
+            }
+        val book = proxy(BookMeta::class.java) { error("Unexpected book metadata call: $it") }
+
+        TestProfileEvents().use { events ->
+            events.register(ProfileItemGuard(ProfileActionGuard(profiles, settings)))
+            val blockedEdit = PlayerEditBookEvent(pending, 0, book, book, false)
+            val allowedEdit = PlayerEditBookEvent(ready, 0, book, book, false)
+
+            events.dispatch(blockedEdit)
+            events.dispatch(allowedEdit)
+
+            assertTrue(blockedEdit.isCancelled)
+            assertFalse(allowedEdit.isCancelled)
         }
     }
 

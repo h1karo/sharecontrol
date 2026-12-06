@@ -15,6 +15,7 @@ import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.event.player.PlayerDropItemEvent
+import org.bukkit.event.player.PlayerEditBookEvent
 import org.bukkit.event.player.PlayerItemConsumeEvent
 import org.bukkit.event.player.PlayerItemDamageEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
@@ -46,6 +47,16 @@ internal class ProfileItemGuard
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        fun onEditBook(event: PlayerEditBookEvent) {
+            actions.veto(event.player, event)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun finishEditBook(event: PlayerEditBookEvent) {
+            actions.veto(event.player, event)
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         fun onRecipe(event: PlayerRecipeBookClickEvent) {
             actions.veto(event.player, event)
         }
@@ -62,6 +73,11 @@ internal class ProfileItemGuard
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         fun onArrowPickup(event: PlayerPickupArrowEvent) {
+            actions.veto(event.player, event)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun finishArrowPickup(event: PlayerPickupArrowEvent) {
             actions.veto(event.player, event)
         }
 
