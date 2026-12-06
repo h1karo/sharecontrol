@@ -6,7 +6,6 @@ package ru.h1karo.sharecontrol.paper
 import io.papermc.paper.command.brigadier.BasicCommand
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import org.bukkit.FluidCollisionMode
-import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
@@ -19,6 +18,7 @@ import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.RenderedMessage
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.blocks.isVanillaOre
 import ru.h1karo.sharecontrol.paper.blocks.position
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import ru.h1karo.sharecontrol.paper.command.BlockCommandContext
@@ -94,7 +94,7 @@ private class PaperCommandContext(
                 materialKey = material.key.key,
                 actorName = player.name,
                 actor = BlockAttribution(player.uniqueId),
-                isOre = Tag.ORES.isTagged(material) || material == Material.ANCIENT_DEBRIS,
+                isOre = material.isVanillaOre() || Tag.ORES.isTagged(material),
             )
         }
     }
