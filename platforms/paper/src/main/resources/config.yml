@@ -7,6 +7,8 @@ config-version: 1
 server-locale: en
 
 defaults:
+  # Set creative-admission to false here or in a world override to require Survival
+  # when a Creative player enters that world.
   marked-block-break: protect
   creative-materials:
     - stone
