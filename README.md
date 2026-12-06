@@ -22,7 +22,7 @@ Configure world overrides and recover from startup errors using the [world polic
 
 ## Server languages
 
-Edit `plugins/ShareControl/config.yml` to set `locale.console` and `locale.default`. In `auto` mode players use their client language when installed. Set `locale.mode` to `force` to give every player the default language. Copy `plugins/ShareControl/locales/en.properties` to `es.properties`, translate the values, then run `/sc reload`. [Editing translations](docs/specs/commands-and-messages.md#editing-translations)
+Edit `plugins/ShareControl/config.yml` to set `locale.console` and `locale.default`. In `auto` mode players use their client language when installed. Set `locale.mode` to `force` to give every player the default language. Copy `plugins/ShareControl/locales/en.properties` to `es.properties`, translate the values, then run `/sc locale check es` and `/sc reload`. After a plugin update, use `/sc locale sync es` to add missing entries and review the reported changes. [Translation maintenance](docs/specs/commands-and-messages.md#editing-and-reviewing-translations)
 
 ## Build from source
 

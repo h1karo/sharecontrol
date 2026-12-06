@@ -7,6 +7,9 @@ Players and the server console can use either `/sc` or `/sharecontrol` with thes
 | `help` | Command syntax | `sharecontrol.command.help` | Everyone |
 | `version` | Installed ShareControl version | `sharecontrol.command.version` | Everyone |
 | `reload` | Apply settings and translations together | `sharecontrol.command.reload` | Operators |
+| `locale check <tag>` | Inspect an installed translation | `sharecontrol.command.locale-check` | Operators |
+| `locale sync <tag>` | Add missing entries and annotate obsolete ones | `sharecontrol.command.locale-sync` | Operators |
+| `locale approve <tag> <key\|--domain domain\|--all>` | Confirm reviewed translations | `sharecontrol.command.locale-approve` | Operators |
 | `inspect` | Read the target's origin and break policy | `sharecontrol.command.inspect` | Operators |
 | `mark` | Record Creative origin on one eligible target | `sharecontrol.command.mark` | Operators |
 | `unmark` | Remove the target's origin record | `sharecontrol.command.unmark` | Operators |
@@ -36,8 +39,14 @@ Catalog authors can color template text with the legacy codes `&0` through `&9` 
 Each feature declares its message keys and the arguments each key expects. At startup, ShareControl checks both UTF-8 catalogs and any regional overrides against that declaration. Regional overrides use well-formed BCP 47 tags with English (`en`) or Russian (`ru`) as their base language. Each translation must contain text or a named argument. Whitespace and formatting codes alone are invalid. Within a feature, each tag must produce a distinct Java `Locale.toLanguageTag()` value when compared without regard to case. Resource filenames use the spelling declared by the feature. A duplicate key, missing required translation, incorrect argument or malformed Unicode escape in a value reports the catalog path and key. If a value contains invalid UTF-8 bytes, the diagnostic includes the key when it can be decoded.
 
 
-## Editing translations
+## Editing and reviewing translations
 
 On first startup ShareControl exports `locales/en.properties` and `locales/ru.properties` in the plugin data directory. Each UTF-8 file contains every feature's keys, such as `base.usage` and `updates.usage`. Preserve the full key and named parameters when translating. Copy English to `locales/es.properties` to install Spanish. Use `es-MX.properties` for a regional translation. Startup uses hard links to publish new files after writing all of their entries. If another process creates the file during export, its version stays in place. Startup preserves existing files, including empty files.
 
 If export fails and the file is still absent, startup logs the failure and uses the packaged catalog. On a filesystem without hard-link support, generate the files in a separate installation of the same ShareControl version on a filesystem that supports hard links. Copy the missing files into `locales/` before reloading. Run `/sc reload` to apply edits. Invalid main settings retain the previous settings and translations. The reload reply reports translation warnings when entries need fallback.
+
+After updating the plugin, run `/sc locale check es`. This reads the exact file and compares it with the JAR. Missing, invalid and unknown entries include the affected path and key. Reference history distinguishes new keys, changed wording, changed arguments and confirmed removals when earlier references are available. Review the old and new English alongside your translation. A compatible translation remains active during review.
+
+Run `/sc locale sync es` to append missing entries with packaged English values. A generated TODO identifies each untranslated addition. Edit its value, or remove that TODO if the translation should match English. Check lists untouched copies of current keys as awaiting translation. When a key is removed, check reports the removal and excludes its stub from the pending count. Sync annotates unknown keys and removes its own obsolete annotation if a key returns. Sync preserves existing values and owner comments, including the original bytes of a malformed value when its key and entry boundaries can be read. Other valid messages in that file remain active. Sync stages the replacement in the same directory and checks for external edits immediately before the atomic rename. Finish saving in your editor before running sync. An external save between the final check and rename can be overwritten.
+
+After checking a wording change, use `/sc locale approve es updates.update-available`, `/sc locale approve es --domain updates`, or `/sc locale approve es --all`. Approval records the exact reference and local value for that locale. Editing the approved value reopens the review even when the English text has stayed the same. If an upgrade cannot write its reference history, check can still compare the previous readable reference with the current JAR. Invalid entries and untouched TODOs still require attention. Only reload or restart activates edited translations.

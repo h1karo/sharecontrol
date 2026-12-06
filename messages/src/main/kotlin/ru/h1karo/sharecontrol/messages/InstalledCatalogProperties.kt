@@ -21,11 +21,29 @@ internal data class CatalogEntry(
     val end: Int,
 )
 
-/** Logical entries with positions in the physical source. */
+/** Physical source and logical entries. A byte-mapped source preserves undecodable bytes at their original offsets. */
 internal data class CatalogDocument(
+    val source: String,
     val entries: List<CatalogEntry>,
     val newline: String,
-)
+    private val byteMapped: Boolean,
+    val hasUnterminatedContinuation: Boolean,
+) {
+    fun reparse(source: String): CatalogDocument = parseInstalledCatalog(source, byteMapped)
+
+    fun fileBytes(source: String = this.source): ByteArray {
+        val charset = if (byteMapped) Charsets.ISO_8859_1 else Charsets.UTF_8
+        return source.toByteArray(charset)
+    }
+
+    fun propertyLine(
+        key: String,
+        value: String,
+    ): String {
+        val line = catalogProperty(key, value)
+        return if (byteMapped) line.toByteArray(Charsets.UTF_8).toString(Charsets.ISO_8859_1) else line
+    }
+}
 
 internal fun readInstalledCatalog(path: Path): CatalogDocument {
     val bytes = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readBytes() }
@@ -74,9 +92,10 @@ private fun parseInstalledCatalog(
         }
     }
 
+    val hasUnterminatedContinuation = entryStart != null
     entryStart?.let { parseEntry(source, it, source.length, byteMapped)?.let(entries::add) }
     val newline = LINE_ENDING.find(source)?.value ?: "\n"
-    return CatalogDocument(entries, newline)
+    return CatalogDocument(source, entries, newline, byteMapped, hasUnterminatedContinuation)
 }
 
 private fun parseEntry(

@@ -24,7 +24,9 @@ internal class PluginDescriptorTest {
         assertEquals(System.getProperty("sharecontrol.version"), descriptor.getString("version"))
 
         assertEquals("op", descriptor.getString("permissions.${UpdatePermissions.UPDATE_CHECK}.default"))
-        assertEquals("op", descriptor.getString("permissions.sharecontrol.command.reload.default"))
+        for (command in listOf("locale-check", "locale-sync", "locale-approve", "reload")) {
+            assertEquals("op", descriptor.getString("permissions.sharecontrol.command.$command.default"))
+        }
 
         assertTrue(descriptor.getBoolean("permissions.${BaseCommandsModule.HELP.node}.default"))
         assertTrue(descriptor.getBoolean("permissions.${BaseCommandsModule.VERSION.node}.default"))

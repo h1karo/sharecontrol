@@ -7,6 +7,7 @@ import com.google.inject.AbstractModule
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.messages.LocaleMaintenance
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.runtime.StartupStage
@@ -31,4 +32,11 @@ internal class ConfigurationModule : AbstractModule() {
         plugin: JavaPlugin,
         catalogs: MessageCatalogStore,
     ): PaperConfiguration = PaperConfiguration(plugin.dataFolder.toPath(), plugin.logger, catalogs)
+
+    @Provides
+    @Singleton
+    fun provideLocaleMaintenance(
+        plugin: JavaPlugin,
+        catalogs: MessageCatalogStore,
+    ): LocaleMaintenance = LocaleMaintenance(plugin.dataFolder.toPath(), catalogs.reference())
 }

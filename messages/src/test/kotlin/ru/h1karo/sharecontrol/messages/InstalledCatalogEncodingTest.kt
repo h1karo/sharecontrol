@@ -5,6 +5,8 @@ package ru.h1karo.sharecontrol.messages
 
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -43,6 +45,58 @@ internal class InstalledCatalogEncodingTest {
             listOf(CatalogDiagnostic("es", spanish, "installed.version", "Malformed UTF-8")),
             snapshot.diagnostics.filter { it.path == spanish },
         )
+        assertArrayEquals(bytes, Files.readAllBytes(spanish))
+    }
+
+    @Test
+    fun checksApprovesAndSyncsRecoverableEntriesWithoutReencodingOwnerBytes() {
+        val spanish = Files.createDirectory(root.resolve("locales")).resolve("es.properties")
+        val original = writeMixedCatalog(spanish)
+        val reference =
+            mapOf(
+                "installed.usage" to ReferenceTemplate("Usage", emptySet()),
+                "installed.version" to ReferenceTemplate("Version", emptySet()),
+                "installed.denied" to ReferenceTemplate("Denied", emptySet()),
+                "installed.new" to ReferenceTemplate("Español de prueba", emptySet()),
+            )
+        val maintenance = LocaleMaintenance(root, reference)
+        maintenance.recordStartedReference()
+
+        val check = maintenance.check("es")
+        val invalid = check.single { it.key == "invalid-entry" }
+        assertEquals("installed.version", invalid.arguments["key"])
+        assertEquals("Malformed UTF-8", invalid.arguments["reason"])
+        assertFalse(check.any { it.key == "file-error" })
+        val invalidApproval = maintenance.approve("es", LocaleApprovalScope.Key("installed.version"))
+        val validApproval = maintenance.approve("es", LocaleApprovalScope.Key("installed.usage"))
+        assertEquals("0", invalidApproval.last().arguments["count"])
+        assertEquals("1", validApproval.last().arguments["count"])
+        assertArrayEquals(original, Files.readAllBytes(spanish))
+
+        assertEquals("1", maintenance.sync("es").single().arguments["added"])
+        val synced = Files.readAllBytes(spanish)
+        assertArrayEquals(original, synced.copyOf(original.size))
+        val added = readInstalledCatalog(spanish).entries.single { it.key == "installed.new" }
+        assertEquals("Español de prueba", added.value)
+        assertEquals("0", maintenance.sync("es").single().arguments["added"])
+        assertArrayEquals(synced, Files.readAllBytes(spanish))
+    }
+
+    @Test
+    fun skipsSyncWhenMalformedBytesObscureAPropertyKey() {
+        val spanish = Files.createDirectory(root.resolve("locales")).resolve("es.properties")
+        val bytes = "installed.usage=Sintaxis\ninstalled.".toByteArray() + INVALID_UTF8 + "=Indeterminado".toByteArray()
+        Files.write(spanish, bytes)
+        val reference =
+            mapOf(
+                "installed.usage" to ReferenceTemplate("Usage", emptySet()),
+                "installed.version" to ReferenceTemplate("Version", emptySet()),
+            )
+        val maintenance = LocaleMaintenance(root, reference)
+
+        val check = maintenance.check("es")
+        assertTrue(check.any { it.key == "invalid-entry" && it.arguments["reason"] == "Malformed UTF-8" })
+        assertEquals("file-error", maintenance.sync("es").single().key)
         assertArrayEquals(bytes, Files.readAllBytes(spanish))
     }
 

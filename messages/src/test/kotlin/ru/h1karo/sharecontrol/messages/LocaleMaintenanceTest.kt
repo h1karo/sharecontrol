@@ -1,0 +1,278 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.messages
+
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+
+internal class LocaleMaintenanceTest {
+    @TempDir
+    lateinit var root: Path
+
+    @Test
+    fun syncPreservesPhysicalEntriesAndTracksStubsAcrossReferenceChanges() {
+        val first = start("base.old" to "Old", "base.present" to "English")
+        val savedLines = listOf("# owner", "base.present=Español", """retired.x=uno\""", "  dos")
+        val spanish = install("es", savedLines.joinToString("\r\n"))
+        assertTrue(first.check("es").containsLine("history-gap"))
+
+        val next = start("base.old" to "Old", "base.present" to "English", "new-domain.added" to "New {name}")
+        val before = Files.readAllBytes(spanish)
+        val missing = next.check("es")
+        assertTrue(missing.containsLine("missing", "base.old"))
+        assertTrue(missing.containsLine("new-missing", "new-domain.added"))
+        assertArrayEquals(before, Files.readAllBytes(spanish))
+
+        val synced = next.sync("es").single()
+        assertEquals("2", synced.arguments["added"])
+        assertEquals("1", synced.arguments["annotated"])
+        val after = Files.readAllBytes(spanish)
+        val rendered = Files.readString(spanish)
+        val annotatedPrefix = savedLines.take(2) + "# [ShareControl:unknown]"
+        assertTrue(rendered.startsWith(annotatedPrefix.joinToString("\r\n")))
+        assertTrue(rendered.contains(savedLines.drop(2).joinToString("\r\n", postfix = "\r\n")))
+        assertTrue(next.check("es").containsLine("awaiting", "new-domain.added"))
+        assertEquals("0", next.sync("es").single().arguments["added"])
+        assertArrayEquals(after, Files.readAllBytes(spanish))
+
+        val upgraded = start("base.old" to "Old", "base.present" to "English", "new-domain.added" to "Changed {who}")
+        assertTrue(upgraded.check("es").containsLine("awaiting-changed", "new-domain.added"))
+        assertTrue(upgraded.check("es").containsLine("invalid-entry", "new-domain.added"))
+        assertEquals("0", upgraded.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertArrayEquals(after, Files.readAllBytes(spanish))
+        Files.writeString(spanish, rendered.replace("New {name}", "Traducido {who}"))
+        assertFalse(upgraded.check("es").containsLine("awaiting-changed", "new-domain.added"))
+        assertTrue(upgraded.check("es").containsLine("review", "new-domain.added"))
+    }
+
+    @Test
+    fun approvalPersistsByScopeAndLocalContentAcrossRestartAndUnrelatedUpgrade() {
+        val initial = mapOf("base.usage" to "Base old", "updates.usage" to "Updates old", "rules.message" to "Rule")
+        start(*initial.toList().toTypedArray())
+        val spanish =
+            install(
+                "es",
+                """
+                base.usage=Base español
+                updates.usage=Actualización
+                rules.message=Bad {name}
+                old.typo=Unknown
+                """.trimIndent(),
+            )
+        install("es-MX", "base.usage=Base regional\nupdates.usage=Actualización regional\n")
+
+        val updated = initial + mapOf("base.usage" to "Base changed", "updates.usage" to "Updates changed")
+        val service = start(*updated.toList().toTypedArray())
+        assertTrue(service.check("es").containsLine("review", "updates.usage"))
+        val before = Files.readAllBytes(spanish)
+
+        val scoped = service.approve("es", LocaleApprovalScope.Domain("updates")).last()
+        assertEquals("1", scoped.arguments["count"])
+        assertFalse(service.check("es").containsLine("review", "updates.usage"))
+        assertTrue(service.check("es").containsLine("review", "base.usage"))
+        assertTrue(service.check("es-mx").containsLine("review", "updates.usage"))
+        assertTrue(service.check("es").containsLine("invalid-entry", "rules.message"))
+
+        assertEquals("1", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertEquals("0", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertArrayEquals(before, Files.readAllBytes(spanish))
+
+        val unrelatedUpgrade = updated + ("rules.message" to "New Rule")
+        val restarted = start(*unrelatedUpgrade.toList().toTypedArray())
+        assertFalse(restarted.check("es").containsLine("review", "updates.usage"))
+        assertTrue(restarted.check("es-MX").containsLine("review", "updates.usage"))
+
+        Files.writeString(spanish, Files.readString(spanish).replace("Actualización", "Actualizaciones"))
+        assertTrue(restarted.check("es").containsLine("review", "updates.usage"))
+    }
+
+    @Test
+    fun checkAndApproveUseReadableHistoryAfterStartupCouldNotRecordTheNewReference() {
+        start("base.one" to "Earlier one", "base.two" to "Earlier two", "base.retired" to "Retired")
+        val spanish = install("es", listOf("base.one=Uno", "base.two=Dos", "base.retired=Anterior").joinToString("\n"))
+        val current =
+            mapOf(
+                "base.one" to ReferenceTemplate("New one", emptySet()),
+                "base.two" to ReferenceTemplate("New two", emptySet()),
+                "base.added" to ReferenceTemplate("Added", emptySet()),
+            )
+        val running = LocaleMaintenance(root, current)
+
+        val history = root.resolve("locale-history.properties")
+        val originalHistory = Files.readAllBytes(history)
+        val originalCatalog = Files.readAllBytes(spanish)
+        val before = running.check("es")
+        assertFalse(before.containsLine("history-gap"))
+        val review = before.single { it.key == "review" && it.arguments["key"] == "base.one" }
+        assertEquals("Earlier one", review.arguments["old"])
+        assertEquals("New one", review.arguments["new"])
+        assertTrue(before.containsLine("removed", "base.retired"))
+        assertTrue(before.containsLine("new-missing", "base.added"))
+        assertArrayEquals(originalHistory, Files.readAllBytes(history))
+        assertArrayEquals(originalCatalog, Files.readAllBytes(spanish))
+
+        assertEquals("1", running.approve("es", LocaleApprovalScope.Key("base.one")).last().arguments["count"])
+        val check = running.check("es")
+        assertFalse(check.containsLine("review", "base.one"))
+        assertTrue(check.containsLine("review", "base.two"))
+        assertTrue(check.containsLine("removed", "base.retired"))
+        assertTrue(check.containsLine("new-missing", "base.added"))
+    }
+
+    @Test
+    fun editingExplicitlyApprovedValueReopensReviewEvenWithUnchangedEnglish() {
+        val initial = start("base.one" to "First", "commands.two" to "Second")
+        val spanish = install("es", "base.one=Uno\ncommands.two=Dos\n")
+        install("es-MX", "base.one=Otro\ncommands.two=Segundo\n")
+        assertEquals("1", initial.approve("es", LocaleApprovalScope.Key("base.one")).last().arguments["count"])
+        assertEquals("1", initial.approve("es", LocaleApprovalScope.Key("commands.two")).last().arguments["count"])
+        assertEquals("1", initial.approve("es-MX", LocaleApprovalScope.Key("base.one")).last().arguments["count"])
+
+        val equivalent = listOf("# comment", """base.one=U\u006eo""", "commands.two=Dos")
+        Files.writeString(spanish, equivalent.joinToString("\n"))
+        val restarted = start("base.one" to "First", "commands.two" to "Second")
+        assertFalse(restarted.check("es").containsLine("local-review", "base.one"))
+
+        Files.writeString(spanish, "base.one=Primero\ncommands.two=Segundo\n")
+        install("es-MX", "base.one=Región\ncommands.two=Segundo\n")
+        val check = restarted.check("es")
+        val review = check.single { it.key == "local-review" && it.arguments["key"] == "base.one" }
+        assertEquals("First", review.arguments["english"])
+        assertEquals("Primero", review.arguments["value"])
+        assertEquals("/sc locale approve es base.one", review.arguments["command"])
+        assertTrue(check.containsLine("local-review", "commands.two"))
+        assertFalse(check.containsLine("review", "base.one"))
+
+        val scoped = restarted.approve("es", LocaleApprovalScope.Domain("base")).last()
+        assertEquals("1", scoped.arguments["count"])
+        assertFalse(restarted.check("es").containsLine("local-review", "base.one"))
+        assertTrue(restarted.check("es").containsLine("local-review", "commands.two"))
+        assertEquals("1", restarted.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertEquals("0", restarted.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertTrue(restarted.check("es-MX").containsLine("local-review", "base.one"))
+        assertFalse(restarted.check("es").containsLine("local-review", "commands.two"))
+    }
+
+    @Test
+    fun removedStubStopsCountingAsPendingUntilItsKeyReturns() {
+        val initial = start("base.removed" to "Removed", "base.keep" to "Keep")
+        val spanish = install("es", "base.keep=Conservar\n")
+        assertEquals("1", initial.sync("es").single().arguments["added"])
+        assertTrue(initial.check("es").containsLine("awaiting", "base.removed"))
+
+        val removal = start("base.keep" to "Keep")
+        assertEquals("1", removal.sync("es").single().arguments["annotated"])
+        val removed = removal.check("es")
+        assertTrue(removed.containsLine("removed", "base.removed"))
+        assertFalse(removed.containsLine("awaiting", "base.removed"))
+        assertEquals("0", removal.approve("es", LocaleApprovalScope.Domain("base")).last().arguments["awaiting"])
+        assertEquals("0", removal.approve("es", LocaleApprovalScope.All).last().arguments["awaiting"])
+        assertTrue(Files.readString(spanish).contains("[ShareControl:todo "))
+
+        val restored = start("base.removed" to "Removed", "base.keep" to "Keep")
+        assertTrue(restored.check("es").containsLine("awaiting", "base.removed"))
+        assertEquals("1", restored.sync("es").single().arguments["cleared"])
+        assertTrue(restored.check("es").containsLine("awaiting", "base.removed"))
+    }
+
+    @Test
+    fun recordsRemovalAndRestorationWithoutTouchingContinuedTranslation() {
+        start("base.removed" to "Removal English", "base.keep" to "Keep")
+        val ownerSource =
+            """
+            # owner
+            base.removed=Continuado\
+              texto
+            base.keep=Keep
+            """.trimIndent() + "\n"
+        val spanish = install("es", ownerSource)
+        val removal = start("base.keep" to "Keep")
+        val report = removal.check("es").single { it.key == "removed" }
+        assertEquals("Removal English", report.arguments["english"])
+
+        assertEquals("1", removal.sync("es").single().arguments["annotated"])
+        assertEquals("0", removal.sync("es").single().arguments["annotated"])
+        val annotated = Files.readString(spanish)
+        assertTrue(annotated.startsWith("# owner\n# [ShareControl:unknown]"))
+        assertTrue(annotated.endsWith(ownerSource.substringAfter('\n')))
+
+        val restored = start("base.removed" to "Removal English", "base.keep" to "Keep")
+        assertTrue(restored.check("es").containsLine("review", "base.removed"))
+        assertEquals("1", restored.sync("es").single().arguments["cleared"])
+        assertEquals(ownerSource, Files.readString(spanish))
+    }
+
+    @Test
+    fun whollyUnreadableCatalogSkipsPublishing() {
+        val service = start("base.required" to "Required")
+        val spanish = install("es", "base.ok=first")
+        val invalid = byteArrayOf(0xff.toByte())
+        Files.write(spanish, invalid)
+        assertEquals("file-error", service.check("es").single().key)
+        assertEquals("file-error", service.sync("es").single().key)
+        assertEquals("0", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertArrayEquals(invalid, Files.readAllBytes(spanish))
+    }
+
+    @Test
+    fun createsTranslationFromJarAndAcceptsDeliberatelyIdenticalWording() {
+        val service = start("base.usage" to "Packaged usage")
+        val english = install("en", "base.usage=Edited by owner\n")
+        val oldEnglish = Files.readAllBytes(english)
+
+        assertTrue(service.check("es").containsLine("missing-file"))
+        assertEquals("1", service.sync("es").single().arguments["added"])
+        val pending = service.check("es").single { it.key == "awaiting" }
+        assertEquals("Packaged usage", pending.arguments["value"])
+        val pendingApproval = service.approve("es", LocaleApprovalScope.Key("base.usage"))
+        assertTrue(pendingApproval.containsLine("cannot-approve-todo", "base.usage"))
+        assertEquals("0", pendingApproval.last().arguments["count"])
+
+        install("es", "base.usage=Packaged usage\n")
+        assertFalse(service.check("es").containsLine("awaiting", "base.usage"))
+        assertEquals("1", service.approve("es", LocaleApprovalScope.Key("base.usage")).last().arguments["count"])
+        assertArrayEquals(oldEnglish, Files.readAllBytes(english))
+    }
+
+    @Test
+    fun publisherPreservesOwnerEditOrCreationSinceRead() {
+        val spanish = install("es", "base.usage=original\n")
+        val original = Files.readAllBytes(spanish)
+        val edited = "base.usage=owner edit\n"
+        Files.writeString(spanish, edited)
+        assertThrows(IOException::class.java) {
+            publishLocaleFile(spanish, original, "base.usage=another value\n")
+        }
+        assertThrows(IOException::class.java) {
+            publishLocaleFile(spanish, null, "base.usage=another value\n")
+        }
+        assertEquals(edited, Files.readString(spanish))
+    }
+
+    private fun start(vararg references: Pair<String, String>): LocaleMaintenance {
+        val templates = references.toMap().mapValues { (_, text) -> ReferenceTemplate(text, argumentNames(text)) }
+        return LocaleMaintenance(root, templates).also(LocaleMaintenance::recordStartedReference)
+    }
+
+    private fun install(
+        tag: String,
+        source: String,
+    ): Path {
+        val directory = Files.createDirectories(root.resolve("locales"))
+        return Files.writeString(directory.resolve("$tag.properties"), source)
+    }
+
+    private fun List<LocaleReportLine>.containsLine(
+        key: String,
+        entry: String? = null,
+    ): Boolean = any { it.key == key && it.arguments["key"] == entry }
+}

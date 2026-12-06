@@ -53,7 +53,7 @@ internal class BaseCommandsModuleTest {
             listOf(
                 "§7Команды: §9/sc help§7, §9/sc version§7, §9/sc update check§7, " +
                     "§9/sc inspect§7, §9/sc mark§7, §9/sc unmark§7, " +
-                    "§9/sc reload§7.",
+                    "§9/sc locale <check|sync|approve>§7, §9/sc reload§7.",
                 "[ShareControl] §cУ вас нет разрешения на выполнение этой команды.",
             ),
             context.replies,

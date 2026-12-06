@@ -10,7 +10,15 @@ import java.nio.file.Path
 import java.util.IllformedLocaleException
 import java.util.Locale
 
-/** Order variants consistently so the loader selects the same physical file on each read. */
+internal fun installedCatalogPath(
+    directory: Path,
+    locale: Locale,
+): Path {
+    val paths = installedCatalogPaths(directory)[locale.toLocaleKey()].orEmpty()
+    return paths.firstOrNull() ?: directory.resolve("${locale.toLanguageTag()}.properties")
+}
+
+/** Order variants consistently so the loader and administration commands select the same physical file. */
 internal fun installedCatalogPaths(directory: Path): Map<String, List<Path>> {
     val files =
         try {
