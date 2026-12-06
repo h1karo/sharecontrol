@@ -18,8 +18,12 @@ import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerItemConsumeEvent
 import org.bukkit.event.player.PlayerItemDamageEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
+import org.bukkit.event.player.PlayerPickupArrowEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
 
+// Paper registers distinct item events separately even when they share the same veto.
+
+@Suppress("TooManyFunctions")
 internal class ProfileItemGuard
     @Inject
     constructor(
@@ -54,6 +58,11 @@ internal class ProfileItemGuard
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         fun onPickup(event: EntityPickupItemEvent) {
             actions.veto(event.entity as? Player, event)
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        fun onArrowPickup(event: PlayerPickupArrowEvent) {
+            actions.veto(event.player, event)
         }
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

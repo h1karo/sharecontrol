@@ -126,7 +126,7 @@ internal class ProfileCoordinator(
         live.decode(target)
         val source = live.capture()
         val spectatorHasResources =
-            session.actualMode == ProfileMode.SPECTATOR && (source.hasResources() || live.effects().isNotEmpty())
+            session.actualMode == ProfileMode.SPECTATOR && (source.hasResources() || live.hasEffects())
         val pending = ProfileRules.prepare(record, requested, source, target)
         return when {
             spectatorHasResources -> {
@@ -207,7 +207,7 @@ private class ProfileReconciliation(
         actual: ProfileMode,
     ) {
         val nonemptySpectator =
-            actual == ProfileMode.SPECTATOR && (live.capture().hasResources() || live.effects().isNotEmpty())
+            actual == ProfileMode.SPECTATOR && (live.capture().hasResources() || live.hasEffects())
         when {
             record.activeMode != actual -> session.quarantine("mode conflicts with the completed profile")
             nonemptySpectator -> session.quarantine("completed Spectator has live resources or effects")
@@ -253,7 +253,7 @@ private class ProfileReconciliation(
             return
         }
 
-        val applied = !prepared || persistApplied(record, transition)
+        val applied = if (prepared) persistApplied(record, transition) else confirmEffectsCleared(transition)
         if (applied && session.write(ProfileRules.complete(record, transition))) {
             session.ready(transition.target)
         }
@@ -271,10 +271,19 @@ private class ProfileReconciliation(
         val confirmed = live.matches(target, live.decode(target)) && session.actualMode == transition.target
         if (!confirmed) {
             session.quarantine("effect removal changed data during transition ${transition.description()}")
-            return false
         }
 
-        return session.write(record.copy(transition = transition.copy(phase = TransitionPhase.APPLIED)))
+        return confirmed && confirmEffectsCleared(transition) &&
+            session.write(record.copy(transition = transition.copy(phase = TransitionPhase.APPLIED)))
+    }
+
+    private fun confirmEffectsCleared(transition: ProfileTransition): Boolean {
+        val effectsRetained = transition.source != ProfileMode.SPECTATOR && live.hasEffects()
+        if (effectsRetained) {
+            session.quarantine("active effects remain after transition ${transition.description()}")
+        }
+
+        return !effectsRetained
     }
 
     private fun prepareApplication(transition: ProfileTransition): Boolean {

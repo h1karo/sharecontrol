@@ -21,7 +21,6 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
-import java.util.UUID
 import java.util.WeakHashMap
 import java.util.logging.Logger
 
@@ -33,8 +32,8 @@ internal class ProfileModeListener(
     private val logger: Logger,
     private val nextTick: (Player, () -> Unit) -> Unit,
 ) : Listener {
-    private val forcedSurvival = mutableSetOf<UUID>()
-    private val decisions = WeakHashMap<PlayerGameModeChangeEvent, TransitionOutcome>()
+    private val forcedSurvival = mutableSetOf<Player>()
+    private val decisions = WeakHashMap<PlayerGameModeChangeEvent, ModeDecision>()
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onModeChange(event: PlayerGameModeChangeEvent) {
@@ -47,15 +46,15 @@ internal class ProfileModeListener(
             decisions.remove(event)
                 ?: if (!event.isCancelled) evaluate(event) else return
 
-        if (decision == TransitionOutcome.STARTED) {
+        if (decision.outcome == TransitionOutcome.STARTED) {
             val world = event.player.world
             if (event.newGameMode == GameMode.CREATIVE && !settings.current.admitsCreative(world.name)) {
                 event.isCancelled = true
             }
 
             // Paper commits the mode after the event returns. A late cancellation leaves the old mode live.
-            finishNextTick(event.player, event.newGameMode)
-        } else if (decision != TransitionOutcome.ALLOWED) {
+            finishNextTick(event.player, decision)
+        } else if (decision.outcome != TransitionOutcome.ALLOWED) {
             event.isCancelled = true
         }
     }
@@ -81,7 +80,7 @@ internal class ProfileModeListener(
         enforceWorld(event.player)
     }
 
-    private fun evaluate(event: PlayerGameModeChangeEvent): TransitionOutcome {
+    private fun evaluate(event: PlayerGameModeChangeEvent): ModeDecision {
         val player = event.player
         // Paper can apply its forced mode while loading player data, before PlayerJoinEvent.
         val appliesInitialMode = event.cause == PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE && !player.isOnline
@@ -89,13 +88,13 @@ internal class ProfileModeListener(
         val pluginRequest = event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN
         val quarantineRequest = pluginRequest && profiles.isQuarantineRequest(player, requested)
         if (appliesInitialMode || quarantineRequest) {
-            return TransitionOutcome.ALLOWED
+            return ModeDecision(TransitionOutcome.ALLOWED)
         }
 
         val world = player.world
         val creativeAllowed = settings.current.admitsCreative(world.name)
         val survivalRequest = pluginRequest && event.newGameMode == GameMode.SURVIVAL
-        val forceSurvival = survivalRequest && forcedSurvival.remove(player.uniqueId)
+        val forceSurvival = survivalRequest && forcedSurvival.remove(player)
         val admission =
             ModeAdmission(
                 world = WorldId(world.uid),
@@ -110,16 +109,17 @@ internal class ProfileModeListener(
             notify(player, ProfileMessages.modeDenied(decision))
         }
 
-        return decision
+        return ModeDecision(decision, policyFallback = forceSurvival)
     }
 
     private fun finishNextTick(
         player: Player,
-        requested: GameMode,
+        decision: ModeDecision,
     ) {
         nextTick(player) {
             profiles.finish(player)
-            if (requested == GameMode.CREATIVE) {
+            // A world change can occur while any mode request is pending. A veto of the fallback stops here.
+            if (!decision.policyFallback) {
                 enforceWorld(player)
             }
         }
@@ -130,12 +130,11 @@ internal class ProfileModeListener(
             return
         }
 
-        val id = player.uniqueId
-        forcedSurvival += id
+        forcedSurvival += player
         try {
             player.gameMode = GameMode.SURVIVAL
         } finally {
-            forcedSurvival.remove(id)
+            forcedSurvival.remove(player)
         }
 
         if (settings.restrictsCreative(player)) {
@@ -149,6 +148,11 @@ internal class ProfileModeListener(
     ) {
         deliverMessage(messages.render(message, player.locale()), player, logger)
     }
+
+    private data class ModeDecision(
+        val outcome: TransitionOutcome,
+        val policyFallback: Boolean = false,
+    )
 }
 
 internal fun WorldPolicySettings.restrictsCreative(player: Player): Boolean =

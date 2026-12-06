@@ -38,7 +38,9 @@ import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
 import ru.h1karo.sharecontrol.core.profiles.ProfileRead
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
+import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileWrite
+import ru.h1karo.sharecontrol.core.profiles.TransitionPhase
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
@@ -123,6 +125,80 @@ internal class ProfileModeListenerTest {
         }
     }
 
+    @Test
+    fun enforcesRestrictedWorldAfterCancelledTransitionSettles() {
+        ModeFixture(GameMode.CREATIVE).use { fixture ->
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.MONITOR)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        if (event.newGameMode == GameMode.ADVENTURE) {
+                            fixture.enterRestrictedWorld()
+                            event.isCancelled = true
+                        }
+                    }
+                },
+            )
+
+            assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertEquals(GameMode.CREATIVE, fixture.mode)
+            val pending = checkNotNull(fixture.records.saved?.transition)
+            assertEquals(PlayerMode.ADVENTURE, pending.target)
+            fixture.runNextTick()
+            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            fixture.runNextTick()
+
+            val completed = checkNotNull(fixture.records.saved)
+            assertNull(completed.transition)
+            assertEquals(INITIAL_LEVEL, completed.inactive.getValue(PlayerMode.CREATIVE).level)
+            assertEquals(ProfileState(PlayerMode.SURVIVAL, true, false), fixture.state())
+            assertFalse(fixture.hasScheduledTransition())
+        }
+    }
+
+    @Test
+    fun cancelledWorldFallbackSettlesWithoutSchedulingAnotherFallback() {
+        ModeFixture(GameMode.CREATIVE).use { fixture ->
+            val original = fixture.records.saved
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.MONITOR)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        if (event.cause == Cause.PLUGIN && event.newGameMode == GameMode.SURVIVAL) {
+                            event.isCancelled = true
+                        }
+                    }
+                },
+            )
+
+            fixture.enterRestrictedWorld()
+            val pending = checkNotNull(fixture.records.saved?.transition)
+            assertEquals(PlayerMode.SURVIVAL, pending.target)
+            fixture.runNextTick()
+
+            assertEquals(GameMode.CREATIVE, fixture.mode)
+            assertEquals(original, fixture.records.saved)
+            assertFalse(fixture.hasScheduledTransition())
+        }
+    }
+
+    @Test
+    fun retainsPreparedJournalWhenEffectsRemainAfterRemoval() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            fixture.reportEffectsAfterRemoval = true
+            assertTrue(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
+            val prepared = checkNotNull(fixture.records.saved)
+            val pending = checkNotNull(prepared.transition)
+            assertEquals(TransitionPhase.PREPARED, pending.phase)
+            assertEquals(INITIAL_LEVEL, pending.sourceSnapshot.level)
+            fixture.runNextTick()
+
+            assertEquals(prepared, fixture.records.saved)
+            assertEquals(ProfileState(PlayerMode.SPECTATOR, false, true), fixture.state())
+            assertTrue(fixture.records.quarantined)
+        }
+    }
+
     private companion object {
         const val INITIAL_LEVEL = 7
         const val INITIAL_SLOT = 3
@@ -152,6 +228,8 @@ internal class ProfileModeListenerTest {
         var experience = INITIAL_EXPERIENCE
             private set
         private var world = world("ordinary")
+        var reportEffectsAfterRemoval = false
+        private var effectReads = 0
         private val inventory =
             proxy(PlayerInventory::class.java) { method, args ->
                 when (method) {
@@ -191,7 +269,7 @@ internal class ProfileModeListenerTest {
                     "setExp" -> progress = args.single() as Float
                     "getTotalExperience" -> experience
                     "setTotalExperience" -> experience = args.single() as Int
-                    "getActivePotionEffects" -> emptyList<Any>()
+                    "getActivePotionEffects" -> readEffects()
                     "locale" -> Locale.ENGLISH
                     "closeInventory", "sendMessage" -> Unit
                     else -> error("Unexpected player call: $method")
@@ -252,8 +330,19 @@ internal class ProfileModeListenerTest {
             queue.removeFirst().invoke()
         }
 
+        fun hasScheduledTransition(): Boolean = queue.isNotEmpty()
+
+        fun state(): ProfileState = profiles.state(playerId)
+
         override fun close() {
             events.close()
+        }
+
+        // A server test exercises the actual removal veto. This fixture models the effect check after removal
+        // without initializing Paper's potion registry. The remaining effect is only checked for presence.
+        private fun readEffects(): List<Any> {
+            effectReads++
+            return if (reportEffectsAfterRemoval && effectReads > 1) listOf(Any()) else emptyList()
         }
 
         @Suppress("UNCHECKED_CAST")
@@ -297,8 +386,11 @@ internal class ProfileModeListenerTest {
             private set
         var writes = 0
             private set
+        var quarantined = false
+            private set
 
-        override fun read(playerId: UUID): ProfileRead = saved?.let { ProfileRead.Valid(it) } ?: ProfileRead.Missing
+        override fun read(playerId: UUID): ProfileRead =
+            if (quarantined) ProfileRead.Quarantined else saved?.let { ProfileRead.Valid(it) } ?: ProfileRead.Missing
 
         override fun write(
             playerId: UUID,
@@ -309,11 +401,14 @@ internal class ProfileModeListenerTest {
             return ProfileWrite.WRITTEN
         }
 
-        override fun quarantine(playerId: UUID): ProfileWrite = error("Unexpected quarantine for $playerId")
+        override fun quarantine(playerId: UUID): ProfileWrite {
+            quarantined = true
+            return ProfileWrite.WRITTEN
+        }
     }
 }
 
-private class TestProfileEvents : AutoCloseable {
+internal class TestProfileEvents : AutoCloseable {
     private val plugin = proxy(Plugin::class.java) { method, _ -> error("Unexpected plugin call: $method") }
     private val listeners = mutableListOf<Listener>()
 

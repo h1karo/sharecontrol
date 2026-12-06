@@ -47,6 +47,8 @@ internal class LiveProfile(
             )
         }
 
+    fun hasEffects(): Boolean = player.activePotionEffects.isNotEmpty()
+
     fun hasTemporaryItems(): Boolean {
         val view = player.openInventory
         if (view.cursor.present() != null) {

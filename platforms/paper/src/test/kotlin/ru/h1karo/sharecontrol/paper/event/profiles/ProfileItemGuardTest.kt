@@ -5,9 +5,12 @@ package ru.h1karo.sharecontrol.paper.event.profiles
 
 import org.bukkit.GameMode
 import org.bukkit.World
+import org.bukkit.entity.AbstractArrow
+import org.bukkit.entity.Item
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.player.PlayerItemHeldEvent
+import org.bukkit.event.player.PlayerPickupArrowEvent
 import org.bukkit.plugin.EventExecutor
 import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.RegisteredListener
@@ -50,6 +53,31 @@ internal class ProfileItemGuardTest {
         assertTrue(slotChangeCancelled(listener, restrictedCreative))
         assertFalse(slotChangeCancelled(listener, ready))
         assertTrue(slotChangeCancelled(listener, ready, previouslyCancelled = true))
+    }
+
+    @Test
+    fun blocksArrowPickupDuringAPlayableProfileTransition() {
+        val pending = player(GameMode.SURVIVAL)
+        val ready = player(GameMode.SURVIVAL)
+        val settings = WorldPolicySettings()
+        val profiles =
+            ProfileAccess { id ->
+                val blocked = id == pending.uniqueId
+                ProfileState(GameMode.SURVIVAL.profileMode(), !blocked, blocked)
+            }
+        val item = proxy(Item::class.java) { error("Unexpected pickup item call: $it") }
+        val arrow = proxy(AbstractArrow::class.java) { error("Unexpected arrow call: $it") }
+
+        TestProfileEvents().use { events ->
+            events.register(ProfileItemGuard(ProfileActionGuard(profiles, settings)))
+            val blockedPickup = PlayerPickupArrowEvent(pending, item, arrow)
+            val allowedPickup = PlayerPickupArrowEvent(ready, item, arrow)
+            events.dispatch(blockedPickup)
+            events.dispatch(allowedPickup)
+
+            assertTrue(blockedPickup.isCancelled)
+            assertFalse(allowedPickup.isCancelled)
+        }
     }
 
     private fun slotChangeCancelled(
