@@ -77,6 +77,26 @@ internal class BlockMarksTest {
     }
 
     @Test
+    fun conditionalMarkEditsUseTheSameEligibilityAsPlacement() {
+        val marks = RecordingBlockMarks()
+        val setBlockMark = SetBlockMark(marks, stoneOnlyRules)
+        val old = BlockMark("glass", attribution)
+
+        assertEquals(
+            BlockMarkEditResult.IneligibleMaterial(CreativeMaterialDenialReason.UNVERIFIED_MATERIAL),
+            setBlockMark(position, "chest", attribution, old),
+        )
+        assertEquals(
+            BlockMarkEditResult.IneligibleMaterial(CreativeMaterialDenialReason.NOT_CONFIGURED),
+            setBlockMark(position, "diamond_ore", attribution, old),
+        )
+        assertEquals(0, marks.editCalls)
+
+        assertEquals(BlockMarkEditResult.RecordChanged, setBlockMark(position, "stone", attribution, old))
+        assertEquals(1, marks.editCalls)
+    }
+
+    @Test
     fun breakPolicyNeverGrantsRewardsForMarkedBlocks() {
         val marked = BlockMarkReadResult.Marked(BlockMark("stone", attribution))
         val protected = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
@@ -144,6 +164,7 @@ internal class BlockMarksTest {
 
     private class RecordingBlockMarks : BlockMarks {
         var setCalls = 0
+        var editCalls = 0
 
         override fun read(
             position: BlockPosition,
@@ -157,6 +178,16 @@ internal class BlockMarksTest {
         ): StoredMarkSetResult {
             setCalls += 1
             return StoredMarkSetResult.Marked
+        }
+
+        override fun editBlockMark(
+            position: BlockPosition,
+            observedMaterialKey: String,
+            expectedMark: BlockMark?,
+            edit: BlockMarkEdit,
+        ): BlockMarkEditResult.Stored {
+            editCalls += 1
+            return BlockMarkEditResult.RecordChanged
         }
 
         override fun clearBlockMark(

@@ -9,7 +9,7 @@ A mark records that a block was placed in Creative. The world can keep that bloc
 ## Placement and access
 
 A player already in Creative may place a reviewed material enabled for that world with
-`sharecontrol.creative.place`, granted by default. An explicit denial cancels the placement.
+`sharecontrol.creative.place`, granted by default. An explicit denial cancels the placement. If the record at a placement position is unreadable, ShareControl cancels the placement, preserves the record and sends the player one localized notice. This also applies to ordinary placement.
 Survival placement uses ordinary building permissions. Grant `sharecontrol.bypass.protected-break`
 (default false) to allow reward-free removal under protection.
 
@@ -37,6 +37,12 @@ record or unavailable position cancels the entire operation. Unmarked operations
 
 ## Inspection
 
-The planned `/sc inspect` command uses a read-only check. Check its permission before looking up the crosshair target or reading mark data. On denial, return immediately. For an authorized check, report marked, unmarked, material-mismatch, and unavailable states distinctly. Inspection leaves the mark unchanged.
+Aim at a block and run `/sc inspect` to see its world, coordinates, observed material, recorded origin and break policy. While a placement or removal at that position is pending, inspection asks the moderator to retry after it settles. A position without a record may contain generated terrain or an ordinary placement. When a record describes a different material, inspection reports the mismatch and preserves the record.
+
+Use `/sc mark` to mark an eligible block in the current world, or `/sc unmark` to clear its record. Removing a mark allows ordinary Survival rewards. A protected-break bypass only permits reward-free dismantling. Each command requires its own permission, granted to operators by default. ShareControl checks that permission before resolving the target. An authorized console sender receives a player-only reply.
+
+Single-block edits preserve records for structures such as beds that span multiple positions. This also applies when the current block has replaced one part of a recorded structure. A double chest spans two positions. A standalone chest can have a stale single-block mark removed. Filled storage blocks are ineligible for marking.
+
+An explicit edit can replace or clear a readable stale record. If the observed block is an ore that is ineligible for Creative placement in this world, `/sc unmark` preserves its mismatched record and mining stays blocked. If the material or record changes during the edit, inspect the block again before retrying. Repeating a successful edit preserves the current state. The server logs the actor, position and before/after state for a successful change. If the record is unreadable, back up the world and investigate the chunk data or restore a known-good backup with the server stopped. Unknown record versions require a compatible reader.
 
 See the [first gameplay gate](../release/criteria.md#first-gameplay-gate) and [structure gate](../release/criteria.md#structure-and-world-mechanics-gate) for the server scenarios that verify these outcomes.

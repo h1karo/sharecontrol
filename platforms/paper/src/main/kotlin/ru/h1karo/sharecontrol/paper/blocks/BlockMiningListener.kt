@@ -18,7 +18,9 @@ import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
 import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
 import ru.h1karo.sharecontrol.core.context.PlayerMode
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
 
 internal class BlockMiningListener(
@@ -27,6 +29,7 @@ internal class BlockMiningListener(
     marks: BlockMarks,
     private val pending: PendingBlockChanges,
     private val markCleanup: BlockMarkCleanup,
+    private val eventMessages: BlockEventMessages,
 ) : Listener {
     private val inspectBlockMark = InspectBlockMark(marks)
     private val dismantles = mutableMapOf<BlockPosition, Dismantle>()
@@ -34,10 +37,16 @@ internal class BlockMiningListener(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onBreak(event: BlockBreakEvent) {
-        veto.apply(event) { permitsBreak(event) }
+        var denial: Message? = null
+        veto.apply(event, { permitsBreak(event) { denial = it } }) {
+            denial?.let { eventMessages.sendNotice(event.player, it) }
+        }
     }
 
-    private fun permitsBreak(event: BlockBreakEvent): Boolean {
+    private fun permitsBreak(
+        event: BlockBreakEvent,
+        onDenied: (Message) -> Unit,
+    ): Boolean {
         val block = event.block
         if (pending.contains(block)) {
             return false
@@ -53,9 +62,18 @@ internal class BlockMiningListener(
                 mark is BlockMarkReadResult.Marked &&
                 access.check(event.player, BlockPermissions.BYPASS_PROTECTION) == ActionAccessResult.Allowed
         return when (BlockBreakDecision.decide(mode, rules, mark, bypass)) {
-            BlockBreakResult.Vanilla -> true
-            BlockBreakResult.Protected -> false
-            BlockBreakResult.DismantleWithoutRewards -> dismantle(event, (mark as BlockMarkReadResult.Marked).mark)
+            BlockBreakResult.Vanilla -> {
+                true
+            }
+
+            BlockBreakResult.Protected -> {
+                onDenied(RulesMessages.protectedBreak())
+                false
+            }
+
+            BlockBreakResult.DismantleWithoutRewards -> {
+                dismantle(event, (mark as BlockMarkReadResult.Marked).mark)
+            }
         }
     }
 
@@ -83,7 +101,11 @@ internal class BlockMiningListener(
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun finishBreakDispatch(event: BlockBreakEvent) {
-        if (!veto.finish(event) { permitsBreak(event) }) {
+        var denial: Message? = null
+        if (!veto.finish(event, { permitsBreak(event) { denial = it } }) {
+                denial?.let { eventMessages.sendNotice(event.player, it) }
+            }
+        ) {
             return
         }
 
