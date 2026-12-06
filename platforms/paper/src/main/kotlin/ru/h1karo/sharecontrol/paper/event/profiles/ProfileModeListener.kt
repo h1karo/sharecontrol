@@ -12,6 +12,7 @@ import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.ModeAdmission
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
@@ -33,15 +34,28 @@ internal class ProfileModeListener(
     private val nextTick: (Player, () -> Unit) -> Unit,
 ) : Listener {
     private val forcedSurvival = mutableSetOf<Player>()
+    private val deferredLoginModes = WeakHashMap<Player, GameMode>()
+    private val loginModeRequests = mutableMapOf<Player, GameMode>()
     private val decisions = WeakHashMap<PlayerGameModeChangeEvent, ModeDecision>()
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onModeChange(event: PlayerGameModeChangeEvent) {
-        decisions[event] = evaluate(event)
+        if (!event.isInitialModeAssignment()) {
+            decisions[event] = evaluate(event)
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onModeChangeComplete(event: PlayerGameModeChangeEvent) {
+        if (event.isInitialModeAssignment()) {
+            if (!event.isCancelled) {
+                // Paper restores the saved mode when this event is cancelled. Its PDC is read later.
+                deferredLoginModes[event.player] = event.newGameMode
+                event.isCancelled = true
+            }
+            return
+        }
+
         val decision =
             decisions.remove(event)
                 ?: if (!event.isCancelled) evaluate(event) else return
@@ -53,7 +67,9 @@ internal class ProfileModeListener(
             }
 
             // Paper commits the mode after the event returns. A late cancellation leaves the old mode live.
-            finishNextTick(event.player, decision)
+            if (!decision.loginAssignment) {
+                finishNextTick(event.player, decision)
+            }
         } else if (decision.outcome != TransitionOutcome.ALLOWED) {
             event.isCancelled = true
         }
@@ -62,10 +78,14 @@ internal class ProfileModeListener(
     @EventHandler(priority = EventPriority.LOWEST)
     fun onJoin(event: PlayerJoinEvent) {
         val player = event.player
+        val loginMode = deferredLoginModes.remove(player)
         profiles.join(player)
         if (profiles.state(player.uniqueId).pendingOrQuarantined) {
             notify(player, ProfileMessages.unavailable())
         } else {
+            if (loginMode != null && loginMode != player.gameMode) {
+                applyLoginMode(player, loginMode)
+            }
             enforceWorld(player)
         }
     }
@@ -82,15 +102,14 @@ internal class ProfileModeListener(
 
     private fun evaluate(event: PlayerGameModeChangeEvent): ModeDecision {
         val player = event.player
-        // Paper can apply its forced mode while loading player data, before PlayerJoinEvent.
-        val appliesInitialMode = event.cause == PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE && !player.isOnline
         val requested = event.newGameMode.profileMode()
         val pluginRequest = event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN
         val quarantineRequest = pluginRequest && profiles.isQuarantineRequest(player, requested)
-        if (appliesInitialMode || quarantineRequest) {
+        if (quarantineRequest) {
             return ModeDecision(TransitionOutcome.ALLOWED)
         }
 
+        val loginAssignment = pluginRequest && loginModeRequests.remove(player, event.newGameMode)
         val world = player.world
         val creativeAllowed = settings.current.admitsCreative(world.name)
         val survivalRequest = pluginRequest && event.newGameMode == GameMode.SURVIVAL
@@ -99,7 +118,12 @@ internal class ProfileModeListener(
             ModeAdmission(
                 world = WorldId(world.uid),
                 requested = requested,
-                permission = access.check(player, ProfilePermissions.forMode(requested)),
+                permission =
+                    if (loginAssignment) {
+                        ActionAccessResult.Allowed
+                    } else {
+                        access.check(player, ProfilePermissions.forMode(requested))
+                    },
                 creativeAllowed = creativeAllowed,
                 forceSurvival = forceSurvival,
             )
@@ -109,8 +133,25 @@ internal class ProfileModeListener(
             notify(player, ProfileMessages.modeDenied(decision))
         }
 
-        return ModeDecision(decision, policyFallback = forceSurvival)
+        return ModeDecision(decision, policyFallback = forceSurvival, loginAssignment = loginAssignment)
     }
+
+    private fun applyLoginMode(
+        player: Player,
+        mode: GameMode,
+    ) {
+        loginModeRequests[player] = mode
+        try {
+            player.gameMode = mode
+        } finally {
+            loginModeRequests.remove(player)
+        }
+
+        profiles.finish(player)
+    }
+
+    private fun PlayerGameModeChangeEvent.isInitialModeAssignment(): Boolean =
+        cause == PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE && !player.isOnline
 
     private fun finishNextTick(
         player: Player,
@@ -152,6 +193,7 @@ internal class ProfileModeListener(
     private data class ModeDecision(
         val outcome: TransitionOutcome,
         val policyFallback: Boolean = false,
+        val loginAssignment: Boolean = false,
     )
 }
 

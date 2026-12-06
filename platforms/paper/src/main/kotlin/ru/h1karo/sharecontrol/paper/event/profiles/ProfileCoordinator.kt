@@ -245,6 +245,9 @@ private class ProfileReconciliation(
             }
 
             live.apply(target, targetItems)
+        } else {
+            // This snapshot becomes an inactive profile when recovery clears the journal.
+            live.decode(transition.sourceSnapshot)
         }
 
         val confirmed = live.matches(target, targetItems) && session.actualMode == transition.target

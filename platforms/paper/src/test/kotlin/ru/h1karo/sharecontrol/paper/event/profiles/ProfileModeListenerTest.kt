@@ -19,6 +19,8 @@ import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent.Cause
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerQuitEvent.QuitReason
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
@@ -34,10 +36,12 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.context.PlayerMode
+import ru.h1karo.sharecontrol.core.profiles.InventorySnapshot
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
 import ru.h1karo.sharecontrol.core.profiles.ProfileRead
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
+import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileWrite
 import ru.h1karo.sharecontrol.core.profiles.TransitionPhase
@@ -57,6 +61,88 @@ import java.util.UUID
 import java.util.logging.Logger
 
 internal class ProfileModeListenerTest {
+    @Test
+    fun forcedLoginFollowsTheJournalAndRestoresTheSavedSurvivalProfile() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            fixture.runNextTick()
+            val adventure = fixture.records.saved
+
+            fixture.disconnect()
+            assertFalse(fixture.changeMode(GameMode.SURVIVAL, Cause.DEFAULT_GAMEMODE))
+            assertEquals(adventure, fixture.records.saved)
+            fixture.rejoin()
+
+            assertEquals(ProfileState(PlayerMode.SURVIVAL, true, false), fixture.state())
+            assertEquals(INITIAL_LEVEL, fixture.level)
+            assertEquals(INITIAL_SLOT, fixture.slot)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertNull(fixture.records.saved?.transition)
+            assertFalse(fixture.records.quarantined)
+            assertFalse(fixture.hasScheduledTransition())
+
+            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            fixture.runNextTick()
+            assertEquals(0, fixture.level)
+            assertEquals(0, fixture.experience)
+            assertEquals(0, fixture.slot)
+        }
+    }
+
+    @Test
+    fun doesNotReplayAForcedLoginAssignmentCancelledByAnotherPlugin() {
+        ModeFixture(GameMode.ADVENTURE).use { fixture ->
+            val saved = fixture.records.saved
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.HIGHEST)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        if (event.cause == Cause.DEFAULT_GAMEMODE) {
+                            event.isCancelled = true
+                        }
+                    }
+                },
+            )
+
+            fixture.disconnect()
+            assertFalse(fixture.changeMode(GameMode.SURVIVAL, Cause.DEFAULT_GAMEMODE))
+            fixture.rejoin()
+
+            assertEquals(ProfileState(PlayerMode.ADVENTURE, true, false), fixture.state())
+            assertEquals(saved, fixture.records.saved)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+        }
+    }
+
+    @Test
+    fun retainsAppliedJournalWhenTheSourceSnapshotCannotBeRestored() {
+        ModeFixture(GameMode.CREATIVE).use { fixture ->
+            val target =
+                emptySnapshot().copy(
+                    selectedSlot = INITIAL_SLOT,
+                    level = INITIAL_LEVEL,
+                    totalExperience = INITIAL_EXPERIENCE,
+                )
+            // Model a source the live adapter cannot decode without initializing Paper's item registry.
+            val source = InventorySnapshot.empty(INVENTORY_SIZE + 1)
+            val record = ProfileRules.bootstrap(PlayerMode.SURVIVAL, emptySnapshot(), emptyList())
+            val seeded = record.copy(inactive = record.inactive + (PlayerMode.CREATIVE to target))
+            val prepared = checkNotNull(ProfileRules.prepare(seeded, PlayerMode.CREATIVE, source, target))
+            val applied = checkNotNull(prepared.transition).copy(phase = TransitionPhase.APPLIED)
+            val journal = prepared.copy(transition = applied)
+
+            fixture.disconnect()
+            fixture.records.write(fixture.player.uniqueId, journal)
+            fixture.rejoin()
+
+            assertEquals(journal, fixture.records.saved)
+            assertTrue(fixture.records.quarantined)
+            assertEquals(ProfileState(PlayerMode.SPECTATOR, false, true), fixture.state())
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(0, fixture.inventoryWrites)
+        }
+    }
+
     @Test
     fun lateNeighborCancellationRestoresTheRecordAndLeavesTheLiveProfileUntouched() {
         ModeFixture(GameMode.SURVIVAL).use { fixture ->
@@ -204,6 +290,8 @@ internal class ProfileModeListenerTest {
         const val INITIAL_SLOT = 3
         const val INITIAL_EXPERIENCE = 91
         const val INVENTORY_SIZE = 41
+
+        fun emptySnapshot(): InventorySnapshot = InventorySnapshot.empty(INVENTORY_SIZE)
     }
 
     private class ModeFixture(
@@ -215,6 +303,7 @@ internal class ProfileModeListenerTest {
         private val playerId: UUID = UUID.randomUUID()
         val profiles = ProfileCoordinator(records, logger)
         private val queue = ArrayDeque<() -> Unit>()
+        private var online = true
         var mode = initialMode
             private set
         var level = INITIAL_LEVEL
@@ -258,6 +347,7 @@ internal class ProfileModeListenerTest {
             proxy(Player::class.java) { method, args ->
                 when (method) {
                     "getUniqueId" -> playerId
+                    "isOnline" -> online
                     "getGameMode" -> mode
                     "setGameMode" -> changeMode(args.single() as GameMode, Cause.PLUGIN)
                     "getWorld" -> world
@@ -304,7 +394,7 @@ internal class ProfileModeListenerTest {
                     queue.addLast(task)
                 }
             events.register(modes)
-            events.dispatch(PlayerJoinEvent(player, Component.empty()))
+            rejoin()
         }
 
         fun changeMode(
@@ -328,6 +418,16 @@ internal class ProfileModeListenerTest {
 
         fun runNextTick() {
             queue.removeFirst().invoke()
+        }
+
+        fun disconnect() {
+            events.dispatch(PlayerQuitEvent(player, Component.empty(), QuitReason.DISCONNECTED))
+            online = false
+        }
+
+        fun rejoin() {
+            online = true
+            events.dispatch(PlayerJoinEvent(player, Component.empty()))
         }
 
         fun hasScheduledTransition(): Boolean = queue.isNotEmpty()
