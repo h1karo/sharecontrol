@@ -30,6 +30,12 @@ World policy determines the result of a Survival break.
 
 When another plugin cancels placement or breaking, ShareControl preserves the previous block and mark state. If a supported mechanic could move, transform, or grant a resource from marked state but that mechanic's mark behavior is not implemented, reject the affected operation before the world changes or a resource is granted. Unrelated world actions continue normally.
 
+## Transformations
+
+Flow, growth, spread, formation and entity-driven block changes check affected positions before
+the server applies the event. A pending change, a mark or unreadable origin data stops the
+operation. This includes a falling block leaving its source and a tree replacing several blocks.
+
 ## Pistons and explosions
 
 Until mark movement and explosion filtering are supported, an affected mark, mismatched

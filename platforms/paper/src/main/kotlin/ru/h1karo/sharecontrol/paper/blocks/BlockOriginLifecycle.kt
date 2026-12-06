@@ -27,6 +27,7 @@ internal class BlockOriginLifecycle
         private var origin: BlockOriginListener? = null
         private var mining: BlockMiningListener? = null
         private var movement: BlockMovementGuard? = null
+        private var transformations: BlockTransformationGuard? = null
         private val registeredActions = mutableListOf<ActionPermission>()
 
         @Suppress("TooGenericExceptionCaught")
@@ -44,14 +45,17 @@ internal class BlockOriginLifecycle
                 val miningListener =
                     BlockMiningListener(settings, access, marks, pending, markCleanup, eventMessages)
                 val movementGuard = BlockMovementGuard(marks, pending)
+                val transformationGuard = BlockTransformationGuard(marks, pending)
                 origin = originListener
                 mining = miningListener
                 movement = movementGuard
+                transformations = transformationGuard
 
                 val manager = plugin.server.pluginManager
                 manager.registerEvents(originListener, plugin)
                 manager.registerEvents(miningListener, plugin)
                 manager.registerEvents(movementGuard, plugin)
+                manager.registerEvents(transformationGuard, plugin)
             } catch (failure: Throwable) {
                 runCatching { stop() }.exceptionOrNull()?.let { cleanupFailure ->
                     if (cleanupFailure !== failure) {
@@ -67,11 +71,13 @@ internal class BlockOriginLifecycle
                 origin?.let(HandlerList::unregisterAll)
                 mining?.let(HandlerList::unregisterAll)
                 movement?.let(HandlerList::unregisterAll)
+                transformations?.let(HandlerList::unregisterAll)
                 pending.close()
             } finally {
                 origin = null
                 mining = null
                 movement = null
+                transformations = null
                 registeredActions.asReversed().forEach(access::unregister)
                 registeredActions.clear()
             }
