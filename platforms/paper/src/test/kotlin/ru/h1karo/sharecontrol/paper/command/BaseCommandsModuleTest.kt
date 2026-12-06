@@ -48,7 +48,8 @@ internal class BaseCommandsModuleTest {
         assertEquals(0, versionReads)
         assertEquals(
             listOf(
-                "§7Команды: §9/sc help§7, §9/sc version§7, §9/sc update check§7.",
+                "§7Команды: §9/sc help§7, §9/sc version§7, §9/sc update check§7, " +
+                    "§9/sc inspect§7, §9/sc mark§7, §9/sc unmark§7.",
                 "[ShareControl] §cУ вас нет разрешения на выполнение этой команды.",
             ),
             context.replies,
@@ -77,12 +78,12 @@ internal class BaseCommandsModuleTest {
     fun broadcastsTheBlockRuleDenialInEachPlayersLanguage() {
         val messages = injector().getInstance(MessageService::class.java)
         val rules = BlockRules.protected()
-        val unverified = rules.evaluateCreativeMaterial("diamond_ore") as CreativeMaterialEligibility.Denied
+        val unverified = rules.evaluateCreativeMaterial("chest") as CreativeMaterialEligibility.Denied
         val disabled = rules.evaluateCreativeMaterial("stone") as CreativeMaterialEligibility.Denied
         val russianTag = Locale.forLanguageTag("ru-RU")
         val englishPlayer = RecordingPlayer(Locale.CANADA)
         val russianPlayer = RecordingPlayer(russianTag)
-        val notice = RulesMessages.creativeMaterialDenied(unverified, "diamond_ore")
+        val notice = RulesMessages.creativeMaterialDenied(unverified, "chest")
         val recipients = listOf(englishPlayer.sender, russianPlayer.sender)
 
         broadcastMessage(notice, recipients, messages, Logger.getAnonymousLogger())
@@ -91,14 +92,14 @@ internal class BaseCommandsModuleTest {
         assertEquals(
             listOf(
                 serializer.deserialize(
-                    "[ShareControl] §cMaterial §6diamond_ore§c " +
+                    "[ShareControl] §cMaterial §6chest§c " +
                         "is not approved for Creative building.",
                 ),
             ),
             englishPlayer.chat,
         )
         val russianNotice =
-            "[ShareControl] §cМатериал §6diamond_ore§c не разрешён " +
+            "[ShareControl] §cМатериал §6chest§c не разрешён " +
                 "для строительства в творческом режиме."
         assertEquals(listOf(serializer.deserialize(russianNotice)), russianPlayer.chat)
 

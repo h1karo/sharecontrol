@@ -9,6 +9,7 @@ import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
+import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
@@ -20,8 +21,9 @@ internal class BlockOriginLifecycle
         private val settings: PluginSettings,
         private val access: PaperAccess,
         private val marks: BlockMarks,
+        private val pending: PendingBlockChanges,
+        private val messages: MessageService,
     ) : LifecycleComponent {
-        private var changes: PendingBlockChanges? = null
         private var origin: BlockOriginListener? = null
         private var mining: BlockMiningListener? = null
         private var movement: BlockMovementGuard? = null
@@ -35,12 +37,13 @@ internal class BlockOriginLifecycle
                     registeredActions += action
                 }
 
-                val pending = PendingBlockChanges(plugin)
                 val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
-                val originListener = BlockOriginListener(plugin.logger, settings, access, marks, pending, markCleanup)
-                val miningListener = BlockMiningListener(settings, access, marks, pending, markCleanup)
+                val eventMessages = BlockEventMessages(plugin.logger, messages)
+                val originListener =
+                    BlockOriginListener(settings, access, marks, pending, markCleanup, eventMessages)
+                val miningListener =
+                    BlockMiningListener(settings, access, marks, pending, markCleanup, eventMessages)
                 val movementGuard = BlockMovementGuard(marks, pending)
-                changes = pending
                 origin = originListener
                 mining = miningListener
                 movement = movementGuard
@@ -64,9 +67,8 @@ internal class BlockOriginLifecycle
                 origin?.let(HandlerList::unregisterAll)
                 mining?.let(HandlerList::unregisterAll)
                 movement?.let(HandlerList::unregisterAll)
-                changes?.close()
+                pending.close()
             } finally {
-                changes = null
                 origin = null
                 mining = null
                 movement = null

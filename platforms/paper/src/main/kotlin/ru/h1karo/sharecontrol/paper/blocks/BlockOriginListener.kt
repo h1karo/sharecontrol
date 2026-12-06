@@ -18,40 +18,52 @@ import ru.h1karo.sharecontrol.core.blocks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
+import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.core.blocks.CreativePlacementDecision
+import ru.h1karo.sharecontrol.core.blocks.CreativePlacementDenial
 import ru.h1karo.sharecontrol.core.blocks.CreativePlacementResult
 import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
 import ru.h1karo.sharecontrol.core.blocks.OrdinaryReplacementDecision
 import ru.h1karo.sharecontrol.core.blocks.OrdinaryReplacementResult
 import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
 import ru.h1karo.sharecontrol.core.context.PlayerMode
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.util.logging.Level
-import java.util.logging.Logger
 
 internal class BlockOriginListener(
-    private val logger: Logger,
     private val settings: PluginSettings,
     private val access: PaperAccess,
     private val marks: BlockMarks,
     private val pending: PendingBlockChanges,
     private val markCleanup: BlockMarkCleanup,
+    private val eventMessages: BlockEventMessages,
 ) : Listener {
     private val inspectBlockMark = InspectBlockMark(marks)
     private val veto = BlockEventVeto()
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPlace(event: BlockPlaceEvent) {
-        veto.apply(event) { permitsPlacement(event) }
+        var denial: Message? = null
+        veto.apply(event, { permitsPlacement(event) { denial = it } }) {
+            denial?.let { eventMessages.sendNotice(event.player, it) }
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun finishPlaceDispatch(event: BlockPlaceEvent) {
-        veto.finish(event) { permitsPlacement(event) }
+        var denial: Message? = null
+        veto.finish(event, { permitsPlacement(event) { denial = it } }) {
+            denial?.let { eventMessages.sendNotice(event.player, it) }
+        }
     }
 
-    private fun permitsPlacement(event: BlockPlaceEvent): Boolean {
+    private fun permitsPlacement(
+        event: BlockPlaceEvent,
+        onDenied: (Message) -> Unit,
+    ): Boolean {
         val snapshot = settings.current
         val mode = PlayerMode.valueOf(event.player.gameMode.name)
         val rules = snapshot.resolve(event.blockPlaced.world.name)
@@ -63,14 +75,38 @@ internal class BlockOriginListener(
                 ActionAccessResult.Allowed
             }
 
-        return when (CreativePlacementDecision.decide(mode, rules, permission, materialKey)) {
-            CreativePlacementResult.MarkCreativeBlock -> placeCreative(event)
-            CreativePlacementResult.AllowOrdinaryPlacement -> placeOrdinary(event)
-            is CreativePlacementResult.Denied -> false
+        return when (val decision = CreativePlacementDecision.decide(mode, rules, permission, materialKey)) {
+            CreativePlacementResult.MarkCreativeBlock -> {
+                placeCreative(event, onDenied)
+            }
+
+            CreativePlacementResult.AllowOrdinaryPlacement -> {
+                placeOrdinary(event, onDenied)
+            }
+
+            is CreativePlacementResult.Denied -> {
+                when (decision.reason) {
+                    CreativePlacementDenial.ACCESS_DENIED -> {
+                        onDenied(RulesMessages.creativePlacePermissionDenied(BlockPermissions.PLACE.node))
+                    }
+
+                    CreativePlacementDenial.INELIGIBLE_MATERIAL -> {
+                        val eligibility = rules.evaluateCreativeMaterial(materialKey)
+                        if (eligibility is CreativeMaterialEligibility.Denied) {
+                            onDenied(RulesMessages.creativeMaterialDenied(eligibility, materialKey))
+                        }
+                    }
+                }
+
+                false
+            }
         }
     }
 
-    private fun placeCreative(event: BlockPlaceEvent): Boolean {
+    private fun placeCreative(
+        event: BlockPlaceEvent,
+        onDenied: (Message) -> Unit,
+    ): Boolean {
         val block = event.blockPlaced
         if (event is BlockMultiPlaceEvent || pending.contains(block)) {
             return false
@@ -80,10 +116,22 @@ internal class BlockOriginListener(
         val position = block.position()
         val materialKey = target.material.key.key
         return when (val previousMark = inspectBlockMark(position, materialKey)) {
-            BlockMarkReadResult.Unmarked -> queueCreativePlacement(event, target, null)
-            is BlockMarkReadResult.Marked -> queueCreativePlacement(event, target, previousMark.mark)
-            is BlockMarkReadResult.MaterialMismatch -> queueCreativePlacement(event, target, previousMark.mark)
-            BlockMarkReadResult.Unavailable -> false
+            BlockMarkReadResult.Unmarked -> {
+                queueCreativePlacement(event, target, null)
+            }
+
+            is BlockMarkReadResult.Marked -> {
+                queueCreativePlacement(event, target, previousMark.mark)
+            }
+
+            is BlockMarkReadResult.MaterialMismatch -> {
+                queueCreativePlacement(event, target, previousMark.mark)
+            }
+
+            BlockMarkReadResult.Unavailable -> {
+                onDenied(RulesMessages.markUnavailable())
+                false
+            }
         }
     }
 
@@ -120,6 +168,7 @@ internal class BlockOriginListener(
         failure: StoredMarkSetResult,
     ): Boolean {
         val position = target.block.position()
+        val logger = eventMessages.logger
         return try {
             // The placement already finished. Revert without physics or block rewards.
             val restored = previous.update(true, false) && target.block.blockData == previous.blockData
@@ -136,7 +185,10 @@ internal class BlockOriginListener(
         }
     }
 
-    private fun placeOrdinary(event: BlockPlaceEvent): Boolean {
+    private fun placeOrdinary(
+        event: BlockPlaceEvent,
+        onDenied: (Message) -> Unit,
+    ): Boolean {
         val replaced =
             if (event is BlockMultiPlaceEvent) {
                 event.replacedBlockStates
@@ -144,12 +196,13 @@ internal class BlockOriginListener(
                 listOf(event.blockReplacedState)
             }
 
-        return replaced.all { previous -> checkReplacement(event, previous.block) }
+        return replaced.all { previous -> checkReplacement(event, previous.block, onDenied) }
     }
 
     private fun checkReplacement(
         event: BlockPlaceEvent,
         block: Block,
+        onDenied: (Message) -> Unit,
     ): Boolean {
         if (pending.contains(block)) {
             return false
@@ -164,6 +217,7 @@ internal class BlockOriginListener(
             }
 
             OrdinaryReplacementResult.DenyUnavailable -> {
+                onDenied(RulesMessages.markUnavailable())
                 false
             }
 

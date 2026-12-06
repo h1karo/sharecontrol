@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.blocks
+
+import org.bukkit.entity.Player
+import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
+import java.util.logging.Logger
+
+internal class BlockEventMessages(
+    val logger: Logger,
+    private val messages: MessageService,
+) {
+    fun sendNotice(
+        player: Player,
+        message: Message,
+    ) {
+        val rendered = messages.render(message, player.locale())
+        deliverMessage(rendered, player, logger)
+    }
+}
