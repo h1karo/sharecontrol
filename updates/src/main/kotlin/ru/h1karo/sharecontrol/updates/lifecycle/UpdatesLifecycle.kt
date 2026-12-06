@@ -5,11 +5,17 @@ package ru.h1karo.sharecontrol.updates.lifecycle
 
 import com.google.inject.Inject
 import com.google.inject.name.Named
+import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.messages.MessageChannel
+import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.SelectionResult
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
+import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand.Companion.ENVIRONMENT_UNAVAILABLE
+import ru.h1karo.sharecontrol.updates.updateMessage
+import ru.h1karo.sharecontrol.updates.updateResultMessage
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Logger
 
@@ -19,6 +25,7 @@ internal class UpdatesLifecycle
     constructor(
         private val environment: UpdateEnvironment,
         private val service: UpdateCheckService,
+        private val messages: MessageService,
         @Named("sharecontrol.updates") private val logger: Logger,
     ) : LifecycleComponent {
         private val active = AtomicBoolean(false)
@@ -37,10 +44,7 @@ internal class UpdatesLifecycle
         private fun startCheck() {
             val input = environment.selectionInput()
             if (input == null) {
-                logger.warning(
-                    "Cannot check for updates because this server is unsupported " +
-                        "or required version information is unavailable.",
-                )
+                logger.warning(renderLog(updateMessage(ENVIRONMENT_UNAVAILABLE)))
                 return
             }
 
@@ -62,22 +66,14 @@ internal class UpdatesLifecycle
             input: SelectionInput,
             result: SelectionResult,
         ) {
-            when (result) {
-                is SelectionResult.Update -> {
-                    logger.info("ShareControl update ${result.version} is available: ${result.artifact.file}.")
-                }
-
-                is SelectionResult.Current -> {
-                    logger.info("Installed ShareControl ${input.installedVersion} is current for this server.")
-                }
-
-                SelectionResult.NoCompatibleBuild -> {
-                    logger.info("No compatible ShareControl update was found for this server.")
-                }
-
-                is SelectionResult.Unavailable -> {
-                    Unit
-                } // The shared service logs each failed lookup.
+            // The shared service records each source failure.
+            if (result !is SelectionResult.Unavailable) {
+                logger.info(renderLog(updateResultMessage(input, result)))
             }
+        }
+
+        private fun renderLog(message: Message): String {
+            val logMessage = message.copy(channel = MessageChannel.LOG)
+            return messages.render(logMessage, null).text
         }
     }

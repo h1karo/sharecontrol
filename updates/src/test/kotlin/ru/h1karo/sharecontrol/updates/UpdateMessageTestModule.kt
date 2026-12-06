@@ -4,9 +4,14 @@
 package ru.h1karo.sharecontrol.updates
 
 import com.google.inject.AbstractModule
+import com.google.inject.Provides
+import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
+import ru.h1karo.sharecontrol.messages.LocaleMode
+import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import java.util.Locale
 
 /** Supplies the update catalog and default server locale to isolated renderer tests. */
@@ -16,7 +21,13 @@ internal class UpdateMessageTestModule : AbstractModule() {
             .newSetBinder(binder(), MessageDomain::class.java)
             .addBinding()
             .toInstance(UPDATE_MESSAGE_DOMAIN)
+    }
 
-        bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
+    @Provides
+    @Singleton
+    fun snapshots(store: MessageCatalogStore): MessageSnapshotProvider {
+        val locales = LocaleSettings(console = Locale.ENGLISH, default = Locale.ENGLISH, mode = LocaleMode.AUTO)
+        val snapshot = store.loadPackaged(locales)
+        return MessageSnapshotProvider { snapshot }
     }
 }

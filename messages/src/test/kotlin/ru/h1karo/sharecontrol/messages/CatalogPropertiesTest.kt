@@ -98,6 +98,39 @@ internal class CatalogPropertiesTest {
         )
     }
 
+    @Test
+    fun keepsPhysicalSpansAndReadableKeysWhenAnAdjacentEntryIsMalformed() {
+        val valid = """base.long\.key = first\""" + "\r\n" + """    \ second""" + "\r\n"
+        val invalid = """base.bad=bad \u1\""" + "\n  2Q4\r"
+        val next = "rules.next=\u0422екст"
+        val comment = "# comment ending in \\\r\n"
+        val source = comment + valid + invalid + next
+
+        val document = parseInstalledCatalog(source)
+
+        assertEquals("\r\n", document.newline)
+        assertEquals(listOf("base.long.key", "base.bad", "rules.next"), document.entries.map(CatalogEntry::key))
+        assertEquals(listOf("first second", null, "Текст"), document.entries.map(CatalogEntry::value))
+        assertTrue(
+            document.entries[1]
+                .problem
+                .orEmpty()
+                .contains("Malformed"),
+        )
+        assertEquals(listOf(valid, invalid, next), document.entries.map { source.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun encodesPropertiesWithLeadingSpacesEscapesAndLineBreaks() {
+        val value = """ first\path""" + "\nsecond\tline"
+        val encoded = catalogProperty("base.key: extra", value)
+        val expected = """base.key\:\ extra=\ first\\path\nsecond\tline"""
+
+        assertEquals(expected, encoded)
+        val decoded = readCatalogProperties(PATH, encoded.byteInputStream())
+        assertEquals(mapOf("base.key: extra" to value), decoded)
+    }
+
     private companion object {
         const val PATH = "messages/test/en.properties"
     }

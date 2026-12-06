@@ -13,10 +13,8 @@ import com.google.inject.name.Named
 import io.papermc.paper.ServerBuildInfo
 import org.bukkit.Server
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.paper.command.CommandAssemblyLifecycle
 import ru.h1karo.sharecontrol.paper.command.PaperCommandRegistrationLifecycle
-import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 import ru.h1karo.sharecontrol.updates.PlatformVersion
@@ -48,11 +46,6 @@ internal class PaperModule(
     @Provides
     @Named("sharecontrol.updates")
     fun provideUpdatesLogger(plugin: JavaPlugin): Logger = plugin.logger
-
-    @Provides
-    @Singleton
-    fun provideMessageLocaleProvider(settings: PluginSettings): MessageLocaleProvider =
-        MessageLocaleProvider { settings.current.serverLocale }
 }
 
 internal class PaperUpdateEnvironment

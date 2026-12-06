@@ -6,6 +6,8 @@ package ru.h1karo.sharecontrol.paper.command
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
 import com.google.inject.Injector
+import com.google.inject.Provides
+import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
@@ -19,10 +21,11 @@ import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
+import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.delivery.broadcastMessage
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
@@ -49,7 +52,8 @@ internal class BaseCommandsModuleTest {
         assertEquals(
             listOf(
                 "§7Команды: §9/sc help§7, §9/sc version§7, §9/sc update check§7, " +
-                    "§9/sc inspect§7, §9/sc mark§7, §9/sc unmark§7.",
+                    "§9/sc inspect§7, §9/sc mark§7, §9/sc unmark§7, " +
+                    "§9/sc locale <check|sync|approve>§7, §9/sc reload§7.",
                 "[ShareControl] §cУ вас нет разрешения на выполнение этой команды.",
             ),
             context.replies,
@@ -81,8 +85,8 @@ internal class BaseCommandsModuleTest {
         val unverified = rules.evaluateCreativeMaterial("chest") as CreativeMaterialEligibility.Denied
         val disabled = rules.evaluateCreativeMaterial("stone") as CreativeMaterialEligibility.Denied
         val russianTag = Locale.forLanguageTag("ru-RU")
-        val englishPlayer = RecordingPlayer(Locale.CANADA)
-        val russianPlayer = RecordingPlayer(russianTag)
+        val englishPlayer = RecordingPlayer("en_ca")
+        val russianPlayer = RecordingPlayer("ru_ru")
         val notice = RulesMessages.creativeMaterialDenied(unverified, "chest")
         val recipients = listOf(englishPlayer.sender, russianPlayer.sender)
 
@@ -111,15 +115,15 @@ internal class BaseCommandsModuleTest {
     }
 
     private class RecordingPlayer(
-        locale: Locale,
+        clientTag: String,
     ) {
         val chat = mutableListOf<Component>()
         val sender: Player =
             Player::class.java.cast(
                 Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, args ->
                     when (method.name) {
-                        "locale" -> {
-                            locale
+                        "getLocale" -> {
+                            clientTag
                         }
 
                         "sendMessage" -> {
@@ -139,16 +143,21 @@ internal class BaseCommandsModuleTest {
         val config =
             object : AbstractModule() {
                 override fun configure() {
-                    bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
                     Multibinder
                         .newSetBinder(binder(), MessageDomain::class.java)
                         .addBinding()
                         .toInstance(RulesMessages.domain)
                 }
+
+                @Provides
+                @Singleton
+                fun snapshots(store: MessageCatalogStore): MessageSnapshotProvider {
+                    val snapshot = store.loadPackaged(LocaleSettings())
+                    return MessageSnapshotProvider { snapshot }
+                }
             }
-        val injector = Guice.createInjector(CommandsModule(), MessagesModule(), BaseCommandsModule(version), config)
-        injector.getInstance(MessagesLifecycle::class.java).start()
-        return injector
+
+        return Guice.createInjector(CommandsModule(), MessagesModule(), BaseCommandsModule(version), config)
     }
 
     private class RecordingContext(

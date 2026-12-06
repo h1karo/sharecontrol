@@ -7,13 +7,3 @@ package ru.h1karo.sharecontrol.paper.config
 internal interface PluginSettings {
     val current: WorldPolicySnapshot
 }
-
-internal class ConfigurationState : PluginSettings {
-    @Volatile
-    override var current: WorldPolicySnapshot = WorldPolicySnapshot.recovery()
-        private set
-
-    fun publish(snapshot: WorldPolicySnapshot) {
-        current = snapshot
-    }
-}

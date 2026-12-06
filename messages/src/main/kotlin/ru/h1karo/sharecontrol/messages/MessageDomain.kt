@@ -11,10 +11,14 @@ import java.util.Locale
 class MessageDomain(
     val name: String,
     val resourceOwner: Class<*>,
-    val expectedArguments: Map<String, Set<String>>,
+    expectedArguments: Map<String, Set<String>>,
     regionalLocales: Set<String> = emptySet(),
 ) {
     val regionalLocales: Set<String> = Collections.unmodifiableSet(LinkedHashSet(regionalLocales))
+    val expectedArguments: Map<String, Set<String>> =
+        Collections.unmodifiableMap(
+            expectedArguments.mapValues { (_, names) -> Collections.unmodifiableSet(names.toSet()) },
+        )
     internal val regionalLocaleResources: Map<String, String>
 
     init {
@@ -59,7 +63,3 @@ class MessageDomain(
 }
 
 internal fun Locale.toLocaleKey(): String = toLanguageTag().lowercase(Locale.ROOT)
-
-fun interface MessageLocaleProvider {
-    fun serverLocale(): Locale
-}

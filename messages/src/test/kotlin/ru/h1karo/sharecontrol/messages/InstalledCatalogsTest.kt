@@ -1,0 +1,189 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.messages
+
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.FileSystems
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Locale
+
+internal class InstalledCatalogsTest {
+    @TempDir
+    lateinit var directory: Path
+
+    @Test
+    fun exportsFullKeysInStableOrderAndPreservesExistingFilesAcrossUpgrade() {
+        val installed = store(secondDomain).loadInstalled(directory, LocaleSettings(), exportShipped = true)
+        val localeFiles =
+            Files.list(directory.resolve("locales")).use { files ->
+                files.map { it.fileName.toString() }.toList()
+            }
+
+        assertEquals(setOf("en.properties", "ru.properties"), localeFiles.toSet())
+        assertEquals("Packaged usage", installed.template(Message("installed", "usage"), null))
+        assertEquals("Second usage", installed.template(Message("second", "usage"), null))
+        assertTrue(installed.diagnostics.isEmpty())
+
+        val english = directory.resolve("locales/en.properties")
+        val englishKeys = readInstalledCatalog(english).entries.map { it.key }
+        assertEquals(
+            listOf("installed.coded", "installed.denied", "installed.usage", "installed.version", "second.usage"),
+            englishKeys,
+        )
+
+        val newDirectory = Files.createDirectory(directory.resolve("old"))
+        store().loadInstalled(newDirectory, LocaleSettings(), exportShipped = true)
+        val oldEnglish = newDirectory.resolve("locales/en.properties")
+        val oldRussian = newDirectory.resolve("locales/ru.properties")
+        val edited = Files.readString(oldEnglish).replace("Packaged usage", "Edited usage").toByteArray()
+        Files.write(oldEnglish, edited)
+        Files.write(oldRussian, byteArrayOf())
+
+        val upgraded = store(secondDomain).loadInstalled(newDirectory, LocaleSettings(), exportShipped = true)
+
+        assertArrayEquals(edited, Files.readAllBytes(oldEnglish))
+        assertEquals(0L, Files.size(oldRussian))
+        assertTrue(upgraded.diagnostics.any { it.path == oldEnglish && it.key == "second.usage" })
+        assertTrue(upgraded.diagnostics.any { it.path == oldRussian && it.key == "installed.usage" })
+        assertEquals("Edited usage", upgraded.template(Message("installed", "usage"), null))
+    }
+
+    @Test
+    fun usesPackagedTranslationWhenShippedExportFailsWithoutHardLinks() {
+        val store = store()
+        val russian = Locale.forLanguageTag("ru")
+        val settings = LocaleSettings(console = russian, default = russian)
+        val usage = Message("installed", "usage")
+
+        FileSystems.newFileSystem(directory.resolve("locales.zip"), mapOf("create" to "true")).use { zip ->
+            val data = zip.getPath("/ShareControl")
+            val locales = data.resolve("locales")
+            val snapshot = store.loadInstalled(data, settings, exportShipped = true)
+
+            assertEquals("Синтаксис", snapshot.template(usage, null))
+            assertEquals("Синтаксис", snapshot.template(usage, Locale.GERMAN))
+            assertEquals(setOf("en", "ru"), snapshot.diagnostics.map { it.locale }.toSet())
+            assertTrue(snapshot.diagnostics.all { it.reason.contains("hard-link support") })
+            assertFalse(Files.exists(locales.resolve("en.properties")))
+            assertFalse(Files.exists(locales.resolve("ru.properties")))
+            assertEquals(0L, Files.list(locales).use { it.count() })
+        }
+    }
+
+    @Test
+    fun exportsCompleteRegionalCatalogUsingPackagedEnglishForOmissions() {
+        val store = store(secondDomain, regional = true)
+        val snapshot = store.loadInstalled(directory, LocaleSettings(), exportShipped = true)
+        val britishEnglish = readInstalledCatalog(directory.resolve("locales/en-GB.properties"))
+        val entries = britishEnglish.entries.associate { it.key to it.value }
+
+        assertEquals("Regional usage", entries["installed.usage"])
+        assertEquals("Packaged version", entries["installed.version"])
+        assertEquals("Second usage", entries["second.usage"])
+        assertTrue(snapshot.diagnostics.isEmpty())
+    }
+
+    @Test
+    fun selectsInstalledLocaleThenUsesPackagedEnglishForDefectiveEntries() {
+        val store = store()
+        val spanish = Locale.forLanguageTag("es")
+        val mexican = Locale.forLanguageTag("es-MX")
+        val russian = Locale.forLanguageTag("ru")
+        store.loadInstalled(directory, LocaleSettings(), exportShipped = true)
+        Files.writeString(
+            directory.resolve("locales/en.properties"),
+            "installed.coded=Edited English {user}\ninstalled.usage=Edited usage",
+        )
+        Files.writeString(
+            directory.resolve("locales/es.properties"),
+            """
+            installed.usage=Uso
+            installed.coded=Incorrect {player}
+            installed.denied=Broken \uQQQQ
+            installed.version=One
+            installed.vers\u0069on=Two
+            installed.obsolete=Ignored
+            """.trimIndent(),
+        )
+        Files.writeString(directory.resolve("locales/es-MX.properties"), "installed.usage=Uso regional")
+
+        val auto = store.loadInstalled(directory, LocaleSettings(default = russian), exportShipped = false)
+        val forceSettings = LocaleSettings(default = spanish, mode = LocaleMode.FORCE)
+        val force = store.loadInstalled(directory, forceSettings, exportShipped = false)
+        val messages = MessageService { auto }
+        val usage = Message("installed", "usage")
+        val coded = Message("installed", "coded", mapOf("user" to "&a \u00a7a {literal}"))
+
+        assertEquals("Edited usage", messages.render(usage, null).text)
+        assertEquals("Uso regional", messages.render(usage, mexican).text)
+        assertEquals("Uso", messages.render(usage, Locale.forLanguageTag("es-AR")).text)
+        assertEquals("Синтаксис", messages.render(usage, Locale.GERMAN).text)
+        assertEquals("Синтаксис", messages.render(usage, Locale.ROOT).text)
+        assertEquals("Edited usage", messages.render(usage.copy(channel = MessageChannel.LOG), mexican).text)
+        assertEquals("Packaged &a \\u00A7a {literal}", messages.render(coded, spanish).text)
+        assertEquals("Packaged denial", auto.template(Message("installed", "denied"), spanish))
+        assertEquals("Packaged version", auto.template(Message("installed", "version"), spanish))
+        assertEquals("Uso", force.template(usage, russian))
+        assertEquals("Edited usage", force.template(usage, null))
+
+        val problems = auto.diagnostics.filter { it.locale == "es" }.associate { it.key to it.reason }
+        assertEquals(
+            setOf("installed.coded", "installed.denied", "installed.version", "installed.obsolete"),
+            problems.keys,
+        )
+        assertTrue(problems.getValue("installed.coded").contains("missing=[user], extra=[player]"))
+        assertTrue(problems.getValue("installed.denied").contains("Malformed"))
+        assertEquals("Duplicate full key", problems.getValue("installed.version"))
+        assertEquals("This message does not exist in this version.", problems.getValue("installed.obsolete"))
+    }
+
+    @Test
+    fun usesPackagedEnglishForUnreadableFileAndUnmatchedConfiguredLocale() {
+        val store = store(secondDomain)
+        val spanish = Locale.forLanguageTag("es")
+        val mexican = Locale.forLanguageTag("es-MX")
+        store.loadInstalled(directory, LocaleSettings(), exportShipped = true)
+        val unreadable = directory.resolve("locales/es.properties")
+        Files.write(unreadable, byteArrayOf(0xff.toByte()))
+        Files.writeString(directory.resolve("locales/es-MX.properties"), "installed.usage=Uso regional")
+        Files.writeString(directory.resolve("locales/en.properties"), "installed.usage=Edited usage")
+
+        val settings = LocaleSettings(console = Locale.forLanguageTag("no"), default = mexican)
+        val snapshot = store.loadInstalled(directory, settings, exportShipped = true)
+        val usage = Message("installed", "usage")
+
+        assertEquals("Packaged usage", snapshot.template(usage, null))
+        assertEquals("Packaged usage", snapshot.template(usage, spanish))
+        assertEquals("Second usage", snapshot.template(Message("second", "usage"), spanish))
+        assertEquals("Uso regional", snapshot.template(usage, mexican))
+        assertEquals("Uso regional", snapshot.template(usage, Locale.JAPANESE))
+        assertEquals(1, snapshot.diagnostics.count { it.path == unreadable && it.key == null })
+        assertTrue(snapshot.diagnostics.any { it.locale == "no" && it.key == "locale.console" })
+        assertArrayEquals(byteArrayOf(0xff.toByte()), Files.readAllBytes(unreadable))
+    }
+
+    private val secondDomain = MessageDomain("second", javaClass, mapOf("usage" to emptySet()))
+
+    private fun store(
+        vararg additionalDomains: MessageDomain,
+        regional: Boolean = false,
+    ): MessageCatalogStore {
+        val contracts =
+            mapOf(
+                "coded" to setOf("user"),
+                "denied" to emptySet(),
+                "usage" to emptySet(),
+                "version" to emptySet(),
+            )
+        val regionalLocales = if (regional) setOf("en-GB") else emptySet()
+        val installed = MessageDomain("installed", javaClass, contracts, regionalLocales)
+        return MessageCatalogStore(additionalDomains.toSet() + installed)
+    }
+}

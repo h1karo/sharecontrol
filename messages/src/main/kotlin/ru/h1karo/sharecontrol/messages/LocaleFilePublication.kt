@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.messages
+
+import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.COPY_ATTRIBUTES
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.WRITE
+import java.security.MessageDigest
+import java.util.HexFormat
+
+internal fun readLocaleFile(path: Path): ByteArray? =
+    try {
+        Files.readAllBytes(path)
+    } catch (_: NoSuchFileException) {
+        null
+    }
+
+/** Stage in the target directory and compare the baseline as close to publication as possible. */
+internal fun publishLocaleFile(
+    path: Path,
+    original: ByteArray?,
+    updated: String,
+) = publishLocaleFile(path, original) { staged -> Files.writeString(staged, updated) }
+
+internal fun publishLocaleFile(
+    path: Path,
+    original: ByteArray?,
+    writeStaged: (Path) -> Unit,
+) {
+    Files.createDirectories(path.parent)
+    val staged = Files.createTempFile(path.parent, ".sharecontrol-", ".tmp")
+    try {
+        if (original != null) {
+            Files.copy(path, staged, REPLACE_EXISTING, COPY_ATTRIBUTES)
+        }
+
+        writeStaged(staged)
+        FileChannel.open(staged, WRITE).use { it.force(true) }
+        if (original == null) {
+            // Linking publishes the complete file and fails if a concurrent creator won.
+            Files.createLink(path, staged)
+        } else {
+            if (Files.isSymbolicLink(path) || readLocaleFile(path)?.contentEquals(original) != true) {
+                throw IOException("The target changed before publication or is a symbolic link")
+            }
+
+            Files.move(staged, path, ATOMIC_MOVE, REPLACE_EXISTING)
+        }
+    } catch (failure: UnsupportedOperationException) {
+        throw IOException("The filesystem does not support atomic publication", failure)
+    } finally {
+        runCatching { Files.deleteIfExists(staged) }
+    }
+}
+
+internal fun localeFingerprint(values: Iterable<String>): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    for (value in values) {
+        digest.update("${value.length}:".toByteArray(Charsets.US_ASCII))
+        for (char in value) {
+            digest.update((char.code ushr Byte.SIZE_BITS).toByte())
+            digest.update(char.code.toByte())
+        }
+    }
+
+    return HexFormat.of().formatHex(digest.digest())
+}
