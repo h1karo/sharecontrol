@@ -5,10 +5,11 @@ package ru.h1karo.sharecontrol.paper
 
 import com.google.inject.AbstractModule
 import com.google.inject.Inject
+import com.google.inject.Provider
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.MapBinder
-import com.google.inject.name.Names
+import com.google.inject.name.Named
 import io.papermc.paper.ServerBuildInfo
 import org.bukkit.Server
 import org.bukkit.plugin.java.JavaPlugin
@@ -26,11 +27,10 @@ import java.util.NoSuchElementException
 import java.util.logging.Logger
 
 internal class PaperModule(
-    private val plugin: JavaPlugin,
+    private val plugin: Provider<JavaPlugin>,
 ) : AbstractModule() {
     override fun configure() {
-        bind(JavaPlugin::class.java).toInstance(plugin)
-        bind(Server::class.java).toInstance(plugin.server)
+        bind(JavaPlugin::class.java).toProvider(plugin)
         binder().bindLifecycle(StartupStage.ASSEMBLE, CommandAssemblyLifecycle::class.java)
         binder().bindLifecycle(StartupStage.EXPOSE, PaperCommandRegistrationLifecycle::class.java)
         bind(UpdateEnvironment::class.java)
@@ -40,10 +40,14 @@ internal class PaperModule(
             .newMapBinder(binder(), String::class.java, PlatformVersionCompatibility::class.java)
             .addBinding("paper")
             .toInstance(PaperBuildCompatibility)
-        bind(Logger::class.java)
-            .annotatedWith(Names.named("sharecontrol.updates"))
-            .toInstance(plugin.logger)
     }
+
+    @Provides
+    fun provideServer(plugin: JavaPlugin): Server = plugin.server
+
+    @Provides
+    @Named("sharecontrol.updates")
+    fun provideUpdatesLogger(plugin: JavaPlugin): Logger = plugin.logger
 
     @Provides
     @Singleton

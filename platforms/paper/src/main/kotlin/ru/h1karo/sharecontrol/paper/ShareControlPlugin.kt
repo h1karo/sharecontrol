@@ -34,7 +34,7 @@ class ShareControlPlugin : JavaPlugin() {
 
     private fun pluginModules(): List<Module> =
         listOf(
-            PaperModule(this),
+            PaperModule { this },
             RuntimeModule(),
             CommandsModule(),
             ConfigurationModule(),

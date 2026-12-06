@@ -23,11 +23,10 @@ import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
-import ru.h1karo.sharecontrol.paper.command.CommandAssemblyLifecycle
+import ru.h1karo.sharecontrol.paper.command.PaperCommandRegistrationLifecycle
 import ru.h1karo.sharecontrol.paper.config.ConfigurationLifecycle
 import ru.h1karo.sharecontrol.paper.config.ConfigurationModule
 import ru.h1karo.sharecontrol.paper.config.ConfigurationState
@@ -54,15 +53,12 @@ internal class ShareControlStartupTest {
         val runtime = injector.getInstance(PluginRuntime::class.java)
 
         assertTrue(probe.events.isEmpty())
-        runtime.start()
+        val failure = assertThrows(ProvisionException::class.java) { runtime.start() }
 
-        assertEquals(listOf("load", "assemble", "attach", "expose"), probe.events)
+        assertTrue(failure.message.orEmpty().contains("Paper command publication reached"))
+        assertEquals(listOf("load", "assemble", "attach", "expose", "attach stopped", "load stopped"), probe.events)
         assertSame(injector.getInstance(RootCommand::class.java), probe.exposedCommand)
         assertEquals(setOf("instrumented"), probe.exposedCommand?.branchNames)
-
-        runtime.stop()
-
-        assertEquals(listOf("expose stopped", "attach stopped", "load stopped"), probe.events.takeLast(3))
     }
 
     @Test
@@ -117,9 +113,7 @@ internal class ShareControlStartupTest {
                 override fun configure() {
                     bind(StartupProbe::class.java).toInstance(probe)
                     Multibinder.newSetBinder(binder(), MessageDomain::class.java).addBinding().toInstance(domain)
-                    binder().bindLifecycle(StartupStage.EXPOSE, ExposureProbe::class.java)
                     binder().bindLifecycle(StartupStage.ATTACH, AttachmentProbe::class.java)
-                    binder().bindLifecycle(StartupStage.ASSEMBLE, CommandAssemblyLifecycle::class.java)
                     binder().bindLifecycle(StartupStage.LOAD, LoadProbe::class.java)
                 }
 
@@ -136,9 +130,13 @@ internal class ShareControlStartupTest {
                         logger = Logger.getAnonymousLogger(),
                     )
 
+                // Observe the production EXPOSE binding without opening a Paper dispatcher.
                 @Provides
-                fun provideLocaleProvider(settings: PluginSettings): MessageLocaleProvider =
-                    MessageLocaleProvider { settings.current.serverLocale }
+                fun replacePaperPublication(rootCommand: RootCommand): PaperCommandRegistrationLifecycle {
+                    probe.events += "expose"
+                    probe.exposedCommand = rootCommand
+                    error("Paper command publication reached")
+                }
 
                 @ProvidesIntoMap
                 @StringMapKey("instrumented")
@@ -153,11 +151,12 @@ internal class ShareControlStartupTest {
                     return CommandBranch { _, _ -> true }
                 }
             }
+        val paperModule = PaperModule { error("Paper server is unavailable") }
         return Guice.createInjector(
             RuntimeModule(),
             CommandsModule(),
             MessagesModule(),
-            Modules.override(ConfigurationModule()).with(startupFixture),
+            Modules.override(ConfigurationModule(), paperModule).with(startupFixture),
         )
     }
 
@@ -191,22 +190,6 @@ internal class ShareControlStartupTest {
 
             override fun stop() {
                 probe.events += "attach stopped"
-            }
-        }
-
-    private class ExposureProbe
-        @Inject
-        constructor(
-            private val probe: StartupProbe,
-            private val rootCommand: RootCommand,
-        ) : LifecycleComponent {
-            override fun start() {
-                probe.events += "expose"
-                probe.exposedCommand = rootCommand
-            }
-
-            override fun stop() {
-                probe.events += "expose stopped"
             }
         }
 }
