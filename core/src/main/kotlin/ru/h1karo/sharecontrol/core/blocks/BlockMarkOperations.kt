@@ -13,7 +13,7 @@ class SetBlockMark(
         observedMaterialKey: String,
         attribution: BlockAttribution,
     ): SetBlockMarkResult {
-        if (rules.evaluateCreativeMaterial(observedMaterialKey) != CreativeMaterialEligibility.Allowed) {
+        if (!rules.allowsSinglePositionMark(observedMaterialKey)) {
             return SetBlockMarkResult.IneligibleMaterial
         }
 
@@ -33,7 +33,11 @@ class SetBlockMark(
     ): BlockMarkEditResult =
         when (val eligibility = rules.evaluateCreativeMaterial(observedMaterialKey)) {
             CreativeMaterialEligibility.Allowed -> {
-                marks.editBlockMark(position, observedMaterialKey, expectedMark, BlockMarkEdit.Mark(attribution))
+                if (isMultipart(observedMaterialKey) || isMultipart(expectedMark?.materialKey)) {
+                    BlockMarkEditResult.MultiPosition
+                } else {
+                    marks.editBlockMark(position, observedMaterialKey, expectedMark, BlockMarkEdit.Mark(attribution))
+                }
             }
 
             is CreativeMaterialEligibility.Denied -> {
@@ -59,11 +63,23 @@ class ClearBlockMark(
     operator fun invoke(
         position: BlockPosition,
         expectedMaterialKey: String,
-    ): ClearBlockMarkResult = marks.clearBlockMark(position, expectedMaterialKey)
+    ): ClearBlockMarkResult =
+        if (isMultipart(expectedMaterialKey)) {
+            ClearBlockMarkResult.RequiresBatch
+        } else {
+            marks.clearBlockMark(position, expectedMaterialKey)
+        }
 
     operator fun invoke(
         position: BlockPosition,
         liveMaterial: String,
         expectedMark: BlockMark?,
-    ): BlockMarkEditResult.Stored = marks.editBlockMark(position, liveMaterial, expectedMark, BlockMarkEdit.Clear)
+    ): BlockMarkEditResult.Stored =
+        if (isMultipart(liveMaterial) || isMultipart(expectedMark?.materialKey)) {
+            BlockMarkEditResult.MultiPosition
+        } else {
+            marks.editBlockMark(position, liveMaterial, expectedMark, BlockMarkEdit.Clear)
+        }
 }
+
+private fun isMultipart(material: String?): Boolean = material?.let(CreativeBlockMaterial::fromKey)?.multipart == true

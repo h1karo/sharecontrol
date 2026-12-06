@@ -5,9 +5,9 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import com.google.inject.Inject
 import org.bukkit.event.HandlerList
+import org.bukkit.event.Listener
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.access.ActionPermission
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
@@ -20,14 +20,11 @@ internal class BlockOriginLifecycle
         private val plugin: JavaPlugin,
         private val settings: PluginSettings,
         private val access: PaperAccess,
-        private val marks: BlockMarks,
+        private val marks: PaperBlockMarks,
         private val pending: PendingBlockChanges,
         private val messages: MessageService,
     ) : LifecycleComponent {
-        private var origin: BlockOriginListener? = null
-        private var mining: BlockMiningListener? = null
-        private var movement: BlockMovementGuard? = null
-        private var transformations: BlockTransformationGuard? = null
+        private val listeners = mutableListOf<Listener>()
         private val registeredActions = mutableListOf<ActionPermission>()
 
         @Suppress("TooGenericExceptionCaught")
@@ -38,24 +35,21 @@ internal class BlockOriginLifecycle
                     registeredActions += action
                 }
 
-                val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
                 val eventMessages = BlockEventMessages(plugin.logger, messages)
-                val originListener =
-                    BlockOriginListener(settings, access, marks, pending, markCleanup, eventMessages)
-                val miningListener =
-                    BlockMiningListener(settings, access, marks, pending, markCleanup, eventMessages)
-                val movementGuard = BlockMovementGuard(marks, pending)
-                val transformationGuard = BlockTransformationGuard(marks, pending)
-                origin = originListener
-                mining = miningListener
-                movement = movementGuard
-                transformations = transformationGuard
-
+                val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
+                val restore = RestoreBlockStates(plugin.logger)
+                val refunds = BedRefunds(plugin)
+                val single = SingleBlockPlacement(plugin.logger, marks, pending, markCleanup)
+                val multipart = MultipartBlockPlacement(marks, pending, restore, refunds)
+                val mining = BedBlockMining(marks, pending, restore)
+                listeners += BlockOriginListener(settings, access, pending, single, multipart, eventMessages)
+                listeners += refunds
+                listeners += BlockMiningListener(settings, access, marks, pending, mining, eventMessages)
+                listeners += BedUseGuard(mining)
+                listeners += BlockMovementGuard(marks, pending)
+                listeners += BlockTransformationGuard(marks, pending)
                 val manager = plugin.server.pluginManager
-                manager.registerEvents(originListener, plugin)
-                manager.registerEvents(miningListener, plugin)
-                manager.registerEvents(movementGuard, plugin)
-                manager.registerEvents(transformationGuard, plugin)
+                listeners.forEach { manager.registerEvents(it, plugin) }
             } catch (failure: Throwable) {
                 runCatching { stop() }.exceptionOrNull()?.let { cleanupFailure ->
                     if (cleanupFailure !== failure) {
@@ -68,16 +62,10 @@ internal class BlockOriginLifecycle
 
         override fun stop() {
             try {
-                origin?.let(HandlerList::unregisterAll)
-                mining?.let(HandlerList::unregisterAll)
-                movement?.let(HandlerList::unregisterAll)
-                transformations?.let(HandlerList::unregisterAll)
+                listeners.forEach(HandlerList::unregisterAll)
                 pending.close()
             } finally {
-                origin = null
-                mining = null
-                movement = null
-                transformations = null
+                listeners.clear()
                 registeredActions.asReversed().forEach(access::unregister)
                 registeredActions.clear()
             }

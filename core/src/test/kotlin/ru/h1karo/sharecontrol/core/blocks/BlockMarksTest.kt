@@ -77,6 +77,58 @@ internal class BlockMarksTest {
     }
 
     @Test
+    fun singlePositionEditsLeaveMultipartMarksToTheBatchOperations() {
+        val marks = RecordingBlockMarks()
+        val rules = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.WHITE_BED))
+
+        assertEquals(CreativeMaterialEligibility.Allowed, rules.evaluateCreativeMaterial("white_bed"))
+        val setMark = SetBlockMark(marks, rules)
+        assertEquals(SetBlockMarkResult.IneligibleMaterial, setMark(position, "white_bed", attribution))
+        assertEquals(BlockMarkEditResult.MultiPosition, setMark(position, "white_bed", attribution, null))
+        assertEquals(BlockMarkEditResult.MultiPosition, ClearBlockMark(marks)(position, "white_bed", null))
+        assertEquals(0, marks.editCalls)
+        assertEquals(ClearBlockMarkResult.RequiresBatch, ClearBlockMark(marks)(position, "white_bed"))
+        assertEquals(0, marks.setCalls)
+        assertEquals(0, marks.clearCalls)
+    }
+
+    @Test
+    fun singlePositionMarkRejectsStorageAndFallingBlockMaterials() {
+        val marks = RecordingBlockMarks()
+        val setBlockMark = SetBlockMark(marks, stoneOnlyRules)
+
+        for (material in listOf("chest", "sand")) {
+            assertEquals(SetBlockMarkResult.IneligibleMaterial, setBlockMark(position, material, attribution))
+        }
+
+        assertEquals(0, marks.setCalls)
+    }
+
+    @Test
+    fun batchEligibilityAndCompletenessAreCheckedBeforeWritingAnyPosition() {
+        val counterpart = position.copy(z = position.z + 1)
+        val snapshot = BlockMarkBatchSnapshot(mapOf(position to null, counterpart to null), canWrite = true)
+        val batches = RecordingBlockMarkBatches()
+        val commit = CommitBlockMarkBatch(batches)
+        val eligible = BlockMarkBatchChange("stone", BlockMark("stone", attribution))
+        val unsupported = BlockMarkBatchChange("chest", BlockMark("chest", attribution))
+
+        assertEquals(
+            BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.INCOMPLETE_OBJECT),
+            commit(snapshot, mapOf(position to eligible), stoneOnlyRules),
+        )
+        assertEquals(
+            BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.INELIGIBLE_MATERIAL),
+            commit(snapshot, mapOf(position to eligible, counterpart to unsupported), stoneOnlyRules),
+        )
+        assertEquals(emptyList<Map<BlockPosition, BlockMarkBatchChange>>(), batches.writes)
+
+        val changes = mapOf(position to eligible, counterpart to eligible)
+        assertEquals(BlockMarkBatchWriteResult.Applied, commit(snapshot, changes, stoneOnlyRules))
+        assertEquals(listOf(changes), batches.writes)
+    }
+
+    @Test
     fun conditionalMarkEditsUseTheSameEligibilityAsPlacement() {
         val marks = RecordingBlockMarks()
         val setBlockMark = SetBlockMark(marks, stoneOnlyRules)
@@ -164,6 +216,7 @@ internal class BlockMarksTest {
 
     private class RecordingBlockMarks : BlockMarks {
         var setCalls = 0
+        var clearCalls = 0
         var editCalls = 0
 
         override fun read(
@@ -193,7 +246,10 @@ internal class BlockMarksTest {
         override fun clearBlockMark(
             position: BlockPosition,
             expectedMaterialKey: String,
-        ): ClearBlockMarkResult = ClearBlockMarkResult.Cleared
+        ): ClearBlockMarkResult {
+            clearCalls += 1
+            return ClearBlockMarkResult.Cleared
+        }
 
         override fun recordPlacement(
             position: BlockPosition,
@@ -206,5 +262,19 @@ internal class BlockMarksTest {
             position: BlockPosition,
             expectedMark: BlockMark,
         ): ClearBlockMarkResult = error("Unexpected conditional clear")
+    }
+
+    private class RecordingBlockMarkBatches : BlockMarkBatches {
+        val writes = mutableListOf<Map<BlockPosition, BlockMarkBatchChange>>()
+
+        override fun readBatch(positions: List<BlockPosition>) = error("Unexpected batch read")
+
+        override fun writeBatch(
+            snapshot: BlockMarkBatchSnapshot,
+            changes: Map<BlockPosition, BlockMarkBatchChange>,
+        ): BlockMarkBatchWriteResult {
+            writes += changes
+            return BlockMarkBatchWriteResult.Applied
+        }
     }
 }

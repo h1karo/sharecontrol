@@ -3,6 +3,8 @@
 
 package ru.h1karo.sharecontrol.paper.blocks
 
+import com.destroystokyo.paper.event.block.BlockDestroyEvent
+import org.bukkit.Material
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
@@ -28,10 +30,11 @@ internal class BlockMiningListener(
     private val access: PaperAccess,
     marks: BlockMarks,
     private val pending: PendingBlockChanges,
-    private val markCleanup: BlockMarkCleanup,
+    private val beds: BedBlockMining,
     private val eventMessages: BlockEventMessages,
 ) : Listener {
     private val inspectBlockMark = InspectBlockMark(marks)
+    private val markCleanup = BlockMarkCleanup(eventMessages.logger, marks, pending)
     private val dismantles = mutableMapOf<BlockPosition, Dismantle>()
     private val veto = BlockEventVeto()
 
@@ -46,22 +49,20 @@ internal class BlockMiningListener(
     private fun permitsBreak(
         event: BlockBreakEvent,
         onDenied: (Message) -> Unit,
-    ): Boolean {
-        val block = event.block
-        if (pending.contains(block)) {
-            return false
+    ): Boolean =
+        when {
+            pending.contains(event.block) -> false
+            event.block.type == Material.WHITE_BED -> permitsBedBreak(event, onDenied)
+            else -> permitsSingleBreak(event, onDenied)
         }
 
-        val snapshot = settings.current
-        val rules = snapshot.resolve(block.world.name)
-        val position = block.position()
-        val mode = PlayerMode.valueOf(event.player.gameMode.name)
-        val mark = inspectBlockMark(position, block.type.key.key)
-        val bypass =
-            snapshot.creativeAdmissionEnabled &&
-                mark is BlockMarkReadResult.Marked &&
-                access.check(event.player, BlockPermissions.BYPASS_PROTECTION) == ActionAccessResult.Allowed
-        return when (BlockBreakDecision.decide(mode, rules, mark, bypass)) {
+    private fun permitsSingleBreak(
+        event: BlockBreakEvent,
+        onDenied: (Message) -> Unit,
+    ): Boolean {
+        val block = event.block
+        val mark = inspectBlockMark(block.position(), block.type.key.key)
+        return when (decide(event, mark)) {
             BlockBreakResult.Vanilla -> {
                 true
             }
@@ -77,20 +78,66 @@ internal class BlockMiningListener(
         }
     }
 
+    private fun permitsBedBreak(
+        event: BlockBreakEvent,
+        onDenied: (Message) -> Unit,
+    ): Boolean =
+        when (val bed = beds.inspect(event.block)) {
+            BedRead.Unmarked -> {
+                true
+            }
+
+            BedRead.Unavailable -> {
+                onDenied(RulesMessages.protectedBreak())
+                false
+            }
+
+            is BedRead.Marked -> {
+                if (decide(event, BlockMarkReadResult.Marked(bed.mark)) == BlockBreakResult.DismantleWithoutRewards) {
+                    dismantle(event, bed.mark, bed)
+                } else {
+                    onDenied(RulesMessages.protectedBreak())
+                    false
+                }
+            }
+        }
+
+    private fun decide(
+        event: BlockBreakEvent,
+        mark: BlockMarkReadResult,
+    ): BlockBreakResult {
+        val snapshot = settings.current
+        val rules = snapshot.resolve(event.block.world.name)
+        val mode = PlayerMode.valueOf(event.player.gameMode.name)
+        val bypass =
+            snapshot.creativeAdmissionEnabled &&
+                mark is BlockMarkReadResult.Marked &&
+                access.check(event.player, BlockPermissions.BYPASS_PROTECTION) == ActionAccessResult.Allowed
+        return BlockBreakDecision.decide(mode, rules, mark, bypass)
+    }
+
     private fun dismantle(
         event: BlockBreakEvent,
         mark: BlockMark,
+        bed: BedRead.Marked? = null,
     ): Boolean {
         event.isDropItems = false
         event.expToDrop = 0
 
         val block = event.block
         val position = block.position()
-        val attempt = Dismantle(event)
+        val attempt = Dismantle(event, bed)
         val queued =
-            markCleanup.queue(block, mark) {
-                dismantles.remove(position, attempt)
-                attempt.removalConfirmed && !event.isCancelled
+            if (bed == null) {
+                markCleanup.queue(block, mark) {
+                    dismantles.remove(position, attempt)
+                    attempt.removalConfirmed && !event.isCancelled
+                }
+            } else {
+                beds.queue(bed) {
+                    dismantles.remove(position, attempt)
+                    event.isCancelled || beds.finish(bed, attempt.removalConfirmed)
+                }
             }
         if (queued) {
             dismantles[position] = attempt
@@ -138,6 +185,27 @@ internal class BlockMiningListener(
         attempt.awaitingDrops = false
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun guardBedDestruction(event: BlockDestroyEvent) {
+        val block = event.block
+        val structure = BedStructure.discover(block) ?: return
+        val primary = structure.counterpart
+        val attempt = dismantles[primary.position()]
+        val expected = attempt?.bed?.structure?.counterpart == block
+        if (attempt != null && expected && primary.type.isAir) {
+            // The authorized break already removed the primary half and is updating its neighbor.
+            if (attempt.awaitingDrops && !attempt.event.isCancelled) {
+                event.setWillDrop(false)
+                event.expToDrop = 0
+                return
+            }
+        }
+
+        if (!beds.mayAffectUnmarkedBed(block)) {
+            event.isCancelled = true
+        }
+    }
+
     private fun dismantleFor(event: BlockDropItemEvent): Dismantle? =
         dismantles[event.block.position()]?.takeIf { attempt ->
             attempt.awaitingDrops && attempt.event.player.uniqueId == event.player.uniqueId
@@ -145,6 +213,7 @@ internal class BlockMiningListener(
 
     private class Dismantle(
         val event: BlockBreakEvent,
+        val bed: BedRead.Marked?,
     ) {
         var awaitingDrops: Boolean = false
         var removalConfirmed: Boolean = false
