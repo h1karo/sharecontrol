@@ -21,6 +21,7 @@ import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkEdit
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
@@ -29,6 +30,7 @@ import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
+import ru.h1karo.sharecontrol.core.context.WorldId
 
 /** Resolves block positions to chunk PDC records and checks the live material before writes. */
 internal class PaperBlockMarks
@@ -37,7 +39,8 @@ internal class PaperBlockMarks
         plugin: JavaPlugin,
         private val server: Server,
         private val pending: PendingBlockChanges,
-    ) : BlockMarks {
+    ) : BlockMarks,
+        BlockMarkBatches by PaperBlockMarkBatches(plugin, server) {
         private val keyFactory = BlockMarkKeyFactory(plugin)
         private val records = ChunkBlockMarkRecords(::recordMayHaveMultiplePositions)
 
@@ -131,20 +134,8 @@ internal class PaperBlockMarks
             }
 
         private fun container(position: BlockPosition): PersistentDataContainer? {
-            val world: World = server.getWorld(position.world.value) ?: return null
-            return container(world, position)
-        }
-
-        private fun container(
-            world: World,
-            position: BlockPosition,
-        ): PersistentDataContainer? {
-            val chunkX = Math.floorDiv(position.x, CHUNK_WIDTH)
-            val chunkZ = Math.floorDiv(position.z, CHUNK_WIDTH)
-            return world
-                .takeIf { it.isChunkLoaded(chunkX, chunkZ) }
-                ?.getChunkAt(chunkX, chunkZ)
-                ?.persistentDataContainer
+            val world = server.getWorld(position.world.value) ?: return null
+            return markContainer(world, chunkPosition(position))
         }
 
         private fun <T> writeForMaterial(
@@ -156,7 +147,7 @@ internal class PaperBlockMarks
         ): T =
             try {
                 val world = server.getWorld(position.world.value) ?: return unavailable
-                val container = container(world, position) ?: return unavailable
+                val container = markContainer(world, chunkPosition(position)) ?: return unavailable
                 val block = world.getBlockAt(position.x, position.y, position.z)
                 if (block.type.key.key == observedMaterialKey) {
                     write(container, keyFactory.forPosition(position), block)
@@ -166,13 +157,9 @@ internal class PaperBlockMarks
             } catch (_: RuntimeException) {
                 unavailable
             }
-
-        private companion object {
-            const val CHUNK_WIDTH = 16
-        }
     }
 
-private class BlockMarkKeyFactory(
+internal class BlockMarkKeyFactory(
     private val plugin: JavaPlugin,
 ) {
     fun forPosition(position: BlockPosition): NamespacedKey =
@@ -206,3 +193,23 @@ internal fun BlockData.hasMultiplePositions(): Boolean =
         is Bed, is Bisected, is TechnicalPiston -> true
         else -> false
     }
+
+internal data class MarkChunk(
+    val world: WorldId,
+    val x: Int,
+    val z: Int,
+)
+
+internal fun chunkPosition(position: BlockPosition): MarkChunk =
+    MarkChunk(position.world, Math.floorDiv(position.x, CHUNK_WIDTH), Math.floorDiv(position.z, CHUNK_WIDTH))
+
+internal fun markContainer(
+    world: World,
+    chunk: MarkChunk,
+): PersistentDataContainer? =
+    world
+        .takeIf { it.isChunkLoaded(chunk.x, chunk.z) }
+        ?.getChunkAt(chunk.x, chunk.z)
+        ?.persistentDataContainer
+
+private const val CHUNK_WIDTH = 16

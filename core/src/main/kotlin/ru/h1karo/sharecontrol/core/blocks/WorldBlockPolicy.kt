@@ -23,6 +23,7 @@ enum class CreativeBlockMaterial(
     GLASS("glass"),
     SMOOTH_STONE("smooth_stone"),
     DIAMOND_ORE("diamond_ore"),
+    WHITE_BED("white_bed", multipart = true),
     ;
 
     companion object {
@@ -66,6 +67,11 @@ class BlockRules private constructor(
             CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.NOT_CONFIGURED)
         }
     }
+
+    /** Single-position edits require both placement eligibility and independent block state. */
+    fun allowsSinglePositionMark(materialKey: String): Boolean =
+        evaluateCreativeMaterial(materialKey) == CreativeMaterialEligibility.Allowed &&
+            CreativeBlockMaterial.fromKey(materialKey)?.multipart == false
 
     companion object {
         fun of(

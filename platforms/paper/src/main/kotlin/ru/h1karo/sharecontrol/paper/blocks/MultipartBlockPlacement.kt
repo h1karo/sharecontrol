@@ -1,0 +1,141 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.blocks
+
+import org.bukkit.Material
+import org.bukkit.block.Block
+import org.bukkit.block.BlockState
+import org.bukkit.event.block.BlockMultiPlaceEvent
+import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchChange
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchWriteResult
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.CommitBlockMarkBatch
+import java.util.UUID
+
+/** Uses the full set of replacement states captured by Paper's placement transaction. */
+internal class MultipartBlockPlacement(
+    private val batches: BlockMarkBatches,
+    private val pending: PendingBlockChanges,
+    private val restore: RestoreBlockStates,
+    private val refunds: BedRefunds,
+) {
+    private val commit = CommitBlockMarkBatch(batches)
+    private val captures = mutableMapOf<BlockMultiPlaceEvent, BedPlacementRefund>()
+    private val itemUses = mutableMapOf<UUID, BedPlacementRefund>()
+
+    fun captureItem(event: BlockMultiPlaceEvent) {
+        BedPlacementRefund.capture(event)?.let { captures[event] = it }
+    }
+
+    fun finishDispatch(event: BlockMultiPlaceEvent) {
+        val refund = captures.remove(event) ?: return
+        if (!event.isCancelled && event.canBuild()) {
+            refund.expectDebit()
+            itemUses[event.player.uniqueId] = refund
+        }
+    }
+
+    fun confirmItemUse(playerId: UUID) {
+        itemUses.remove(playerId)?.observeItemUse()
+    }
+
+    fun forgetIncompleteItemUses() {
+        itemUses.clear()
+    }
+
+    fun permits(
+        event: BlockMultiPlaceEvent,
+        rules: BlockRules,
+        creative: Boolean,
+    ): Boolean {
+        val previous = event.replacedBlockStates.toList()
+        val blocks = previous.map { it.block }
+        val snapshot = snapshot(blocks) ?: return false
+        return when {
+            !creative && snapshot.marks.values.all { it == null } -> {
+                true
+            }
+
+            !mayReplace(snapshot) || !isCompleteBed(event, blocks) -> {
+                false
+            }
+
+            else -> {
+                val mark = if (creative) newMark(event) else null
+                queue(event, rules, snapshot, previous, mark)
+            }
+        }
+    }
+
+    private fun snapshot(blocks: List<Block>): BlockMarkBatchSnapshot? {
+        if (blocks.any(pending::contains)) {
+            return null
+        }
+
+        val read = batches.readBatch(blocks.map(Block::position))
+        return (read as? BlockMarkBatchReadResult.Available)?.snapshot
+    }
+
+    // A previous bed's counterpart cannot be inferred from the new placement. Require intact removal first.
+    private fun mayReplace(snapshot: BlockMarkBatchSnapshot): Boolean =
+        snapshot.canWrite && snapshot.marks.values.none { it?.materialKey == Material.WHITE_BED.key.key }
+
+    private fun isCompleteBed(
+        event: BlockMultiPlaceEvent,
+        blocks: List<Block>,
+    ): Boolean {
+        val structure = BedStructure.discover(event.blockPlaced) ?: return false
+        return structure.parts.toSet() == blocks.toSet() && structure.isComplete()
+    }
+
+    private fun newMark(event: BlockMultiPlaceEvent): BlockMark =
+        BlockMark(Material.WHITE_BED.key.key, BlockAttribution(event.player.uniqueId), UUID.randomUUID())
+
+    private fun queue(
+        event: BlockMultiPlaceEvent,
+        rules: BlockRules,
+        snapshot: BlockMarkBatchSnapshot,
+        previous: List<BlockState>,
+        mark: BlockMark?,
+    ): Boolean {
+        val placed = previous.map { BlockStateRestore(it, it.block.blockData) }
+        val remaining = placed.toMutableList()
+        val refund = if (mark == null) captures[event] else null
+        var rollbackReason: String? = null
+        return pending.add(previous.map(BlockState::getBlock)) {
+            if (event.isCancelled || !event.canBuild()) {
+                return@add true
+            }
+
+            val reason = rollbackReason ?: rejection(placed, snapshot, rules, mark) ?: return@add true
+            rollbackReason = reason
+            restore(remaining, reason) && (refund?.enqueueIfConsumed(refunds) ?: true)
+        }
+    }
+
+    private fun rejection(
+        placed: List<BlockStateRestore>,
+        snapshot: BlockMarkBatchSnapshot,
+        rules: BlockRules,
+        mark: BlockMark?,
+    ): String? {
+        if (!placed.all(BlockStateRestore::matches)) {
+            return "the final placement did not contain both expected bed parts"
+        }
+
+        val changes =
+            placed.associate { (previous, applied) ->
+                previous.block.position() to BlockMarkBatchChange(applied.material.key.key, mark)
+            }
+        return when (val result = commit(snapshot, changes, rules)) {
+            BlockMarkBatchWriteResult.Applied, BlockMarkBatchWriteResult.Unchanged -> null
+            is BlockMarkBatchWriteResult.Rejected -> result.reason.name
+        }
+    }
+}

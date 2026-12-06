@@ -30,6 +30,29 @@ World policy determines the result of a Survival break.
 
 When another plugin cancels placement or breaking, ShareControl preserves the previous block and mark state. If a supported mechanic could move, transform, or grant a resource from marked state but that mechanic's mark behavior is not implemented, reject the affected operation before the world changes or a resource is granted. Unrelated world actions continue normally.
 
+## White beds and transformations
+
+Administrators can add `white_bed` to a world's permitted Creative materials. Both halves must
+fit in one chunk. They share the builder and placement revision. The break policy applies to
+either half, and an allowed dismantle removes both halves without a bed item or experience.
+Players cannot sleep in a marked bed or activate it in a dimension where beds explode.
+Ordinary Survival beds may span a chunk boundary.
+
+If a bed placement fails after Paper accepts it, restore the previous blocks at positions
+that still contain the expected bed parts. Preserve any newer world edit. If Paper consumed
+a Survival player's bed for that placement, return one matching item to the player.
+If the inventory has no room and the item cannot drop, release the block positions and
+keep the refund on disk. Deliver it when the player next has inventory space, including
+after a saved server restart.
+
+A single-position edit cannot mark or unmark half a bed. Containers, other bed colors and
+falling blocks remain ineligible for Creative marks. Survival chest placement and contents
+follow ordinary server behavior.
+
+Flow, growth, spread, formation and entity-driven block changes check affected positions before
+the server applies the event. A pending change, a mark or unreadable origin data stops the
+operation. This includes a falling block leaving its source and a tree replacing several blocks.
+
 ## Pistons and explosions
 
 Until mark movement and explosion filtering are supported, an affected mark, mismatched
