@@ -8,7 +8,7 @@ kover = "0.9.11"
 ktlint = "1.8.0"
 ktlintGradle = "14.2.0"
 kotlin = "2.4.21"
-paper = "26.3.build.265-stable"
+paper = "26.3.build.273-stable"
 shadow = "9.6.1"
 
 [libraries]
