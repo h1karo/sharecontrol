@@ -9,16 +9,15 @@ private const val UNKNOWN_MARKER = "# [ShareControl:unknown] Unknown message in 
 
 internal fun CatalogDocument.awaitingTranslations(): Map<String, String> =
     buildMap {
-        for (entry in this@awaitingTranslations.entries) {
+        for ((index, entry) in this@awaitingTranslations.entries.withIndex()) {
             val key = entry.key
             val value = entry.value
             if (key == null || value == null) {
                 continue
             }
 
-            val first = precedingLine(entry.start)
-            val marker = if (first?.text == UNKNOWN_MARKER) precedingLine(first.start) else first
-            if (marker?.text == todoMarker(key, value)) {
+            val pending = findMarker(index) { it.startsWith("# [ShareControl:todo ") && it == todoMarker(key, value) }
+            if (pending != null) {
                 put(key, value)
             }
         }
@@ -67,12 +66,11 @@ internal fun syncCatalog(
 
 private fun CatalogDocument.markerEdits(currentKeys: Set<String>): List<CatalogEdit> =
     buildList {
-        for (entry in entries) {
+        for ((index, entry) in entries.withIndex()) {
             val key = entry.key ?: continue
-            val preceding = precedingLine(entry.start)
-            val attached = preceding?.takeIf { it.text == UNKNOWN_MARKER }
+            val attached = findMarker(index) { it == UNKNOWN_MARKER }
             if (key in currentKeys && attached != null) {
-                add(CatalogEdit(attached.start, entry.start, ""))
+                add(attached)
             } else if (key !in currentKeys && attached == null) {
                 add(CatalogEdit(entry.start, entry.start, UNKNOWN_MARKER + newline))
             }
@@ -133,28 +131,38 @@ private fun todoMarker(
     value: String,
 ): String = "# [ShareControl:todo ${localeFingerprint(listOf(key, value))}] Awaiting translation."
 
-private fun CatalogDocument.precedingLine(offset: Int): CatalogLine? {
-    if (offset == 0) {
-        return null
+// Only the gap between parsed properties can contain standalone marker comments.
+private fun CatalogDocument.findMarker(
+    index: Int,
+    matches: (String) -> Boolean,
+): CatalogEdit? {
+    val lowerBound = entries.getOrNull(index - 1)?.end ?: 0
+    var offset = entries[index].start
+    while (offset > lowerBound) {
+        var end = offset - 1
+        if (source[end] == '\n' && end > lowerBound && source[end - 1] == '\r') {
+            end--
+        }
+
+        var start = end
+        while (start > lowerBound && source[start - 1] !in "\r\n") {
+            start--
+        }
+
+        val line = source.substring(start, end)
+        if (matches(line)) {
+            return CatalogEdit(start, offset, "")
+        }
+
+        if (!line.trimStart(' ', '\t', '\u000c').isComment()) {
+            break
+        }
+
+        offset = start
     }
 
-    var end = offset - 1
-    if (source[end] == '\n' && end > 0 && source[end - 1] == '\r') {
-        end--
-    }
-
-    var start = end
-    while (start > 0 && source[start - 1] !in "\r\n") {
-        start--
-    }
-
-    return CatalogLine(start, source.substring(start, end))
+    return null
 }
-
-private data class CatalogLine(
-    val start: Int,
-    val text: String,
-)
 
 private data class CatalogEdit(
     val start: Int,

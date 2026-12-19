@@ -258,6 +258,29 @@ internal class LocaleMaintenanceTest {
         assertEquals(edited, Files.readString(spanish))
     }
 
+    @Test
+    fun ownerCommentsKeepUntranslatedStubsPendingForEveryApprovalScope() {
+        val first = start("base.help" to "Help")
+        first.sync("es")
+        val path = root.resolve("locales/es.properties")
+        val source = Files.readString(path).replace("base.help=", "# note\n  ! translator\nbase.help=")
+        Files.writeString(path, source)
+
+        val service = start("base.help" to "New help")
+        val scopes =
+            listOf(LocaleApprovalScope.Key("base.help"), LocaleApprovalScope.Domain("base"), LocaleApprovalScope.All)
+        for (scope in scopes) {
+            assertTrue(service.check("es").containsLine("awaiting-changed", "base.help"))
+            val summary = service.approve("es", scope).last()
+            assertEquals("0", summary.arguments["count"])
+            assertEquals("1", summary.arguments["awaiting"])
+        }
+
+        assertEquals(source, Files.readString(path))
+        Files.writeString(path, source.substringAfter('\n'))
+        assertEquals("1", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+    }
+
     private fun start(vararg references: Pair<String, String>): LocaleMaintenance {
         val templates = references.toMap().mapValues { (_, text) -> ReferenceTemplate(text, argumentNames(text)) }
         return LocaleMaintenance(root, templates).also(LocaleMaintenance::recordStartedReference)

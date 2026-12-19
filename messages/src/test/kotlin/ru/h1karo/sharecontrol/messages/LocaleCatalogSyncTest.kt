@@ -91,6 +91,35 @@ internal class LocaleCatalogSyncTest {
         assertEquals(mapOf("new.translation" to "English new"), updated.awaitingTranslations())
     }
 
+    @Test
+    fun continuationMatchingUnknownMarkerBelongsToThePreviousValue() {
+        val marker = "# [ShareControl:unknown] Unknown message in this version."
+        val prefix = listOf("""known.translation=Texto\""", marker, "").joinToString("\r\n")
+        val current = english + ("another.key" to ReferenceTemplate("Other", emptySet()))
+        for (key in listOf("another.key", "retired.key")) {
+            val source = "$prefix$key=Otro\r\n"
+            val sync = syncCatalog(parseInstalledCatalog(source), current, markStubs = true)
+            val expected = if (key in current) source else "$prefix$marker\r\n$key=Otro\r\n"
+            assertTrue(sync.source.startsWith(expected))
+            assertEquals(if (key in current) 0 else 1, sync.annotated)
+            val updated = parseInstalledCatalog(sync.source)
+            assertEquals("Texto$marker", updated.entries.first().value)
+            assertEquals("English new", updated.awaitingTranslations()["new.translation"])
+            assertEquals(sync.source, syncCatalog(updated, current, markStubs = true).source)
+        }
+    }
+
+    @Test
+    fun restoringKeyOnlyRemovesTheMarkerAndPreservesOwnerComments() {
+        val original = "# owner\r\nknown.translation=Original\r\n"
+        val retired = syncCatalog(parseInstalledCatalog(original), emptyMap(), markStubs = true)
+        val edited = retired.source.replace("known.translation=", "! note\r\nknown.translation=")
+        val restored = syncCatalog(parseInstalledCatalog(edited), english, markStubs = true)
+
+        assertEquals(1, restored.cleared)
+        assertTrue(restored.source.startsWith(original.replace("# owner", "# owner\r\n! note")))
+    }
+
     private companion object {
         val english =
             mapOf(
