@@ -26,12 +26,18 @@ sealed interface LocaleApprovalScope {
 }
 
 /** Maintains physical translations separately from the active runtime snapshot. */
-class LocaleMaintenance(
+class LocaleMaintenance internal constructor(
     dataDirectory: Path,
     english: Map<String, ReferenceTemplate>,
+    private val metadata: LocaleMetadataStore = LocaleMetadataStore(dataDirectory),
+    private val writeApprovalMetadata: (LoadedLocaleMetadata, LocaleMetadata) -> Unit = metadata::write,
 ) {
+    constructor(
+        dataDirectory: Path,
+        english: Map<String, ReferenceTemplate>,
+    ) : this(dataDirectory, english, LocaleMetadataStore(dataDirectory))
+
     private val directory = dataDirectory.resolve("locales")
-    private val metadata = LocaleMetadataStore(dataDirectory)
     private val reference = ReferenceSnapshot(english.toMap())
     private val english: Map<String, ReferenceTemplate>
         get() = reference.templates
@@ -126,13 +132,16 @@ class LocaleMaintenance(
         val candidates =
             if (scope is LocaleApprovalScope.Key) setOf(scope.key) else state.reviewKeys(target.normalizedTag)
         val updated = newApprovals(target, scope, candidates, assessment, state)
-        if (updated.isNotEmpty()) {
+        val writeFailure =
             try {
-                metadata.write(loaded, state.copy(approvals = state.approvals + updated))
+                if (updated.isNotEmpty()) {
+                    writeApprovalMetadata(loaded, state.copy(approvals = state.approvals + updated))
+                }
+
+                null
             } catch (failure: IOException) {
-                return failedApproval(target, scope, fileFailure(metadata.path, failure))
+                fileFailure(metadata.path, failure)
             }
-        }
 
         val diagnostics = assessment.diagnostics.filter { scope.includes(it.key) }.map(LocaleCheckDiagnostic::line)
         val awaiting = assessment.awaiting.keys.count(scope::includes)
@@ -142,7 +151,10 @@ class LocaleMaintenance(
                 singleApprovalProblem(target, scope.key, assessment)?.let(::add)
             }
 
-            add(approvalSummary(target, scope, updated.size, size, awaiting))
+            val findings = size
+            writeFailure?.let(::add)
+            val approved = if (writeFailure == null) updated.size else 0
+            add(approvalSummary(target, scope, approved, findings, awaiting))
         }
     }
 
