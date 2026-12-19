@@ -4,7 +4,6 @@
 package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.Material
-import org.bukkit.entity.Player
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
@@ -12,7 +11,7 @@ import java.util.UUID
 
 /** Observes Paper 26.3's synchronous item-use completion before a later inventory change. */
 internal class BedPlacementRefund private constructor(
-    private val player: Player,
+    private val playerId: UUID,
     private val mainHandSlot: Int?,
     private val liveStack: ItemStack,
 ) {
@@ -31,7 +30,7 @@ internal class BedPlacementRefund private constructor(
 
     fun enqueueIfConsumed(refunds: BedRefunds): Boolean {
         val item = initial.asOne()
-        return !consumed || refunds.enqueue(id, player, mainHandSlot, item)
+        return !consumed || refunds.enqueue(id, playerId, mainHandSlot, item)
     }
 
     companion object {
@@ -43,7 +42,7 @@ internal class BedPlacementRefund private constructor(
 
             val player = event.player
             val slot = if (event.hand == EquipmentSlot.HAND) player.inventory.heldItemSlot else null
-            return BedPlacementRefund(player, slot, stack)
+            return BedPlacementRefund(player.uniqueId, slot, stack)
         }
     }
 }

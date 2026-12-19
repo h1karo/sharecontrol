@@ -157,6 +157,11 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   player place first the same material and then a different eligible material in separate
   trials. Inspect the material and UUID after the tick. Compare the original PDC bytes when
   the placement is cancelled.
+- Place a Survival white bed over a replaceable block with a prior mark. Make the other
+  record unreadable after preflight. Disconnect after Paper consumes the bed and before
+  tick-end rollback. Check both restored blocks and the queued refund while offline.
+  Reconnect through Paper's player data loader, then repeat after a saved restart. Verify
+  exactly one matching bed across inventory and drops, and an empty refund queue.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.

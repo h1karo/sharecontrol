@@ -26,7 +26,7 @@ internal class BedRefunds(
     /** A true result transfers the refund to durable storage even if delivery is blocked. */
     fun enqueue(
         id: UUID,
-        player: Player,
+        playerId: UUID,
         mainHandSlot: Int?,
         item: ItemStack,
     ): Boolean {
@@ -34,11 +34,11 @@ internal class BedRefunds(
             return true
         }
 
-        val refund = PendingBedRefund(id, player.uniqueId, mainHandSlot, item)
+        val refund = PendingBedRefund(id, playerId, mainHandSlot, item)
         val saved = store.write(refund)
         if (saved) {
             pending[id] = refund
-            deliver(refund, player, allowDrop = true)
+            deliver(refund, allowDrop = true)
         }
 
         return saved
@@ -49,7 +49,7 @@ internal class BedRefunds(
         val player = event.player
         val refunds = pending.values.filter { it.playerId == player.uniqueId }
         for (refund in refunds) {
-            deliver(refund, player, allowDrop = true)
+            deliver(refund, allowDrop = true)
         }
     }
 
@@ -60,16 +60,15 @@ internal class BedRefunds(
         }
 
         for (refund in pending.values.toList()) {
-            val player = plugin.server.getPlayer(refund.playerId) ?: continue
-            deliver(refund, player, allowDrop = false)
+            deliver(refund, allowDrop = false)
         }
     }
 
     private fun deliver(
         refund: PendingBedRefund,
-        player: Player,
         allowDrop: Boolean,
     ) {
+        val player = plugin.server.getPlayer(refund.playerId)?.takeIf { it.isConnected } ?: return
         if (!delivering.add(refund.id)) {
             return
         }
