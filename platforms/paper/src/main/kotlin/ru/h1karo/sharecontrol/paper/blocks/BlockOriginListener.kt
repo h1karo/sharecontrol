@@ -119,7 +119,7 @@ internal class BlockOriginListener(
         onDenied: (Message) -> Unit,
     ): Boolean =
         if (event is BlockMultiPlaceEvent) {
-            multipart.permits(event, rules, creative = true)
+            multipart.permits(event, rules, creative = true, onDenied)
         } else {
             single.placeCreative(event, onDenied)
         }
@@ -130,7 +130,7 @@ internal class BlockOriginListener(
         onDenied: (Message) -> Unit,
     ): Boolean =
         if (event is BlockMultiPlaceEvent) {
-            multipart.permits(event, rules, creative = false)
+            multipart.permits(event, rules, creative = false, onDenied)
         } else {
             single.placeOrdinary(event, onDenied)
         }

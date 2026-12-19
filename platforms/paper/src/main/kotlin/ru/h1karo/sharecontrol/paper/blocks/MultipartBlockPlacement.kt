@@ -11,11 +11,14 @@ import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchChange
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchRejection
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchSnapshot
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.CommitBlockMarkBatch
+import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.util.UUID
 
 /** Uses the full set of replacement states captured by Paper's placement transaction. */
@@ -53,10 +56,11 @@ internal class MultipartBlockPlacement(
         event: BlockMultiPlaceEvent,
         rules: BlockRules,
         creative: Boolean,
+        onDenied: (Message) -> Unit,
     ): Boolean {
         val previous = event.replacedBlockStates.toList()
         val blocks = previous.map { it.block }
-        val snapshot = snapshot(blocks) ?: return false
+        val snapshot = snapshot(blocks, onDenied) ?: return false
         return when {
             !creative && snapshot.marks.values.all { it == null } -> {
                 true
@@ -73,13 +77,27 @@ internal class MultipartBlockPlacement(
         }
     }
 
-    private fun snapshot(blocks: List<Block>): BlockMarkBatchSnapshot? {
+    private fun snapshot(
+        blocks: List<Block>,
+        onDenied: (Message) -> Unit,
+    ): BlockMarkBatchSnapshot? {
         if (blocks.any(pending::contains)) {
             return null
         }
 
         val read = batches.readBatch(blocks.map(Block::position))
-        return (read as? BlockMarkBatchReadResult.Available)?.snapshot
+        return when (read) {
+            is BlockMarkBatchReadResult.Available -> {
+                read.snapshot
+            }
+
+            is BlockMarkBatchReadResult.Rejected -> {
+                if (read.reason == BlockMarkBatchRejection.UNAVAILABLE) {
+                    onDenied(RulesMessages.markUnavailable())
+                }
+                null
+            }
+        }
     }
 
     // A previous bed's counterpart cannot be inferred from the new placement. Require intact removal first.

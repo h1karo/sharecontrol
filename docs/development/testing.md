@@ -142,6 +142,10 @@ Check the world and awarded rewards after the action completes.
 
 For plugin interoperability, register a fixture listener at HIGHEST after ShareControl.
 
+- Give one position of a proposed white bed an unknown mark version. Attempt placement
+  in Creative and Survival, switching the unreadable half and the player locale. Check
+  for one localized refusal, unchanged blocks and mark bytes, and no item consumption.
+  Repeat with a listener reopening the event. A readable control should emit no refusal.
 - Set both the item-drop flag and a positive XP amount on a permitted marked break. Check
   the final block, stored mark, item entities, XP orbs and miner inventory. Repeat with a
   late cancellation. Mine adjacent ordinary stone and ore with the same tool.
