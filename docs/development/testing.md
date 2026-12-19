@@ -160,3 +160,9 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.
+- Dismantle a marked white bed. In a later `BlockDropItemEvent` listener that receives
+  cancelled events, replace one half with stone without physics. Repeat with both positions
+  refilled and with a newer mark on one replacement. After the tick, verify that the
+  replacements and any newer record survive, neither original mark remains and no bed
+  half, item or XP returns. Cancel destruction of the counterpart in a separate trial
+  and verify that both original halves and their marks remain.

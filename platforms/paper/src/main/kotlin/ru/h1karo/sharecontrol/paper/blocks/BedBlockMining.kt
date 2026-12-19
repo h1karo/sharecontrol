@@ -40,7 +40,7 @@ internal class BedBlockMining(
         } else {
             val air = Material.AIR.createBlockData()
             val removed = structure.parts.map { BlockStateRestore(it.state, air) }.toMutableList()
-            BedRead.Marked(mark, structure, snapshot, removed)
+            BedRead.Marked(mark, structure, removed)
         }
     }
 
@@ -63,19 +63,35 @@ internal class BedBlockMining(
         bed: BedRead.Marked,
         removalConfirmed: Boolean,
     ): Boolean {
-        val blocks = bed.structure.parts
-        if (blocks.all { it.type.isAir } && removalConfirmed) {
-            val changes =
-                blocks.associate { block ->
-                    block.position() to BlockMarkBatchChange(block.type.key.key, null)
-                }
-            return when (val result = batches.writeBatch(bed.snapshot, changes)) {
-                BlockMarkBatchWriteResult.Applied, BlockMarkBatchWriteResult.Unchanged -> true
-                is BlockMarkBatchWriteResult.Rejected -> restore(bed.remaining, result.reason.name)
-            }
+        if (!removalConfirmed) {
+            return restore(bed.remaining, "removal of both bed parts could not be confirmed")
         }
 
-        return restore(bed.remaining, "removal of both bed parts could not be confirmed")
+        return clearRemovedBed(bed)
+    }
+
+    private fun clearRemovedBed(bed: BedRead.Marked): Boolean {
+        val blocks = bed.structure.parts
+        val current = snapshot(bed.structure) ?: return recover(bed, "unavailable marks")
+        // A refill may already have its own revision. Clear only the dismantled pair's records.
+        val changes =
+            blocks.associate { block ->
+                val position = block.position()
+                val replacement = current.marks[position]?.takeUnless { it == bed.mark }
+                position to BlockMarkBatchChange(block.type.key.key, replacement)
+            }
+        return when (val result = batches.writeBatch(current, changes)) {
+            BlockMarkBatchWriteResult.Applied, BlockMarkBatchWriteResult.Unchanged -> true
+            is BlockMarkBatchWriteResult.Rejected -> recover(bed, result.reason.name)
+        }
+    }
+
+    private fun recover(
+        bed: BedRead.Marked,
+        reason: String,
+    ): Boolean {
+        // A partial restore would attach an orphan half to a newer edit.
+        return bed.structure.parts.any { !it.type.isAir } || restore(bed.remaining, reason)
     }
 }
 
@@ -87,7 +103,6 @@ internal sealed interface BedRead {
     data class Marked(
         val mark: BlockMark,
         val structure: BedStructure,
-        val snapshot: BlockMarkBatchSnapshot,
         val remaining: MutableList<BlockStateRestore>,
     ) : BedRead
 }
