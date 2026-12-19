@@ -1,6 +1,6 @@
 [versions]
 adventure = "5.2.0"
-gson = "2.14.0"
+gson = "2.15.0"
 detekt = "2.0.0-alpha.7"
 guice = "7.0.0"
 junit = "6.1.3"
