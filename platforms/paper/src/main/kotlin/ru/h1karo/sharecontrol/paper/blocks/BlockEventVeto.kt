@@ -13,17 +13,30 @@ internal class BlockEventVeto {
     fun apply(
         event: Cancellable,
         allows: () -> Boolean,
+    ) = apply(event, allows, {})
+
+    fun apply(
+        event: Cancellable,
+        allows: () -> Boolean,
+        onDenied: () -> Unit,
     ) {
         val allowed = allows()
         decisions[event] = allowed
         if (!allowed) {
             event.isCancelled = true
+            onDenied()
         }
     }
 
     fun finish(
         event: Cancellable,
         allows: () -> Boolean,
+    ): Boolean = finish(event, allows, {})
+
+    fun finish(
+        event: Cancellable,
+        allows: () -> Boolean,
+        onDenied: () -> Unit,
     ): Boolean {
         val allowed = decisions.remove(event)
         if (event.isCancelled) {
@@ -35,6 +48,9 @@ internal class BlockEventVeto {
         val finalDecision = allowed ?: allows()
         if (!finalDecision) {
             event.isCancelled = true
+            if (allowed == null) {
+                onDenied()
+            }
         }
 
         return finalDecision

@@ -4,6 +4,7 @@
 package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.event.Cancellable
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -13,12 +14,14 @@ internal class BlockEventVetoTest {
     fun retainsDenialAfterAnotherListenerClearsCancellation() {
         val veto = BlockEventVeto()
         val event: Cancellable = TestEvent()
-        veto.apply(event) { false }
+        var notices = 0
+        veto.apply(event, { false }) { notices++ }
         assertTrue(event.isCancelled)
 
         event.isCancelled = false
-        assertFalse(veto.finish(event) { error("The denial already exists") })
+        assertFalse(veto.finish(event, { error("The denial already exists") }) { notices++ })
         assertTrue(event.isCancelled)
+        assertEquals(1, notices)
     }
 
     @Test
@@ -47,11 +50,13 @@ internal class BlockEventVetoTest {
         val veto = BlockEventVeto()
         val denied: Cancellable = TestEvent()
         val allowed: Cancellable = TestEvent()
+        var notices = 0
 
-        assertFalse(veto.finish(denied) { false })
+        assertFalse(veto.finish(denied, { false }) { notices++ })
         assertTrue(denied.isCancelled)
-        assertTrue(veto.finish(allowed) { true })
+        assertTrue(veto.finish(allowed, { true }) { notices++ })
         assertFalse(allowed.isCancelled)
+        assertEquals(1, notices)
     }
 
     private class TestEvent : Cancellable {

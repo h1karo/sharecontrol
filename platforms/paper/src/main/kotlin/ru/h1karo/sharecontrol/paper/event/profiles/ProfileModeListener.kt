@@ -20,14 +20,14 @@ import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
 import java.util.WeakHashMap
 import java.util.logging.Logger
 
 internal class ProfileModeListener(
     private val profiles: ProfileCoordinator,
-    private val settings: WorldPolicySettings,
+    private val settings: PluginSettings,
     private val access: PaperAccess,
     private val messages: MessageService,
     private val logger: Logger,
@@ -197,5 +197,5 @@ internal class ProfileModeListener(
     )
 }
 
-internal fun WorldPolicySettings.restrictsCreative(player: Player): Boolean =
+internal fun PluginSettings.restrictsCreative(player: Player): Boolean =
     player.gameMode == GameMode.CREATIVE && !current.admitsCreative(player.world.name)

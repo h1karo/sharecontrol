@@ -7,13 +7,13 @@ import com.google.inject.Inject
 import org.bukkit.entity.Player
 import org.bukkit.event.Cancellable
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 
 internal class ProfileActionGuard
     @Inject
     constructor(
         private val profiles: ProfileAccess,
-        private val settings: WorldPolicySettings,
+        private val settings: PluginSettings,
     ) {
         fun blocks(player: Player): Boolean {
             val state = profiles.state(player.uniqueId)

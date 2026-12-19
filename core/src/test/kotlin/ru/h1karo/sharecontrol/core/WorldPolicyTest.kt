@@ -45,7 +45,7 @@ internal class WorldPolicyTest {
 
         assertEquals(
             CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.UNVERIFIED_MATERIAL),
-            rules.evaluateCreativeMaterial("diamond_ore"),
+            rules.evaluateCreativeMaterial("chest"),
         )
     }
 

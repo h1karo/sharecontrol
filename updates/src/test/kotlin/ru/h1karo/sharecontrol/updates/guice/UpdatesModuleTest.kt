@@ -11,6 +11,7 @@ import com.google.inject.name.Names
 import com.google.inject.util.Modules
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandBranch
@@ -18,7 +19,8 @@ import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessagesLifecycle
 import ru.h1karo.sharecontrol.messages.MessagesModule
-import ru.h1karo.sharecontrol.runtime.LifecycleComponent
+import ru.h1karo.sharecontrol.runtime.PluginRuntime
+import ru.h1karo.sharecontrol.runtime.RuntimeModule
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
 import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.SelectionInput
@@ -26,10 +28,10 @@ import ru.h1karo.sharecontrol.updates.SelectionResult
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand
-import ru.h1karo.sharecontrol.updates.lifecycle.UpdatesLifecycle
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Handler
@@ -39,17 +41,15 @@ import java.util.logging.Logger
 
 internal class UpdatesModuleTest {
     @Test
-    fun contributesUpdateBranchAndLifecycleToSharedInjector() {
+    fun contributesUpdateBranchAndSharedServiceToInjector() {
         val service = UpdateCheckService(Logger.getAnonymousLogger()) { SelectionResult.NoCompatibleBuild }
         val injector = createInjector(service = service, environment = UpdateEnvironment { INPUT })
 
         try {
             val branches = injector.getInstance(COMMAND_BRANCHES_KEY)
-            val lifecycles = injector.getInstance(LIFECYCLES_KEY)
 
             assertEquals(setOf("update"), branches.keys)
             assertTrue(branches.getValue("update") is UpdateCheckCommand)
-            assertTrue(lifecycles.single() is UpdatesLifecycle)
             assertSame(service, injector.getInstance(UpdateCheckService::class.java))
         } finally {
             service.close()
@@ -71,6 +71,7 @@ internal class UpdatesModuleTest {
                 INPUT
             }
         val injector = createInjector(service = service, environment = environment)
+        injector.getInstance(MessagesLifecycle::class.java).start()
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
         val context = TestCommandContext(locale = Locale.forLanguageTag("ru"), permitted = false)
 
@@ -112,12 +113,12 @@ internal class UpdatesModuleTest {
         val logHandler = RecordingHandler()
         val logger = testLogger(logHandler)
         val injector = createInjector(service = service, environment = environment, logger = logger)
-        val lifecycle = injector.getInstance(LIFECYCLES_KEY).single()
+        val runtime = injector.getInstance(PluginRuntime::class.java)
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
         val context = TestCommandContext()
 
         try {
-            lifecycle.start()
+            runtime.start()
             assertTrue(lookupStarted.await(5, TimeUnit.SECONDS))
             assertTrue(command.execute(context, listOf("check")))
             assertEquals(1, lookupCalls.get())
@@ -136,9 +137,26 @@ internal class UpdatesModuleTest {
             )
         } finally {
             finishLookup.countDown()
-            lifecycle.stop()
+            runtime.stop()
             logger.removeHandler(logHandler)
             logHandler.close()
+        }
+    }
+
+    @Test
+    fun attachmentFailureClosesTheUpdateService() {
+        val executor = Executors.newSingleThreadExecutor()
+        val service = UpdateCheckService(Logger.getAnonymousLogger(), executor) { SelectionResult.Current("4.0.0") }
+        val error = IllegalStateException("environment unavailable")
+        val injector = createInjector(UpdateEnvironment { throw error }, service)
+        val runtime = injector.getInstance(PluginRuntime::class.java)
+
+        try {
+            assertSame(error, assertThrows(IllegalStateException::class.java) { runtime.start() })
+            assertTrue(executor.isShutdown)
+            runtime.stop()
+        } finally {
+            service.close()
         }
     }
 
@@ -153,6 +171,7 @@ internal class UpdatesModuleTest {
                 environment = UpdateEnvironment { INPUT },
                 logger = logger,
             )
+        injector.getInstance(MessagesLifecycle::class.java).start()
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
 
         try {
@@ -197,7 +216,7 @@ internal class UpdatesModuleTest {
     ) = Guice
         .createInjector(
             Modules
-                .override(UpdatesModule(), MessagesModule())
+                .override(RuntimeModule(), UpdatesModule(), MessagesModule())
                 .with(
                     object : AbstractModule() {
                         override fun configure() {
@@ -212,9 +231,7 @@ internal class UpdatesModuleTest {
                         }
                     },
                 ),
-        ).also { injector ->
-            injector.getInstance(MessagesLifecycle::class.java).start()
-        }
+        )
 
     private fun testLogger(handler: Handler): Logger =
         Logger.getAnonymousLogger().apply {
@@ -271,7 +288,5 @@ internal class UpdatesModuleTest {
             )
         val COMMAND_BRANCHES_KEY: Key<Map<String, CommandBranch>> =
             Key.get(object : TypeLiteral<Map<String, CommandBranch>>() {})
-        val LIFECYCLES_KEY: Key<Set<LifecycleComponent>> =
-            Key.get(object : TypeLiteral<Set<LifecycleComponent>>() {})
     }
 }

@@ -18,9 +18,11 @@ import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.storage.profiles.PaperPlayerProfiles
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
+import ru.h1karo.sharecontrol.runtime.StartupStage
+import ru.h1karo.sharecontrol.runtime.bindLifecycle
 
 internal class ProfileModule : AbstractModule() {
     override fun configure() {
@@ -36,10 +38,7 @@ internal class ProfileModule : AbstractModule() {
             .newSetBinder(binder(), MessageDomain::class.java)
             .addBinding()
             .toInstance(ProfileMessages.domain)
-        Multibinder
-            .newSetBinder(binder(), LifecycleComponent::class.java)
-            .addBinding()
-            .to(ProfileLifecycle::class.java)
+        binder().bindLifecycle(StartupStage.ATTACH, ProfileLifecycle::class.java)
     }
 
     @Provides
@@ -54,7 +53,7 @@ internal class ProfileModule : AbstractModule() {
     fun provideModeListener(
         plugin: JavaPlugin,
         profiles: ProfileCoordinator,
-        settings: WorldPolicySettings,
+        settings: PluginSettings,
         access: PaperAccess,
         messages: MessageService,
     ): ProfileModeListener =

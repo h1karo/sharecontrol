@@ -38,7 +38,13 @@ function measureBodyLinks(node, body, widths) {
 export default {
   extends: ["@commitlint/config-conventional"],
   defaultIgnores: false,
-  ignores: [(message) => /^Merge (?:pull request #\d+ from |(?:remote-tracking )?branch(?:es)? |tag )/.test(message)],
+  ignores: [
+    (message) => {
+      const header = message.split(/\r?\n/, 1)[0];
+      return /^Merge (?:pull request #\d+ from |(?:remote-tracking )?branch(?:es)? |tags? |commits? )\S/.test(header) ||
+        /^Merge \S+ into \S+$/.test(header);
+    },
+  ],
   plugins: [{
     rules: {
       "message-width": ({ raw, body }) => {

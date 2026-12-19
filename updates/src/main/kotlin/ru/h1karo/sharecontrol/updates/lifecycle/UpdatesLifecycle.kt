@@ -23,9 +23,18 @@ internal class UpdatesLifecycle
     ) : LifecycleComponent {
         private val active = AtomicBoolean(false)
 
+        @Suppress("TooGenericExceptionCaught")
         override fun start() {
             active.set(true)
+            try {
+                startCheck()
+            } catch (failure: Throwable) {
+                runCatching { stop() }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            }
+        }
 
+        private fun startCheck() {
             val input = environment.selectionInput()
             if (input == null) {
                 logger.warning(

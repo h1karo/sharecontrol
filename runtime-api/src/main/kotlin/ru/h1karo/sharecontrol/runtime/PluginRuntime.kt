@@ -5,12 +5,13 @@ package ru.h1karo.sharecontrol.runtime
 
 /**
  * Runs one plugin enablement. Call [start] and [stop] serially on the platform lifecycle thread.
- * Bind independent components here and keep any required startup order inside their owner.
+ * Resolves components in stage order and stops successful components in reverse order.
  */
 @Suppress("TooGenericExceptionCaught")
-class PluginRuntime(
-    private val components: Set<LifecycleComponent>,
+class PluginRuntime internal constructor(
+    registrations: Set<LifecycleRegistration>,
 ) {
+    private val startupOrder = registrations.sortedBy { it.stage }
     private val started = ArrayDeque<LifecycleComponent>()
     private var startAttempted = false
 
@@ -19,7 +20,8 @@ class PluginRuntime(
         startAttempted = true
 
         try {
-            for (component in components) {
+            for (registration in startupOrder) {
+                val component = registration.provider.get()
                 component.start()
                 started.addLast(component)
             }

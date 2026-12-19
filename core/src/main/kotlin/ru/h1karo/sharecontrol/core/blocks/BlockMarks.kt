@@ -77,6 +77,39 @@ sealed interface ClearBlockMarkResult {
     data object Unavailable : ClearBlockMarkResult
 }
 
+sealed interface BlockMarkEdit {
+    data class Mark(
+        val attribution: BlockAttribution,
+    ) : BlockMarkEdit
+
+    data object Clear : BlockMarkEdit
+}
+
+sealed interface BlockMarkEditResult {
+    sealed interface Stored : BlockMarkEditResult
+
+    data class Changed(
+        val before: BlockMark?,
+        val after: BlockMark?,
+    ) : Stored
+
+    data object Unchanged : Stored
+
+    data class IneligibleMaterial(
+        val reason: CreativeMaterialDenialReason,
+    ) : BlockMarkEditResult
+
+    data object StaleUnsupportedOre : BlockMarkEditResult
+
+    data object MaterialChanged : Stored
+
+    data object RecordChanged : Stored
+
+    data object MultiPosition : Stored
+
+    data object Unavailable : Stored
+}
+
 /**
  * Authoritative chunk-backed mark store. Implementations compare conditions and mutate atomically
  * on the server thread. Unavailable includes unreadable and unknown-format records.
@@ -92,6 +125,20 @@ interface BlockMarks {
         observedMaterialKey: String,
         attribution: BlockAttribution,
     ): StoredMarkSetResult
+
+    /**
+     * Applies a one-position correction only while the live material and full decoded record,
+     * including the revision, match the supplied snapshot. A null record expects an empty
+     * position. A readable stale record can be replaced or cleared. Unreadable records are
+     * preserved. Compare the snapshot even when the requested edit would be a no-op.
+     * Reject edits to an individual part of a multipart block.
+     */
+    fun editBlockMark(
+        position: BlockPosition,
+        observedMaterialKey: String,
+        expectedMark: BlockMark?,
+        edit: BlockMarkEdit,
+    ): BlockMarkEditResult.Stored
 
     /**
      * Records a new placement, replacing only the observed prior mark.

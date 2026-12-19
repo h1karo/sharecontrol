@@ -14,6 +14,7 @@ enum class MarkedBlockBreakPolicy {
 /** Materials whose ordinary building-block behavior has been reviewed for Creative admission. */
 enum class CreativeBlockMaterial(
     val key: String,
+    val multipart: Boolean = false,
 ) {
     STONE("stone"),
     COBBLESTONE("cobblestone"),
@@ -21,6 +22,7 @@ enum class CreativeBlockMaterial(
     BRICKS("bricks"),
     GLASS("glass"),
     SMOOTH_STONE("smooth_stone"),
+    DIAMOND_ORE("diamond_ore"),
     ;
 
     companion object {

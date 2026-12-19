@@ -23,8 +23,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import ru.h1karo.sharecontrol.paper.config.ConfigurationState
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
 import java.lang.reflect.Proxy
 import java.util.UUID
 
@@ -34,8 +34,8 @@ internal class ProfileItemGuardTest {
         val pending = player(GameMode.SURVIVAL)
         val restrictedCreative = player(GameMode.CREATIVE)
         val ready = player(GameMode.SURVIVAL)
-        val settings = WorldPolicySettings()
-        settings.current =
+        val settings = ConfigurationState()
+        settings.publish(
             WorldPolicyConfigReader().read(
                 """
                 config-version: 1
@@ -44,7 +44,8 @@ internal class ProfileItemGuardTest {
                   restricted:
                     creative-admission: false
                 """.trimIndent(),
-            )
+            ),
+        )
         val profiles =
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
@@ -63,7 +64,7 @@ internal class ProfileItemGuardTest {
     fun blocksArrowPickupDuringAPlayableProfileTransition() {
         val pending = player(GameMode.SURVIVAL)
         val ready = player(GameMode.SURVIVAL)
-        val settings = WorldPolicySettings()
+        val settings = ConfigurationState()
         val profiles =
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
@@ -105,7 +106,7 @@ internal class ProfileItemGuardTest {
     fun blocksBookEditsDuringTransitionsButAllowsReadyPlayersToEdit() {
         val pending = player(GameMode.SURVIVAL)
         val ready = player(GameMode.SURVIVAL)
-        val settings = WorldPolicySettings()
+        val settings = ConfigurationState()
         val profiles =
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId

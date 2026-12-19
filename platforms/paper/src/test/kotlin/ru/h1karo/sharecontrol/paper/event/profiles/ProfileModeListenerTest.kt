@@ -53,8 +53,8 @@ import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
 import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
+import ru.h1karo.sharecontrol.paper.config.ConfigurationState
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
-import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicySettings
 import java.lang.reflect.Proxy
 import java.util.Locale
 import java.util.UUID
@@ -367,8 +367,8 @@ internal class ProfileModeListenerTest {
             }
 
         init {
-            val settings = WorldPolicySettings()
-            settings.current =
+            val settings = ConfigurationState()
+            settings.publish(
                 WorldPolicyConfigReader().read(
                     """
                     config-version: 1
@@ -377,7 +377,8 @@ internal class ProfileModeListenerTest {
                       restricted:
                         creative-admission: false
                     """.trimIndent(),
-                )
+                ),
+            )
             val access =
                 PaperAccess(
                     PermissionProvider { _, node -> node != ProfilePermissions.forMode(PlayerMode.SURVIVAL).node },

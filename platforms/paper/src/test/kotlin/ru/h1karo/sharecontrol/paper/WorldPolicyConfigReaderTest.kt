@@ -190,7 +190,7 @@ internal class WorldPolicyConfigReaderTest {
                 """
                 config-version: 1
                 defaults:
-                  creative-materials: [diamond_ore]
+                  creative-materials: [chest]
                 worlds: {}
                 """.trimIndent(),
             )

@@ -6,6 +6,9 @@ Players and the server console can use either `/sc` or `/sharecontrol` with thes
 | --- | --- | --- | --- |
 | `help` | Command syntax | `sharecontrol.command.help` | Everyone |
 | `version` | Installed ShareControl version | `sharecontrol.command.version` | Everyone |
+| `inspect` | Read the target's origin and break policy | `sharecontrol.command.inspect` | Operators |
+| `mark` | Record Creative origin on one eligible target | `sharecontrol.command.mark` | Operators |
+| `unmark` | Remove the target's origin record | `sharecontrol.command.unmark` | Operators |
 | `update check` | Outcome of a compatible release check | `sharecontrol.command.update-check` | Operators |
 
 Each permission can be granted or denied independently. A known command remains available for parsing when permission is denied. Its handler sends one localized denial before looking up protected state or starting a check. Startup also runs an update check and records its result in the plugin log. [Update selection](update-selection.md)

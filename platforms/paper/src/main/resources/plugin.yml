@@ -12,6 +12,15 @@ permissions:
   sharecontrol.command.update-check:
     description: Allows checking for ShareControl updates.
     default: op
+  sharecontrol.command.inspect:
+    description: Allows inspecting the targeted block mark.
+    default: op
+  sharecontrol.command.mark:
+    description: Allows marking the targeted block as Creative-origin.
+    default: op
+  sharecontrol.command.unmark:
+    description: Allows removing the mark from the targeted block.
+    default: op
   sharecontrol.creative.place:
     description: Allows eligible Creative placement under the active world policy.
     default: true

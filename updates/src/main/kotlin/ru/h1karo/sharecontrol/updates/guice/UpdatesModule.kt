@@ -11,7 +11,8 @@ import com.google.inject.multibindings.Multibinder
 import com.google.inject.name.Named
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.runtime.LifecycleComponent
+import ru.h1karo.sharecontrol.runtime.StartupStage
+import ru.h1karo.sharecontrol.runtime.bindLifecycle
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
 import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
 import ru.h1karo.sharecontrol.updates.UPDATE_MESSAGE_DOMAIN
@@ -36,10 +37,7 @@ class UpdatesModule : AbstractModule() {
             .addBinding()
             .toInstance(UPDATE_MESSAGE_DOMAIN)
 
-        Multibinder
-            .newSetBinder(binder(), LifecycleComponent::class.java)
-            .addBinding()
-            .to(UpdatesLifecycle::class.java)
+        binder().bindLifecycle(StartupStage.ATTACH, UpdatesLifecycle::class.java)
     }
 
     @Provides
