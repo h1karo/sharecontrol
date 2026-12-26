@@ -1,0 +1,5 @@
+name: QualificationBlocks
+version: 1
+main: QualificationBlocks
+api-version: '26.3'
+softdepend: [ShareControl]

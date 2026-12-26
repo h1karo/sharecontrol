@@ -89,6 +89,8 @@ jobs:
           digest-mismatch: error
       - name: Prepare, verify and publish the release assets
         uses: actions/github-script@v9
+        env:
+          SHARECONTROL_QUALIFICATION: ${{ vars.SHARECONTROL_QUALIFICATION }}
         with:
           script: |
             const { pathToFileURL } = require('node:url')

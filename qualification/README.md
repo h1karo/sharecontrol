@@ -1,0 +1,76 @@
+# Qualify a Paper candidate
+
+Use a fresh checkout, a disposable Linux container with only loopback networking, and one server at a time. Never point a probe at a live server or copy player data into it. These test plugins modify worlds, simulate failed saves, change permissions, reload the test server and shut it down. They do not belong in the distribution.
+
+## Build and isolate the inputs
+
+1. On JDK 25 run `./gradlew --version` and `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar`. Save the commit from `git rev-parse HEAD`, the tree from `git rev-parse 'HEAD^{tree}'`, the test results and the SHA-256 of `platforms/paper/build/libs/ShareControl-Paper26.3.jar`. For an existing tag run **use its verified JAR** for every server check. Do not rebuild it.
+2. Use Temurin 25.0.5.1+2 and a read-only `/paper-dist` containing only Paper 26.3 build 273 as `paper.jar` (SHA-256 `2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364`), its populated `libraries`, `cache` and `versions`. Prepare these in an empty installation after accepting the Paper server EULA. Supply that accepted file separately. Use Bash, GNU coreutils, a writable empty work area under `/work`, 2 CPUs and 3 GiB memory. Mount the checkout as `/work/src`. Copy the JAR to `/work/ShareControl-Paper26.3.jar`. Keep logs and disposable state outside the checkout.
+3. For player scenarios supply a local test actor executable accepting a loopback port and an offline test name. It must connect as that name after server readiness, stay connected without taking actions until shutdown and exit promptly. Run one instance per requested name in the same isolated namespace. The server-side test plugin drives the actions. The names are `PlanEight` and `ObserverNine`. A client is external test infrastructure. The messages probe runs without it. Never expose the offline-mode ports.
+
+```bash
+set -euo pipefail
+export CANDIDATE=/work/ShareControl-Paper26.3.jar
+export EULA=/work/eula.txt ACTOR=/work/actor
+cd /work/src
+sha256sum "$CANDIDATE" > /work/candidate.sha256
+for suite in messages profiles transfers beds blocks; do
+    sha256sum -c /work/candidate.sha256
+    bash "qualification/$suite/run.sh" 2>&1 | tee "/work/$suite-run.log"
+    sha256sum -c /work/candidate.sha256
+done
+```
+
+Record the exact version, build, Java runtime and successful shutdown in each server log. Preserve failed attempts. Repeat from fresh directories after a fix. A timeout, missing final assertion, skipped case or failed load leaves that check open. Re-run all gates on different bytes. For a different Paper build or runtime, review the pinned checks and repeat the matrix for the new environment before declaring support.
+
+### Manual joins from a fresh checkout
+
+If you have no automated actor, use two ordinary 26.3 test clients with the indicated offline test names **inside the isolated network namespace**. Prepare both before starting the scripts. Use a disposable environment that can display the clients without forwarding the game ports. Use `install -m 755 qualification/manual-join.sh /work/actor` in the checkout and watch `tail -F /work/joins.log` from another terminal. The helper only announces when to connect and exits immediately. The server probes wait for the real player objects.
+
+Connect within 20 seconds of each prompt. Profiles and beds need only PlanEight. Blocks and transfers also need ObserverNine. Join the specified port again after each restart when prompted. Leave the clients idle with no commands, movement or inventory clicks until the server disconnects them. The refusal stage deliberately disconnects PlanEight early. Check each phase log for the requested names joining from loopback, the pass marker and disconnection. For example, `grep -E 'logged in with entity id|lost connection|PROFILE PASS' /work/profiles/first.log` must show PlanEight, a completed check and a disconnect. If either player fails to join, the scenario times out. Stop and start in fresh directories. Do not retry by connecting an outside client.
+
+## Map observations to the [release criteria](../docs/release/criteria.md)
+
+| Gate | Exercise and evidence to retain |
+| --- | --- |
+| installation | Inspect the JAR descriptor, entry point, Kotlin, Guice, all domain catalogs, configuration and license. Compare the generated configuration with the template on first start. Confirm command output, enable and clean shutdown in the messages log on 31142. |
+| mining | Run blocks on 31141. Compare builder identity after chunk unload, reload and restart. A second player's iron pickaxe must leave protected or externally cancelled ore intact. Dismantling pays nothing. Record the ordinary diamond and XP balance. Confirm moderator inspection and command denial before lookup. |
+| structures | Record piston source, destination, wall attachments and mixed blast positions. Check the [multipart and interruption cases](../docs/release/criteria.md#structure-and-world-mechanics-gate) separately, including normal and remainder-bearing beds. The profile probe verifies the adapter dependencies. The beds probe on 31148 compares public placement events with test-applied world and inventory changes. Check native consumption separately. |
+| profiles | Run profiles on 31143. Save join outcomes, mode, XP, selected slot, equipment and nested stacks on each side of the prepared transition and after restart. Check fallback order, refusal and return, and cancellation of a kick followed by a world change. |
+| recovery | Keep the three credit logs. Confirm one credit after a failed checkpoint, preserved conflicting records and no duplicate on retry or restart. Compare with [operator recovery](../docs/operations/profile-recovery.md). Controlled player records and prepared journals model interruption without killing a server. |
+| transfers | Run transfers on 31146. Compare full inventory, grid, cursor, world entities, recipient and recovery archive across close, cancelled death and death. Also run [container controls](../docs/specs/container-access.md) for stale windows, both keepInventory settings, invalid profile and third-party cancellation. |
+| production | For direct and hopper input compare unassigned Creative, explicit container grant and Survival with that node denied. Count every slot through a real pulse and all 16 planks at the receiver. Log controlled clicks separately. Repeat with protected and unreadable source, hopper, crafter and destination, then check [entity and machine controls](../docs/specs/production.md), including both halves of a double chest. |
+| locales | Retain console output and file hashes across auto, force, fallback, reload, approval, sync and restart. Include the [translation cases](../docs/specs/commands-and-messages.md) and denied and delayed replies. |
+| updates | Record offline client selection, incompatible and malformed manifests, startup and outage logs. Run the shared update tests for timeouts, shared requests, cache denial and late callbacks. Run the explicit generated-manifest test below. |
+| lifecycle | Check one update listener, one enabled schedule, command response and no accumulated registrations across a fresh loader in one JVM. Full server reload is a disposable stress test. Record shutdown and restart separately. |
+| performance | Compare the same stopped world with and without ShareControl. Record mining and dense updates, tick samples, persisted size, memory and unload cycles. Retain the profile reconciliation time and read count. Investigate sustained growth before signing off. |
+
+Run the additional manual controls on the same bytes. Label states set by the fixture and events sent through the public API separately from native game outcomes. A previous version's logs cannot close a missing case.
+
+## Verify the handoff
+
+For publication, download the JAR, `.jar.evidence.json` and `.jar.manifest.json` artifacts from the same **Release** workflow run to an otherwise empty directory. Use the actual tag commit and version. Keep the report outside the downloads. For local rehearsal create the evidence file from the successful server logs in the [adapter evidence format](../docs/development/build-and-release.md) and use the manifest producer below. Skip the producer for downloaded manifests.
+
+```bash
+JAR="$PWD/downloads/ShareControl-Paper26.3.jar"
+VERSION=3.0.0
+COMMIT=$(git rev-parse HEAD)
+# Local rehearsal only
+node .github/scripts/release/manifest.mjs "$VERSION" "$JAR.evidence.json" "$JAR" "$JAR.manifest.json"
+# Both paths
+SHARECONTROL_RELEASE_MANIFEST="$JAR.manifest.json" \
+SHARECONTROL_RELEASE_EVIDENCE="$JAR.evidence.json" SHARECONTROL_RELEASE_JAR="$JAR" \
+  ./gradlew :updates:test --rerun --tests '*ReleasePlatformManifestTest.generatedReleaseManifestSelectsTheVerifiedJar'
+node qualification/report.mjs downloads "$COMMIT" "$VERSION" > qualification.json
+```
+
+Check the XML for one executed test with zero skips. The template starts every gate at `pending`. For each result, record failures and exclusions separately. Set a gate to `pass` only after verifying every applicable condition in every listed environment. Put a durable log or report reference in its `evidence` field. Keep raw logs separately. The complete JSON must fit in 48 KiB. An exclusion cannot waive a required gate. Have a maintainer review the primary evidence and run
+
+```bash
+node qualification/report.mjs downloads "$COMMIT" "$VERSION" qualification.json
+node --test .github/scripts/release/qualification.test.mjs
+```
+
+For the 3.0.0 offline rehearsal put copies of the three input files, the completed report as `qualification.json` and the unedited annotated tag message as `annotation.txt` together in a separate directory. Run `REHEARSE_DIRECTORY=/path/to/rehearsal node --test .github/scripts/release/qualification.test.mjs`. Without this variable the test uses synthetic 1.2.3 bytes. It simulates draft creation, generated notes, upload and retry entirely in memory.
+
+A release maintainer supplies only the reviewed JSON as the repository Actions variable `SHARECONTROL_QUALIFICATION`. Follow the [tag instructions](../docs/development/build-and-release.md#tagged-releases). Missing evidence or a different commit, digest, build or Java runtime stops the job before draft creation. If this happens, obtain the three original artifacts, repeat the checks for the exact run, replace the report and rerun **only the failed publication job**. If the artifacts are gone or any input changed, start qualification again. Never edit a digest to carry results over to different bytes.

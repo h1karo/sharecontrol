@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 ShareControl
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+
+: "${CANDIDATE:?absolute path to the candidate JAR is required}"
+: "${EULA:?path to the approved test eula.txt is required}"
+here="$(cd "$(dirname "$0")" && pwd)"
+work=/work/messages
+test ! -e "$work" || { echo "Refusing to overwrite $work" >&2; exit 1; }
+test -f "$CANDIDATE" && test -f "$EULA"
+echo '2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364  /paper-dist/paper.jar' | sha256sum -c
+mkdir -p "$work/server/plugins" "$work/classes"
+server="$work/server"
+cp -R /paper-dist/{paper.jar,libraries,versions,cache} "$server/"
+cp "$EULA" "$server/eula.txt"
+cp "$CANDIDATE" "$server/plugins/ShareControl.jar"
+sha256sum "$CANDIDATE" "$server/plugins/ShareControl.jar"
+cmp "$CANDIDATE" "$server/plugins/ShareControl.jar"
+cat > "$server/server.properties" <<'EOF'
+server-ip=127.0.0.1
+server-port=31142
+online-mode=false
+white-list=true
+enforce-secure-profile=false
+view-distance=3
+simulation-distance=3
+level-type=minecraft:flat
+enable-rcon=false
+enable-query=false
+EOF
+mapfile -t libs < <(find /paper-dist/libraries -type f -name '*.jar' | sort)
+classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar"
+for lib in "${libs[@]}"; do classpath="$classpath:$lib"; done
+javac -encoding UTF-8 -proc:none -classpath "$classpath" -d "$work/classes" "$here/MessagesProbe.java"
+cp "$here/plugin.yml" "$work/classes/plugin.yml"
+jar --create --file "$server/plugins/QualificationMessages.jar" -C "$work/classes" .
+cd "$server"
+run_server() {
+  local log="$1"
+  # Production HTTP requests fail locally. The client fixture uses an in-memory transport.
+  timeout --signal=TERM --kill-after=10s 240s java -XX:ActiveProcessorCount=2 -Xms256M -Xmx1G \
+    -Dfile.encoding=UTF-8 -Dterminal.jline=false -Dterminal.ansi=false \
+    -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=31149 \
+    -jar paper.jar --nogui </dev/null > "$log" 2>&1 || {
+      tail -n 100 "$log"
+      exit 1
+    }
+}
+run_server "$work/server.log"
+log="$work/server.log"
+grep -F 'Loading Paper 26.3-273-main@f9a9898' "$log"
+grep -F 'Running Java 25' "$log"
+grep -F 'PASS messages qualification complete' "$log"
+grep -F 'Installed ShareControl version: 3.0.0' "$log"
+grep -F 'Version de prueba 3.0.0' "$log"
+grep -F 'Ayuda de prueba' "$log"
+grep -F 'ShareControl update check failed:' "$log"
+test "$(sed -n '/BEGIN messages re-enabled command/,$p' "$log" | grep -Fc 'Version de prueba 3.0.0')" -eq 1
+grep -F 'base.version' "$log"
+grep -F 'locale.mode' "$log"
+grep -F 'Stopping server' "$log"
+assert_reply() {
+  local command="$1" needle="$2" occurrence="${3:-1}" count
+  count=$(awk -v start="[QualificationMessages] BEGIN messages command $command" \
+      -v end="[QualificationMessages] PASS messages dispatch $command" -v wanted="$occurrence" '
+      {
+        sub(/\r$/, "")
+        if (substr($0, length($0)-length(start)+1) == start) { seen++; active=(seen == wanted); next }
+        if (active && substr($0, length($0)-length(end)+1) == end) { active=0; next }
+        if (active) print
+      }' "$log" | grep -Fc -- "$needle" || true)
+  test "$count" = 1 || { echo "Unexpected reply count for $command: $count" >&2; exit 1; }
+}
+assert_reply 'sc locale sync es' 'Added 1, annotated 1'
+assert_reply 'sc locale sync es' 'Added 0, annotated 0' 2
+assert_reply 'sc locale check es' 'Awaiting translation'
+assert_reply 'sc locale approve es --domain updates' 'Newly approved: 0'
+assert_reply 'sc locale approve es --all' 'Awaiting translation: 1'
+assert_reply 'sc locale approve es --all' 'Newly approved: 0' 2
+assert_reply 'sc reload' 'settings and translations reloaded'
+assert_reply 'sc reload' 'translation warnings' 2
+assert_reply 'sc reload' 'You do not have permission' 3
+assert_reply 'sc locale sync de' 'You do not have permission'
+assert_reply 'sc version' 'Version de prueba 3.0.0' 2
+if grep -F 'unsupported version 999' "$log"; then
+  echo 'A denied reload read the invalid configuration' >&2
+  exit 1
+fi
+if sed -n '/BEGIN messages pending old reply/,$p' "$log" |
+  grep -E 'Could not check for ShareControl updates|No compatible ShareControl update|ShareControl update [0-9]'; then
+  echo 'An old update command delivered after reload began' >&2
+  exit 1
+fi
+if grep -E 'FAIL messages|Error occurred while enabling|Could not pass event|Exception executing command' "$log"; then
+  exit 1
+fi
+: > "$server/plugins/ShareControl/locales/ru.properties"
+sha256sum "$server/plugins/ShareControl/locales/"{en,ru}.properties
+MESSAGES_RESTART=1 run_server "$work/restart.log"
+grep -F 'PASS messages restart complete' "$work/restart.log"
+grep -F 'Stopping server' "$work/restart.log"
+if grep -E 'FAIL messages|Error occurred while enabling|Could not pass event|Exception executing command' "$work/restart.log"; then
+  exit 1
+fi
+cmp "$CANDIDATE" "$server/plugins/ShareControl.jar"
+echo 'PASS messages server and candidate unchanged'

@@ -18,7 +18,13 @@ const paper273 = {
 const paper280 = {
     ...paper, id: 'paper-280', jar: 'ShareControl-Paper26.3-280.jar', platforms: ['paper'],
 };
-const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->';
+const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->\n\nConfiguration: current 1, supported 1';
+const tagApi = {
+    getRef: async () => ({ data: { object: { type: 'tag', sha: 'abc' } } }),
+    getTag: async () => ({ data: {
+        tag, object: { type: 'commit', sha: commit }, message: 'Configuration: current 1, supported 1',
+    } }),
+};
 const evidenceName = `${paper.jar}.evidence.json`;
 const validatedManifestName = `${paper.jar}.manifest.json`;
 
@@ -330,11 +336,13 @@ test('performs no release writes when the remote tag points elsewhere', async ()
 test('resolves the exact remote tag after release lookup and propagates a missing ref', async () => {
     const repo = { owner: 'owner', repo: 'repo' };
     const api = {
-        repos: {
-            async getCommit(params) {
-                assert.deepEqual(params, { ...repo, ref: `refs/tags/${tag}` });
+        git: {
+            async getRef(params) {
+                assert.deepEqual(params, { ...repo, ref: `tags/${tag}` });
                 throw new Error('Missing tag');
             },
+        },
+        repos: {
             listReleases() {},
         },
     };
@@ -663,17 +671,16 @@ test('creates a marked draft with generated notes and uses the returned ID', asy
     const repo = { owner: 'owner', repo: 'repo' };
     const calls = [];
     const api = {
-        getCommit: async params => {
-            calls.push(['tag', params]);
-            return { data: { sha: commit } };
-        },
         createRelease: async params => {
             calls.push(['draft', params]);
             return { data: { id: 417 } };
         },
     };
     const client = {
-        rest: { repos: api },
+        rest: { repos: api, git: { ...tagApi, getRef: async params => {
+            calls.push(['tag', params]);
+            return tagApi.getRef();
+        } } },
         graphql: async (_, parameters) => {
             assert.deepEqual(parameters, { ...repo, cursor: null });
             return { repository: { releases: { nodes: [], pageInfo: { hasNextPage: false } } } };
@@ -682,7 +689,7 @@ test('creates a marked draft with generated notes and uses the returned ID', asy
     const github = githubRepository(client, { repo, serverUrl: 'https://github.com', runId: 456 });
     assert.deepEqual(await github.openDraft(tag, commit), { id: 417 });
     assert.deepEqual(calls, [
-        ['tag', { ...repo, ref: `refs/tags/${tag}` }],
+        ['tag', { ...repo, ref: `tags/${tag}` }],
         ['draft', { ...repo, tag_name: tag, target_commitish: commit, name: tag, draft: true,
             body: `${schemaMarker}\n\n[Server checks and JAR checksums](https://github.com/owner/repo/actions/runs/456)`,
             generate_release_notes: true }],
@@ -706,7 +713,6 @@ test('recovers the release ID when creation reports an existing tag release', as
     const repo = { owner: 'owner', repo: 'repo' };
     const existing = { id: 417, tag_name: tag, draft: true, body: schemaMarker };
     const api = {
-        getCommit: async () => ({ data: { sha: commit } }),
         createRelease: async () => {
             throw Object.assign(new Error('Release already exists'), {
                 status: 422, response: { data: { errors: [{ code: 'already_exists' }] } },
@@ -715,7 +721,7 @@ test('recovers the release ID when creation reports an existing tag release', as
         listReleases() {},
     };
     const client = {
-        rest: { repos: api },
+        rest: { repos: api, git: tagApi },
         graphql: async () => ({ repository: { releases: { nodes: [], pageInfo: { hasNextPage: false } } } }),
         paginate: async method => {
             assert.equal(method, api.listReleases);
