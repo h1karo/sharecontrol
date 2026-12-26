@@ -172,10 +172,11 @@ internal class BlockMiningListener(
         // Paper has completed the accepted break at this position. Another listener may
         // have transformed the block before removal or refilled it afterwards. Cleanup
         // compares the original record revision, independently of both material values.
-        // A vetoed neighbor update can leave the other half intact. Observe it now,
-        // before drop listeners or later tick work can refill either position.
+        // A vetoed neighbor update can leave the other half intact. A listener registered
+        // earlier at LOWEST may already have refilled an authorized removal with identical data.
         val bed = attempt.bed
-        attempt.removalConfirmed = bed == null || bed.structure.counterpart.type != Material.WHITE_BED
+        attempt.removalConfirmed =
+            bed == null || attempt.counterpartRemovalAccepted || bed.structure.counterpart.type != Material.WHITE_BED
         event.isCancelled = true
     }
 
@@ -198,6 +199,7 @@ internal class BlockMiningListener(
         if (attempt != null && expected && primary.type.isAir) {
             // The authorized break already removed the primary half and is updating its neighbor.
             if (attempt.awaitingDrops && !attempt.event.isCancelled) {
+                attempt.counterpartRemovalAccepted = true
                 event.setWillDrop(false)
                 event.expToDrop = 0
                 return
@@ -219,6 +221,7 @@ internal class BlockMiningListener(
         val bed: BedRead.Marked?,
     ) {
         var awaitingDrops: Boolean = false
+        var counterpartRemovalAccepted: Boolean = false
         var removalConfirmed: Boolean = false
     }
 }
