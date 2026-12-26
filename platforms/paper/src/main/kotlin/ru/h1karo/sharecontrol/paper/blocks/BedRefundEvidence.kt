@@ -144,11 +144,11 @@ internal class BedRefundEvidence(
     private fun debitKey(id: UUID): NamespacedKey = NamespacedKey(plugin, "bed_refund_debit_$id")
 
     private fun dueKey(id: UUID): NamespacedKey = NamespacedKey(plugin, "${duePrefix.key}$id")
-
-    private fun Player.hasEvidence(
-        key: NamespacedKey,
-        bytes: ByteArray,
-    ): Boolean =
-        persistentDataContainer.has(key, PersistentDataType.BYTE_ARRAY) &&
-            persistentDataContainer.get(key, PersistentDataType.BYTE_ARRAY)?.contentEquals(bytes) == true
 }
+
+private fun Player.hasEvidence(
+    key: NamespacedKey,
+    bytes: ByteArray,
+): Boolean =
+    persistentDataContainer.has(key, PersistentDataType.BYTE_ARRAY) &&
+        persistentDataContainer.get(key, PersistentDataType.BYTE_ARRAY)?.contentEquals(bytes) == true
