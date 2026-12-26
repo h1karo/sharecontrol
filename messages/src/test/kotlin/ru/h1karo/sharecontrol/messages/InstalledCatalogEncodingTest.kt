@@ -1,0 +1,115 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.messages
+
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Locale
+
+internal class InstalledCatalogEncodingTest {
+    @TempDir
+    lateinit var root: Path
+
+    @Test
+    fun rendersReadableSiblingsAndReportsOnlyTheMalformedEntry() {
+        val keys =
+            mapOf(
+                "coded" to setOf("user"),
+                "denied" to emptySet(),
+                "usage" to emptySet(),
+                "version" to emptySet(),
+            )
+        val store = MessageCatalogStore(setOf(MessageDomain("installed", javaClass, keys)))
+        store.loadInstalled(root, LocaleSettings(), exportShipped = true)
+        val locales = root.resolve("locales")
+        val english = locales.resolve("en.properties")
+        Files.writeString(english, Files.readString(english).replace("Packaged version", "Owner English"))
+        val spanish = locales.resolve("es.properties")
+        val bytes = writeMixedCatalog(spanish) + "installed.coded=Usuario {user}\r\n".toByteArray()
+        Files.write(spanish, bytes)
+
+        val snapshot = store.loadInstalled(root, LocaleSettings(), exportShipped = false)
+        val locale = Locale.forLanguageTag("es")
+
+        assertEquals("Sintaxis", snapshot.template(Message("installed", "usage"), locale))
+        assertEquals("Denegado \uFFFD", snapshot.template(Message("installed", "denied"), locale))
+        assertEquals("Packaged version", snapshot.template(Message("installed", "version"), locale))
+        assertEquals(
+            listOf(CatalogDiagnostic("es", spanish, "installed.version", "Malformed UTF-8")),
+            snapshot.diagnostics.filter { it.path == spanish },
+        )
+        assertArrayEquals(bytes, Files.readAllBytes(spanish))
+    }
+
+    @Test
+    fun checksApprovesAndSyncsRecoverableEntriesWithoutReencodingOwnerBytes() {
+        val spanish = Files.createDirectory(root.resolve("locales")).resolve("es.properties")
+        val original = writeMixedCatalog(spanish)
+        val reference =
+            mapOf(
+                "installed.usage" to ReferenceTemplate("Usage", emptySet()),
+                "installed.version" to ReferenceTemplate("Version", emptySet()),
+                "installed.denied" to ReferenceTemplate("Denied", emptySet()),
+                "installed.new" to ReferenceTemplate("Español de prueba", emptySet()),
+            )
+        val maintenance = LocaleMaintenance(root, reference)
+        maintenance.recordStartedReference()
+
+        val check = maintenance.check("es")
+        val invalid = check.single { it.key == "invalid-entry" }
+        assertEquals("installed.version", invalid.arguments["key"])
+        assertEquals("Malformed UTF-8", invalid.arguments["reason"])
+        assertFalse(check.any { it.key == "file-error" })
+        val invalidApproval = maintenance.approve("es", LocaleApprovalScope.Key("installed.version"))
+        val validApproval = maintenance.approve("es", LocaleApprovalScope.Key("installed.usage"))
+        assertEquals("0", invalidApproval.last().arguments["count"])
+        assertEquals("1", validApproval.last().arguments["count"])
+        assertArrayEquals(original, Files.readAllBytes(spanish))
+
+        assertEquals("1", maintenance.sync("es").single().arguments["added"])
+        val synced = Files.readAllBytes(spanish)
+        assertArrayEquals(original, synced.copyOf(original.size))
+        val added = readInstalledCatalog(spanish).entries.single { it.key == "installed.new" }
+        assertEquals("Español de prueba", added.value)
+        assertEquals("0", maintenance.sync("es").single().arguments["added"])
+        assertArrayEquals(synced, Files.readAllBytes(spanish))
+    }
+
+    @Test
+    fun skipsSyncWhenMalformedBytesObscureAPropertyKey() {
+        val spanish = Files.createDirectory(root.resolve("locales")).resolve("es.properties")
+        val bytes = "installed.usage=Sintaxis\ninstalled.".toByteArray() + INVALID_UTF8 + "=Indeterminado".toByteArray()
+        Files.write(spanish, bytes)
+        val reference =
+            mapOf(
+                "installed.usage" to ReferenceTemplate("Usage", emptySet()),
+                "installed.version" to ReferenceTemplate("Version", emptySet()),
+            )
+        val maintenance = LocaleMaintenance(root, reference)
+
+        val check = maintenance.check("es")
+        assertTrue(check.any { it.key == "invalid-entry" && it.arguments["reason"] == "Malformed UTF-8" })
+        assertEquals("file-error", maintenance.sync("es").single().key)
+        assertArrayEquals(bytes, Files.readAllBytes(spanish))
+    }
+
+    private fun writeMixedCatalog(path: Path): ByteArray {
+        val firstLines = "# Traducción del propietario\r\ninstalled.usage=Sintaxis\r\n"
+        val invalidEntryPrefix = """installed.vers\u0069on=Prefijo\""" + "\r\n  dañ"
+        val lastLine = "\r\ninstalled.denied=Denegado \uFFFD\r\n"
+        val bytes = (firstLines + invalidEntryPrefix).toByteArray() + INVALID_UTF8 + lastLine.toByteArray()
+        Files.write(path, bytes)
+        return bytes
+    }
+
+    private companion object {
+        val INVALID_UTF8 = byteArrayOf(0xff.toByte())
+    }
+}

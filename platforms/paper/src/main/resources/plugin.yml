@@ -27,3 +27,15 @@ permissions:
   sharecontrol.bypass.protected-break:
     description: Allows dismantling protected Creative blocks without rewards.
     default: false
+  sharecontrol.command.locale-check:
+    description: Allows the ShareControl locale check command.
+    default: op
+  sharecontrol.command.locale-sync:
+    description: Allows the ShareControl locale sync command.
+    default: op
+  sharecontrol.command.locale-approve:
+    description: Allows the ShareControl locale approve command.
+    default: op
+  sharecontrol.command.reload:
+    description: Allows the ShareControl reload command.
+    default: op

@@ -6,8 +6,8 @@ package ru.h1karo.sharecontrol.command
 import java.util.Locale
 
 interface CommandContext {
-    /** The sender locale captured when the command is dispatched. */
-    val locale: Locale
+    /** The current player locale, or null for a non-player sender. Read on the platform thread. */
+    val locale: Locale?
 
     /** Checks access while handling the command on its platform thread. */
     fun hasPermission(permission: String): Boolean
@@ -17,4 +17,12 @@ interface CommandContext {
      * The platform delivers it when the sender is still available and the plugin is active.
      */
     fun reply(message: String)
+
+    /**
+     * Formats a reply with the recipient's locale. Platforms that defer delivery also defer formatting
+     * until they can read the available recipient's current locale on the delivery thread.
+     */
+    fun replyLocalized(message: (Locale?) -> String) {
+        reply(message(locale))
+    }
 }

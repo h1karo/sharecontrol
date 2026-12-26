@@ -54,7 +54,7 @@ private fun readUtf8(
     }
 }
 
-private fun keyBeforeInvalidByte(prefix: String): String? {
+internal fun keyBeforeInvalidByte(prefix: String): String? {
     // Stand in for the bad byte so a trailing backslash is not treated as an end-of-line continuation.
     val entry = logicalEntries(prefix + "x").last()
     val key = propertyKey(entry)
@@ -86,9 +86,9 @@ private fun logicalEntries(source: String): Sequence<String> =
         }
     }
 
-private fun String.isComment(): Boolean = startsWith('#') || startsWith('!')
+internal fun String.isComment(): Boolean = startsWith('#') || startsWith('!')
 
-private fun malformedKey(source: String): String? =
+internal fun malformedKey(source: String): String? =
     logicalEntries(source).firstNotNullOfOrNull { entry ->
         try {
             Properties().load(StringReader(entry))

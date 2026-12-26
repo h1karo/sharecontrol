@@ -6,10 +6,12 @@ package ru.h1karo.sharecontrol.paper.command
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
 import com.google.inject.Provides
+import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
@@ -19,27 +21,29 @@ import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockPosition
-import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
-import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
-import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.messages.CommandAuthorizer
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
-import ru.h1karo.sharecontrol.paper.config.ConfigurationState
-import ru.h1karo.sharecontrol.paper.config.WorldPolicySnapshot
+import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.Locale
 import java.util.UUID
 import java.util.logging.Logger
 
 internal class BlockMarkCommandsTest {
+    @TempDir
+    lateinit var dataDirectory: Path
+
     @Test
     fun eachGrantDeniesOtherCommandsBeforeTargetOrStoreAccess() {
         val marks = RecordingMarks()
@@ -211,10 +215,11 @@ internal class BlockMarkCommandsTest {
         marks: BlockMarks,
         pending: PendingBlockLookup = PendingBlockLookup { false },
     ): RootCommand {
+        Files.writeString(dataDirectory.resolve("config.yml"), TEST_CONFIGURATION)
         val config =
             object : AbstractModule() {
                 override fun configure() {
-                    bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
+                    bind(PluginSettings::class.java).to(PaperConfiguration::class.java)
                     bind(PendingBlockLookup::class.java).toInstance(pending)
                     Multibinder
                         .newSetBinder(binder(), MessageDomain::class.java)
@@ -223,15 +228,21 @@ internal class BlockMarkCommandsTest {
                 }
 
                 @Provides
+                @Singleton
+                fun configuration(store: MessageCatalogStore): PaperConfiguration =
+                    PaperConfiguration(dataDirectory, Logger.getAnonymousLogger(), store)
+
+                @Provides
+                fun messageSnapshotProvider(configuration: PaperConfiguration): MessageSnapshotProvider = configuration
+
+                @Provides
                 fun commands(
+                    settings: PluginSettings,
                     messages: MessageService,
                     authorizer: CommandAuthorizer,
                     pendingBlocks: PendingBlockLookup,
-                ): BlockMarkCommands {
-                    val rules = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
-                    val settings = ConfigurationState()
-                    settings.publish(WorldPolicySnapshot.validated(rules, emptyMap(), Locale.ENGLISH))
-                    return BlockMarkCommands(
+                ): BlockMarkCommands =
+                    BlockMarkCommands(
                         marks,
                         settings,
                         pendingBlocks,
@@ -239,11 +250,10 @@ internal class BlockMarkCommandsTest {
                         authorizer,
                         Logger.getAnonymousLogger(),
                     )
-                }
             }
 
         val injector = Guice.createInjector(CommandsModule(), MessagesModule(), BlockMarkCommandsModule(), config)
-        injector.getInstance(MessagesLifecycle::class.java).start()
+        injector.getInstance(PaperConfiguration::class.java).initialize()
         return injector.getInstance(RootCommand::class.java)
     }
 
@@ -324,6 +334,20 @@ internal class BlockMarkCommandsTest {
     }
 
     private companion object {
+        val TEST_CONFIGURATION =
+            """
+            config-version: 1
+            locale:
+              console: en
+              default: en
+              mode: auto
+            defaults:
+              marked-block-break: protect
+              creative-materials:
+                - stone
+            worlds: {}
+            """.trimIndent()
+
         val actor = BlockAttribution(UUID.fromString("60ec8d02-332b-4228-b231-330fe4f64628"))
         val found =
             BlockCommandTarget.Found(

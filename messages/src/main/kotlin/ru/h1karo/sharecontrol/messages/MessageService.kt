@@ -7,20 +7,14 @@ import java.util.Locale
 
 /** Renders feature-owned templates with legacy colors while keeping argument values literal. */
 class MessageService internal constructor(
-    private val catalogStore: MessageCatalogStore,
-    private val localeProvider: MessageLocaleProvider,
+    private val snapshots: MessageSnapshotProvider,
 ) {
     fun render(
         message: Message,
-        recipientLocale: Locale,
-    ): RenderedMessage = render(message, recipientLocale, localeProvider.serverLocale())
-
-    fun render(
-        message: Message,
-        recipientLocale: Locale,
-        serverLocale: Locale,
+        recipientLocale: Locale?,
     ): RenderedMessage {
-        val selected = catalogStore.template(message.domain, message.key, recipientLocale, serverLocale)
+        val locale = if (message.channel == MessageChannel.LOG) null else recipientLocale
+        val selected = snapshots.snapshot().template(message, locale)
         val templateArguments = argumentNames(selected)
         require(templateArguments == message.arguments.keys) {
             "Message '${message.domain}.${message.key}' expects arguments ${templateArguments.sorted()}, " +

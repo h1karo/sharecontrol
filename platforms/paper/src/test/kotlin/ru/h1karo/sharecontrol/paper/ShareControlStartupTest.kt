@@ -9,6 +9,7 @@ import com.google.inject.Inject
 import com.google.inject.Injector
 import com.google.inject.Provides
 import com.google.inject.ProvisionException
+import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.multibindings.ProvidesIntoMap
 import com.google.inject.multibindings.StringMapKey
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessagesModule
@@ -29,9 +31,8 @@ import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import ru.h1karo.sharecontrol.paper.command.PaperCommandRegistrationLifecycle
 import ru.h1karo.sharecontrol.paper.config.ConfigurationLifecycle
 import ru.h1karo.sharecontrol.paper.config.ConfigurationModule
-import ru.h1karo.sharecontrol.paper.config.ConfigurationState
+import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
@@ -98,16 +99,16 @@ internal class ShareControlStartupTest {
         domain: MessageDomain,
         failCommand: Boolean = false,
     ): Injector {
-        val configFile =
-            Files.writeString(
-                directory.resolve("config.yml"),
-                """
-                config-version: 1
-                server-locale: ru-RU
-                defaults: {}
-                worlds: {}
-                """.trimIndent(),
-            )
+        Files.writeString(
+            directory.resolve("config.yml"),
+            """
+            config-version: 1
+            locale:
+              console: ru-RU
+            defaults: {}
+            worlds: {}
+            """.trimIndent(),
+        )
         val startupFixture =
             object : AbstractModule() {
                 override fun configure() {
@@ -118,17 +119,13 @@ internal class ShareControlStartupTest {
                 }
 
                 @Provides
-                fun provideConfigurationLifecycle(
-                    reader: WorldPolicyConfigReader,
-                    state: ConfigurationState,
-                ): ConfigurationLifecycle =
-                    ConfigurationLifecycle(
-                        file = configFile,
-                        saveDefaultConfig = {},
-                        reader = reader,
-                        state = state,
-                        logger = Logger.getAnonymousLogger(),
-                    )
+                @Singleton
+                fun provideConfiguration(catalogs: MessageCatalogStore): PaperConfiguration =
+                    PaperConfiguration(directory, Logger.getAnonymousLogger(), catalogs)
+
+                @Provides
+                fun provideConfigurationLifecycle(configuration: PaperConfiguration): ConfigurationLifecycle =
+                    ConfigurationLifecycle(saveDefaultConfig = {}, configuration = configuration)
 
                 // Observe the production EXPOSE binding without opening a Paper dispatcher.
                 @Provides
@@ -145,7 +142,7 @@ internal class ShareControlStartupTest {
                     settings: PluginSettings,
                 ): CommandBranch {
                     probe.events += "assemble"
-                    assertEquals(Locale.forLanguageTag("ru-RU"), settings.current.serverLocale)
+                    assertEquals(Locale.forLanguageTag("ru-RU"), settings.current.locales.console)
                     messages.render(BaseMessages.help(), Locale.CANADA_FRENCH)
                     check(!failCommand) { "command branch construction failed" }
                     return CommandBranch { _, _ -> true }

@@ -1,0 +1,125 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.command
+
+import com.google.inject.AbstractModule
+import com.google.inject.Guice
+import com.google.inject.Provides
+import com.google.inject.Singleton
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import ru.h1karo.sharecontrol.command.CommandContext
+import ru.h1karo.sharecontrol.command.CommandsModule
+import ru.h1karo.sharecontrol.command.RootCommand
+import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
+import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Locale
+import java.util.logging.Logger
+
+internal class ConfigurationReloadTest {
+    @Test
+    fun successfulReloadActivatesBothSnapshotsAndFailedReloadRetainsThem(
+        @TempDir dataDirectory: Path,
+    ) {
+        val yaml = dataDirectory.resolve("config.yml")
+        Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect"))
+        val injector =
+            Guice.createInjector(
+                CommandsModule(),
+                MessagesModule(),
+                BaseCommandsModule { "test-build" },
+                ConfigCommandsModule(),
+                configurationModule(dataDirectory),
+            )
+        val active = injector.getInstance(PaperConfiguration::class.java)
+        active.initialize()
+        val root = injector.getInstance(RootCommand::class.java)
+        val spanish = dataDirectory.resolve("locales/es.properties")
+        Files.writeString(spanish, "base.version=Versión {version}.\n")
+        Files.writeString(yaml, settings(mode = "force", breakPolicy = "dismantle-without-rewards", default = "es"))
+
+        val allowed = RecordingContext(RELOAD_PERMISSION, "sharecontrol.command.version")
+        assertTrue(root.execute(allowed, listOf("reload")))
+        assertTrue(allowed.replies.last().contains("translation warnings"))
+        assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, active.current.resolve("world").markedBlockBreak)
+        assertTrue(root.execute(allowed, listOf("version")))
+        assertEquals("Versión test-build.", allowed.replies.last())
+
+        val previousSettings = active.current
+        val previousMessages = active.snapshot()
+        Files.writeString(spanish, "base.version=Cambio {version}.\n")
+        Files.writeString(yaml, settings(mode = "forced", breakPolicy = "protect", default = "es"))
+
+        assertTrue(root.execute(allowed, listOf("reload")))
+        assertTrue(allowed.replies.last().contains("locale.mode"))
+        assertSame(previousSettings, active.current)
+        assertSame(previousMessages, active.snapshot())
+        assertTrue(root.execute(allowed, listOf("version")))
+        assertEquals("Versión test-build.", allowed.replies.last())
+
+        Files.writeString(yaml, settings(mode = "force", breakPolicy = "protect", default = "es"))
+        val denied = RecordingContext()
+        assertTrue(root.execute(denied, listOf("reload")))
+        assertEquals(listOf(RELOAD_PERMISSION), denied.checkedPermissions)
+        assertTrue(denied.replies.single().startsWith("[ShareControl]"))
+        assertSame(previousSettings, active.current)
+        assertSame(previousMessages, active.snapshot())
+    }
+
+    private fun configurationModule(dataDirectory: Path): AbstractModule =
+        object : AbstractModule() {
+            @Provides
+            @Singleton
+            fun configuration(store: MessageCatalogStore): PaperConfiguration =
+                PaperConfiguration(dataDirectory, Logger.getAnonymousLogger(), store)
+
+            @Provides
+            fun messageSnapshotProvider(configuration: PaperConfiguration): MessageSnapshotProvider = configuration
+        }
+
+    private fun settings(
+        mode: String,
+        breakPolicy: String,
+        default: String = "en",
+    ): String =
+        """
+        config-version: 1
+        locale:
+          console: en
+          default: $default
+          mode: $mode
+        defaults:
+          marked-block-break: $breakPolicy
+        worlds: {}
+        """.trimIndent()
+
+    private class RecordingContext(
+        private vararg val permissions: String,
+    ) : CommandContext {
+        override val locale: Locale = Locale.ENGLISH
+        val checkedPermissions = mutableListOf<String>()
+        val replies = mutableListOf<String>()
+
+        override fun hasPermission(permission: String): Boolean {
+            checkedPermissions += permission
+            return permission in permissions
+        }
+
+        override fun reply(message: String) {
+            replies += message
+        }
+    }
+
+    private companion object {
+        const val RELOAD_PERMISSION = "sharecontrol.command.reload"
+    }
+}

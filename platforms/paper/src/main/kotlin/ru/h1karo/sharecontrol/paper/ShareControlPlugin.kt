@@ -7,15 +7,20 @@ import com.google.inject.Guice
 import com.google.inject.Module
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.CommandsModule
+import ru.h1karo.sharecontrol.messages.LocaleMaintenance
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.blocks.BlockOriginModule
 import ru.h1karo.sharecontrol.paper.command.BaseCommandsModule
 import ru.h1karo.sharecontrol.paper.command.BlockMarkCommandsModule
+import ru.h1karo.sharecontrol.paper.command.ConfigCommandsModule
+import ru.h1karo.sharecontrol.paper.command.LocaleCommandsModule
 import ru.h1karo.sharecontrol.paper.config.ConfigurationModule
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicyModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
 import ru.h1karo.sharecontrol.updates.guice.UpdatesModule
+import java.io.IOException
+import java.util.logging.Level
 
 class ShareControlPlugin : JavaPlugin() {
     private var runtime: PluginRuntime? = null
@@ -25,6 +30,7 @@ class ShareControlPlugin : JavaPlugin() {
         val pluginRuntime = injector.getInstance(PluginRuntime::class.java)
         runtime = pluginRuntime
         pluginRuntime.start()
+        recordStartedReference(injector.getInstance(LocaleMaintenance::class.java))
     }
 
     override fun onDisable() {
@@ -44,6 +50,16 @@ class ShareControlPlugin : JavaPlugin() {
             BlockOriginModule(),
             BaseCommandsModule { pluginMeta.version },
             BlockMarkCommandsModule(),
+            ConfigCommandsModule(),
+            LocaleCommandsModule(),
             UpdatesModule(),
         )
+
+    private fun recordStartedReference(maintenance: LocaleMaintenance) {
+        try {
+            maintenance.recordStartedReference()
+        } catch (failure: IOException) {
+            logger.log(Level.WARNING, "Cannot record the started English message reference.", failure)
+        }
+    }
 }
