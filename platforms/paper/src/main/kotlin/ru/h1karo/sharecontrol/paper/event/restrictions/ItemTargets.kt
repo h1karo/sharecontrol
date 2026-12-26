@@ -4,10 +4,17 @@
 package ru.h1karo.sharecontrol.paper.event.restrictions
 
 import org.bukkit.Material
+import org.bukkit.Tag
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.block.ChiseledBookshelf
+import org.bukkit.block.data.Directional
 import org.bukkit.block.data.type.EndPortalFrame
+import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.InventoryHolder
+import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
+import org.bukkit.block.data.type.ChiseledBookshelf as BookshelfData
 
 private const val FRAME_DISTANCE = 2
 private const val CHUNK_SHIFT = 4
@@ -68,6 +75,27 @@ private fun Block.along(
 ): Block = getRelative(-normal.modZ * distance, 0, normal.modX * distance)
 
 private fun Block.loaded(): Boolean = world.isChunkLoaded(x shr CHUNK_SHIFT, z shr CHUNK_SHIFT)
+
+internal fun Block.bookshelfInput(
+    event: PlayerInteractEvent,
+    items: List<Material>,
+): Set<ProductionAction> {
+    val data = blockData as BookshelfData
+    if (event.blockFace != data.facing) {
+        return emptySet()
+    }
+
+    val hit = event.clickedPosition
+    val slots = data.occupiedSlots
+    val occupied = if (hit == null) slots.isNotEmpty() else (getState(false) as ChiseledBookshelf).getSlot(hit) in slots
+    val insertion = items.any(Tag.ITEMS_BOOKSHELF_BOOKS::isTagged)
+    return if (insertion || occupied) setOf(ProductionAction.ITEM) else emptySet()
+}
+
+internal fun Block.shelfInput(event: PlayerInteractEvent): Set<ProductionAction> {
+    val front = (blockData as Directional).facing == event.blockFace
+    return if (front && event.hand != EquipmentSlot.OFF_HAND) setOf(ProductionAction.ITEM) else emptySet()
+}
 
 internal fun Block.opensMenu(): Boolean = type in menus || getState(false) is InventoryHolder
 

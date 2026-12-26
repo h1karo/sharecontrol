@@ -12,7 +12,6 @@ import org.bukkit.block.Block
 import org.bukkit.block.data.Ageable
 import org.bukkit.block.data.Levelled
 import org.bukkit.block.data.type.CaveVinesPlant
-import org.bukkit.block.data.type.ChiseledBookshelf
 import org.bukkit.block.data.type.Jukebox
 import org.bukkit.block.data.type.Lectern
 import org.bukkit.block.data.type.RespawnAnchor
@@ -60,7 +59,7 @@ internal class ItemActions
             val player = event.player
             val target = event.clickedBlock
             val block = target?.takeIf { event.useInteractedBlock() != denied && !event.bypassesBlock() }
-            val actions = block?.activation(items).orEmpty()
+            val actions = block?.activation(event, items).orEmpty()
             if (block != null && actions.isNotEmpty() && !allowBlock(player, block, actions)) {
                 event.setUseInteractedBlock(denied)
                 event.setUseItemInHand(denied)
@@ -182,13 +181,17 @@ private fun PlayerInteractEvent.bypassesBlock(): Boolean {
     return player.isSneaking && hasItem
 }
 
-private fun Block.activation(items: List<Material>): Set<ProductionAction> {
-    if (items.isEmpty()) {
-        return if (activatesWithoutSpecialItem()) setOf(ProductionAction.ITEM) else emptySet()
+private fun Block.activation(
+    event: PlayerInteractEvent,
+    items: List<Material>,
+): Set<ProductionAction> =
+    when {
+        type == Material.CHISELED_BOOKSHELF -> bookshelfInput(event, items)
+        type.name.endsWith("_SHELF") -> shelfInput(event)
+        items.isNotEmpty() -> items.mapNotNull(::activationWith).toSet()
+        activatesWithoutSpecialItem() -> setOf(ProductionAction.ITEM)
+        else -> emptySet()
     }
-
-    return items.mapNotNull(::activationWith).toSet()
-}
 
 private fun Block.activationWith(item: Material): ProductionAction? =
     when {
@@ -246,7 +249,6 @@ private val spawners = setOf(Material.SPAWNER, Material.TRIAL_SPAWNER)
 private fun Block.activatesWithoutSpecialItem(): Boolean =
     when (type) {
         Material.DECORATED_POT, Material.CAKE -> true
-        Material.CHISELED_BOOKSHELF -> (blockData as ChiseledBookshelf).occupiedSlots.isNotEmpty()
         Material.JUKEBOX -> (blockData as Jukebox).hasRecord()
         Material.RESPAWN_ANCHOR -> (blockData as RespawnAnchor).charges > 0 && !world.isRespawnAnchorWorks
         Material.COMPOSTER -> (blockData as Levelled).let { it.level == it.maximumLevel }
@@ -261,7 +263,6 @@ private fun Block.hasDirectInputVariant(): Boolean =
     when {
         Tag.BEDS.isTagged(type) -> !world.isBedWorks
         type.name.startsWith("POTTED_") -> true
-        type.name.endsWith("_SHELF") -> true
         type.name.endsWith("CANDLE_CAKE") -> true
         type.name.endsWith("COPPER_GOLEM_STATUE") -> true
         else -> false
@@ -270,7 +271,6 @@ private fun Block.hasDirectInputVariant(): Boolean =
 private val directInputs =
     setOf(
         Material.DECORATED_POT,
-        Material.CHISELED_BOOKSHELF,
         Material.JUKEBOX,
         Material.TNT,
         Material.PUMPKIN,
