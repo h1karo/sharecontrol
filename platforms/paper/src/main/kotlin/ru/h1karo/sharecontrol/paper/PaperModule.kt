@@ -21,6 +21,7 @@ import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
+import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import java.util.NoSuchElementException
 import java.util.logging.Logger
 
@@ -31,6 +32,7 @@ internal class PaperModule(
         bind(JavaPlugin::class.java).toProvider(plugin)
         binder().bindLifecycle(StartupStage.ASSEMBLE, CommandAssemblyLifecycle::class.java)
         binder().bindLifecycle(StartupStage.EXPOSE, PaperCommandRegistrationLifecycle::class.java)
+        bind(UpdatePlatform::class.java).to(PaperUpdatePlatform::class.java)
         bind(UpdateEnvironment::class.java)
             .to(PaperUpdateEnvironment::class.java)
             .`in`(Singleton::class.java)

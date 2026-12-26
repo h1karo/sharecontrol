@@ -27,6 +27,7 @@ import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import ru.h1karo.sharecontrol.paper.command.PaperCommandRegistrationLifecycle
 import ru.h1karo.sharecontrol.paper.config.ConfigurationLifecycle
@@ -126,6 +127,9 @@ internal class ShareControlStartupTest {
                 @Provides
                 fun provideConfigurationLifecycle(configuration: PaperConfiguration): ConfigurationLifecycle =
                     ConfigurationLifecycle(saveDefaultConfig = {}, configuration = configuration)
+
+                @Provides
+                fun unavailableAccess(): PaperAccess = error("Paper permission access is unavailable")
 
                 // Observe the production EXPOSE binding without opening a Paper dispatcher.
                 @Provides

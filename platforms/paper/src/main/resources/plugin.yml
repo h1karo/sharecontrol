@@ -12,6 +12,9 @@ permissions:
   sharecontrol.command.update-check:
     description: Allows checking for ShareControl updates.
     default: op
+  sharecontrol.notify.update:
+    description: Allows receiving cached compatible update notices on join.
+    default: op
   sharecontrol.command.inspect:
     description: Allows inspecting the targeted block mark.
     default: op

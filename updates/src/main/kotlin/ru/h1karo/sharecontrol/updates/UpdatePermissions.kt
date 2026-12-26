@@ -5,5 +5,6 @@ package ru.h1karo.sharecontrol.updates
 
 /** Permission nodes owned by the update feature and exposed to platform descriptors. */
 object UpdatePermissions {
+    const val NOTIFY_UPDATE = "sharecontrol.notify.update"
     const val UPDATE_CHECK = "sharecontrol.command.update-check"
 }

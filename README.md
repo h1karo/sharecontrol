@@ -18,7 +18,7 @@ See the [roadmap](ROADMAP.md) for planned platforms and versions.
 
 Players and console senders can run `/sc help` for command syntax and `/sc version` for the installed version. Both commands also work under `/sharecontrol`. [Commands and languages](docs/specs/commands-and-messages.md)
 
-Configure world overrides and recover from startup errors using the [world policy guide](docs/specs/world-policy.md). ShareControl checks for a compatible release at startup and logs the result. Operators can run `/sc update check` to check again. [Update checks](docs/specs/update-selection.md)
+Configure world overrides and recover from startup errors using the [world policy guide](docs/specs/world-policy.md). By default ShareControl checks for a compatible release at startup and every six hours. Operators receive a cached update notice on join. Operators can run `/sc update check` to check again. [Update checks](docs/specs/update-selection.md)
 
 ## Server languages
 

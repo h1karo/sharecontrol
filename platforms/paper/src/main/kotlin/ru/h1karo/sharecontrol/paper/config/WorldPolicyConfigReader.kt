@@ -17,6 +17,7 @@ import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.messages.LocaleMode
 import ru.h1karo.sharecontrol.messages.LocaleSettings
 import ru.h1karo.sharecontrol.messages.parseLocaleTag
+import ru.h1karo.sharecontrol.updates.UpdateSettings
 import java.util.Collections
 import java.util.Locale
 
@@ -26,6 +27,7 @@ class WorldPolicySnapshot private constructor(
     worldOverrides: Map<String, BlockRules>,
     val creativeAdmissionEnabled: Boolean,
     val locales: LocaleSettings,
+    val updates: UpdateSettings,
 ) {
     private val normalizedWorldOverrides =
         Collections.unmodifiableMap(
@@ -55,18 +57,21 @@ class WorldPolicySnapshot private constructor(
                 worldOverrides = emptyMap(),
                 creativeAdmissionEnabled = false,
                 locales = DEFAULT_LOCALES,
+                updates = UpdateSettings(backgroundChecks = false, notifyOnJoin = false),
             )
 
         internal fun validated(
             defaults: BlockRules,
             worldOverrides: Map<String, BlockRules>,
             locales: LocaleSettings,
+            updates: UpdateSettings,
         ): WorldPolicySnapshot =
             WorldPolicySnapshot(
                 defaults = defaults,
                 worldOverrides = worldOverrides.toMap(),
                 creativeAdmissionEnabled = true,
                 locales = locales,
+                updates = updates,
             )
 
         internal fun initialMaterials(): Set<CreativeBlockMaterial> = defaultMaterials
@@ -123,7 +128,12 @@ class WorldPolicyConfigReader {
                 readPolicy(worldSection, worldPath, defaults.markedBlockBreak, defaults.creativeMaterials)
         }
 
-        return WorldPolicySnapshot.validated(defaults, overrides, readLocaleSettings(root, yaml))
+        return WorldPolicySnapshot.validated(
+            defaults = defaults,
+            worldOverrides = overrides,
+            locales = readLocaleSettings(root, yaml),
+            updates = readUpdates(root),
+        )
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -139,6 +149,41 @@ class WorldPolicyConfigReader {
                 throw WorldPolicyConfigException("$", "invalid YAML: ${failure.message}", failure)
             }
         return section(parsed, "$")
+    }
+
+    private fun readUpdates(root: Map<*, *>): UpdateSettings {
+        val defaults = UpdateSettings()
+        if ("updates" !in root) {
+            return defaults
+        }
+
+        val updates = section(root["updates"], "updates")
+        rejectUnknownKeys(updates, UPDATE_KEYS, "updates")
+
+        fun flag(
+            key: String,
+            default: Boolean,
+        ): Boolean {
+            if (key !in updates) {
+                return default
+            }
+
+            return updates[key] as? Boolean ?: invalid("updates.$key", "expected a boolean")
+        }
+
+        val minutes =
+            if ("interval-minutes" in updates) {
+                (updates["interval-minutes"] as? Int)?.takeIf { it > 0 }
+                    ?: invalid("updates.interval-minutes", "expected a positive integer")
+            } else {
+                defaults.intervalMinutes
+            }
+
+        return UpdateSettings(
+            backgroundChecks = flag("background-checks", defaults.backgroundChecks),
+            intervalMinutes = minutes,
+            notifyOnJoin = flag("notify-on-join", defaults.notifyOnJoin),
+        )
     }
 
     private fun readLocaleSettings(
@@ -278,7 +323,8 @@ class WorldPolicyConfigReader {
 
     private companion object {
         const val CONFIG_VERSION = 1
-        val ROOT_KEYS = setOf("config-version", "locale", "defaults", "worlds")
+        val ROOT_KEYS = setOf("config-version", "locale", "defaults", "worlds", "updates")
+        val UPDATE_KEYS = setOf("background-checks", "interval-minutes", "notify-on-join")
         val LOCALE_KEYS = setOf("console", "default", "mode")
         val POLICY_KEYS = setOf("marked-block-break", "creative-materials")
 
