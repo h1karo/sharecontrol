@@ -30,9 +30,11 @@ import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.util.logging.Level
 
+@Suppress("LongParameterList")
 internal class BlockOriginListener(
     private val settings: PluginSettings,
     private val access: PaperAccess,
@@ -40,6 +42,7 @@ internal class BlockOriginListener(
     private val pending: PendingBlockChanges,
     private val markCleanup: BlockMarkCleanup,
     private val eventMessages: BlockEventMessages,
+    private val actions: ProfileActionGuard,
 ) : Listener {
     private val inspectBlockMark = InspectBlockMark(marks)
     private val veto = BlockEventVeto()
@@ -47,13 +50,14 @@ internal class BlockOriginListener(
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPlace(event: BlockPlaceEvent) {
         var denial: Message? = null
-        veto.apply(event, { permitsPlacement(event) { denial = it } }) {
+        veto.apply(event, { !actions.blocks(event.player) && permitsPlacement(event) { denial = it } }) {
             denial?.let { eventMessages.sendNotice(event.player, it) }
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun finishPlaceDispatch(event: BlockPlaceEvent) {
+        actions.veto(event.player, event)
         var denial: Message? = null
         veto.finish(event, { permitsPlacement(event) { denial = it } }) {
             denial?.let { eventMessages.sendNotice(event.player, it) }

@@ -9,8 +9,6 @@ import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
-import org.bukkit.event.block.BlockBreakEvent
-import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.entity.EntityDamageByEntityEvent
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent
 import org.bukkit.event.player.PlayerBucketEmptyEvent
@@ -25,16 +23,6 @@ internal class ProfileWorldGuard
     constructor(
         private val actions: ProfileActionGuard,
     ) : Listener {
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-        fun onPlace(event: BlockPlaceEvent) {
-            actions.veto(event.player, event)
-        }
-
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-        fun onBreak(event: BlockBreakEvent) {
-            actions.veto(event.player, event)
-        }
-
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         fun onInteract(event: PlayerInteractEvent) {
             actions.veto(event.player, event)

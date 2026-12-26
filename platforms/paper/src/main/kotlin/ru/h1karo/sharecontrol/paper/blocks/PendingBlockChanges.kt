@@ -4,6 +4,7 @@
 package ru.h1karo.sharecontrol.paper.blocks
 
 import com.google.inject.Inject
+import com.google.inject.Provider
 import com.google.inject.Singleton
 import org.bukkit.World
 import org.bukkit.block.Block
@@ -20,9 +21,10 @@ import java.util.logging.Level
 internal class PendingBlockChanges
     @Inject
     constructor(
-        private val plugin: JavaPlugin,
+        pluginProvider: Provider<JavaPlugin>,
     ) : AutoCloseable,
         PendingBlockLookup {
+        private val plugin: JavaPlugin by lazy(pluginProvider::get)
         private val pending = mutableMapOf<BlockPosition, Change>()
         private val ownedTickets = mutableSetOf<ChunkPosition>()
 

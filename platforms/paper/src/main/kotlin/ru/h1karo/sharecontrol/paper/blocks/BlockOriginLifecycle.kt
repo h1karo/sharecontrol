@@ -12,10 +12,12 @@ import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 
 internal class BlockOriginLifecycle
     @Inject
+    @Suppress("LongParameterList")
     constructor(
         private val plugin: JavaPlugin,
         private val settings: PluginSettings,
@@ -23,6 +25,7 @@ internal class BlockOriginLifecycle
         private val marks: BlockMarks,
         private val pending: PendingBlockChanges,
         private val messages: MessageService,
+        private val actions: ProfileActionGuard,
     ) : LifecycleComponent {
         private var origin: BlockOriginListener? = null
         private var mining: BlockMiningListener? = null
@@ -40,9 +43,9 @@ internal class BlockOriginLifecycle
                 val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
                 val eventMessages = BlockEventMessages(plugin.logger, messages)
                 val originListener =
-                    BlockOriginListener(settings, access, marks, pending, markCleanup, eventMessages)
+                    BlockOriginListener(settings, access, marks, pending, markCleanup, eventMessages, actions)
                 val miningListener =
-                    BlockMiningListener(settings, access, marks, pending, markCleanup, eventMessages)
+                    BlockMiningListener(settings, access, marks, pending, markCleanup, eventMessages, actions)
                 val movementGuard = BlockMovementGuard(marks, pending)
                 origin = originListener
                 mining = miningListener

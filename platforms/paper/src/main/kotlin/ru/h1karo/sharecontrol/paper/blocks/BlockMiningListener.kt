@@ -21,8 +21,10 @@ import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 
+@Suppress("LongParameterList")
 internal class BlockMiningListener(
     private val settings: PluginSettings,
     private val access: PaperAccess,
@@ -30,6 +32,7 @@ internal class BlockMiningListener(
     private val pending: PendingBlockChanges,
     private val markCleanup: BlockMarkCleanup,
     private val eventMessages: BlockEventMessages,
+    private val actions: ProfileActionGuard,
 ) : Listener {
     private val inspectBlockMark = InspectBlockMark(marks)
     private val dismantles = mutableMapOf<BlockPosition, Dismantle>()
@@ -38,7 +41,7 @@ internal class BlockMiningListener(
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onBreak(event: BlockBreakEvent) {
         var denial: Message? = null
-        veto.apply(event, { permitsBreak(event) { denial = it } }) {
+        veto.apply(event, { !actions.blocks(event.player) && permitsBreak(event) { denial = it } }) {
             denial?.let { eventMessages.sendNotice(event.player, it) }
         }
     }
@@ -101,6 +104,7 @@ internal class BlockMiningListener(
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun finishBreakDispatch(event: BlockBreakEvent) {
+        actions.veto(event.player, event)
         var denial: Message? = null
         if (!veto.finish(event, { permitsBreak(event) { denial = it } }) {
                 denial?.let { eventMessages.sendNotice(event.player, it) }
