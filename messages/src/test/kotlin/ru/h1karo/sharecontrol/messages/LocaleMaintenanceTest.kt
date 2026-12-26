@@ -281,6 +281,30 @@ internal class LocaleMaintenanceTest {
         assertEquals("1", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
     }
 
+    @Test
+    fun blankLinesPreservePendingStubsWithoutCrossingAnotherProperty() {
+        val first = start("base.help" to "Help")
+        first.sync("es")
+        val path = root.resolve("locales/es.properties")
+        val stub = Files.readString(path)
+        val gap = listOf("", " \t\u000c", "# note", "").joinToString("\r\n")
+        val spaced = stub.replace("base.help=", gap + "base.help=")
+        Files.writeString(path, spaced)
+        assertTrue(first.check("es").containsLine("awaiting", "base.help"))
+        val single = first.approve("es", LocaleApprovalScope.Key("base.help"))
+        assertTrue(single.containsLine("cannot-approve-todo", "base.help"))
+
+        val next = start("base.help" to "New help")
+        assertTrue(next.check("es").containsLine("awaiting-changed", "base.help"))
+        val summary = next.approve("es", LocaleApprovalScope.All).last()
+        assertEquals("0", summary.arguments["count"])
+        assertEquals("1", summary.arguments["awaiting"])
+        assertEquals(spaced, Files.readString(path))
+
+        Files.writeString(path, spaced.replace("base.help=", "base.other=Other\nbase.help="))
+        assertFalse(next.check("es").containsLine("awaiting-changed", "base.help"))
+    }
+
     private fun start(vararg references: Pair<String, String>): LocaleMaintenance {
         val templates = references.toMap().mapValues { (_, text) -> ReferenceTemplate(text, argumentNames(text)) }
         return LocaleMaintenance(root, templates).also(LocaleMaintenance::recordStartedReference)

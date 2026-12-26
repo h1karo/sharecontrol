@@ -154,7 +154,8 @@ private fun CatalogDocument.findMarker(
             return CatalogEdit(start, offset, "")
         }
 
-        if (!line.trimStart(' ', '\t', '\u000c').isComment()) {
+        val trimmed = line.trimStart(' ', '\t', '\u000c')
+        if (trimmed.isNotEmpty() && !trimmed.isComment()) {
             break
         }
 
