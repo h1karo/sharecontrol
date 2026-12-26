@@ -33,7 +33,7 @@ Reviewed building materials use the world's [placement policy and mark settlemen
 
 ### Entities and menus
 
-Sneaking or an occupied boat seat allows access to storage. Actual boarding checks `interact` even at the water's edge or with an unrelated tool in hand. A named tag can rename a mob before its menu opens. A matching spawn egg can produce offspring before trading or accessing storage. An unrelated egg still allows the menu to open. Secondary use opens storage on a tamed adult horse without a passenger or a tamed adult nautilus. Adult camels and camel husks also allow access while carrying a passenger.
+Sneaking or an occupied boat seat allows access to storage. Actual boarding checks `interact` even at the water's edge or with an unrelated tool in hand. A named tag can rename a mob before its menu opens. A matching spawn egg can produce offspring before trading or accessing storage. An unrelated egg still allows the menu to open. Secondary use can reach the menu check on a tamed adult horse without a passenger or a tamed adult nautilus. Adult camels and camel husks can reach that check even with a passenger. In Creative, the equipment menu grant covers only ordinary horses. It does not grant direct equipment changes or access to a pack animal’s combined equipment and storage.
 
 Moving or removing a lead checks `interact`, including a new fence knot. Cutting a connection checks `shear`, including another entity attached to a boat. Idle shears still allow the menu to open. Feeding an axolotl a tropical fish in a bucket requires `feed`. Capturing it with water checks `bucket`. Milking a cow or goat checks the animal interaction independently of the block at its feet.
 
