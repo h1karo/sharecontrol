@@ -167,6 +167,9 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
 - After Paper accepts a Creative white bed but before tick end, replace both halves
   with identical block data and a distinct matching pair of mark records. Verify that
   rollback leaves the newer bed and both of its record byte arrays intact.
+- Have a villager sleep on a newly placed Creative bed before settlement. Check that
+  both halves become occupied. Wake the villager after settlement and verify that
+  both records exist, match byte for byte and survive a saved restart.
 - Place a Survival white bed over a replaceable block with a prior mark. Make the other
   record unreadable after preflight. Disconnect after Paper consumes the bed and before
   tick-end rollback. Check both restored blocks and the queued refund while offline.
@@ -176,6 +179,15 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   physics callback after the debit, then repeat with restocking after placement returns.
   Expect three beds in either case. An independent decrement by a placement listener
   that prevents Paper's debit must receive no compensation.
+- In a single white bed interaction, replace the hand with two red beds before
+  placement. Repeat with two diamonds. Verify that Paper consumes one replacement
+  item, then check for two matching items after rollback, no drops and no queue.
+  Repeat with one red bed in the offhand and a full inventory. Cancel its overflow
+  drop and verify delivery of one red bed across two saved restarts.
+- Switch between Creative and Survival in both directions before the placement
+  decision. Check that the placement is vetoed without changing the stack.
+  Switch after the decision and verify that the marks and debit follow the original
+  mode on success and the original item count is preserved on rollback.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.
@@ -188,3 +200,6 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   Repeat the refill with an unreadable record for one tick, then supply a valid stone
   record. Also replace marked stone with glass while retaining its stone record. In both
   cases the newer record must survive and the empty position must lose its bed mark.
+- Once both positions are visibly empty during the drops callback, write just the
+  original head data back without physics. Repeat with just the foot. The new block
+  must survive, both original marks must clear and no rewards may spawn.
