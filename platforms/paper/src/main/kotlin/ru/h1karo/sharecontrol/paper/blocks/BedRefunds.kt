@@ -157,7 +157,8 @@ internal class BedRefunds(
         val state = profiles.state(refund.playerId)
         val ready = state.usableProfile && !state.pendingOrQuarantined && state.activeMode == mode
         return plugin.server.getPlayer(refund.playerId)?.takeIf { player ->
-            ready && player.isConnected && !player.isDead && player.gameMode.profileMode() == mode && !actions.blocks(player)
+            val connectedProfile = player.isConnected && !player.isDead && player.gameMode.profileMode() == mode
+            ready && connectedProfile && !actions.blocks(player)
         }
     }
 

@@ -15,6 +15,8 @@ import org.bukkit.inventory.ItemStack
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.UUID
 
 internal fun interface SaveBedRefund {
@@ -97,8 +99,8 @@ internal class PlacementItemUses(
     private val interactions = mutableMapOf<UUID, BedInteraction>()
     private val itemUses = mutableMapOf<UUID, BedPlacementRefund>()
     private val cancelled = mutableSetOf<BedPlacementRefund>()
-    private val heldPlayers = mutableMapOf<Player, Material>()
-    private val awaitingItemUse = mutableSetOf<Player>()
+    private val heldPlayers = IdentityHashMap<Player, Material>()
+    private val awaitingItemUse = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
 
     private class Capture(
         val mode: GameMode,
@@ -121,8 +123,10 @@ internal class PlacementItemUses(
         interactions.remove(player.uniqueId)
         val item = event.item
         val hand = event.hand
-        val usesItem = event.useItemInHand() != Event.Result.DENY
-        if (item == null || item.isEmpty || hand == null || !usesItem || !isBlockItem(item)) {
+        if (item == null || hand == null || event.useItemInHand() == Event.Result.DENY) {
+            return
+        }
+        if (item.isEmpty || !isBlockItem(item)) {
             return
         }
 

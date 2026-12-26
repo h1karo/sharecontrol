@@ -13,6 +13,7 @@ import java.nio.channels.FileChannel
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.OpenOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption.CREATE_NEW
@@ -30,7 +31,10 @@ internal data class PendingBedRefund(
     val mode: PlayerMode?,
     val item: ItemData,
 ) {
-    fun decodeItem(): ItemStack = ItemStack.deserializeBytes(item.bytes()).also { require(!it.isEmpty && it.amount == 1) }
+    fun decodeItem(): ItemStack =
+        ItemStack.deserializeBytes(item.bytes()).also {
+            require(!it.isEmpty && it.amount == 1)
+        }
 }
 
 /** Publishes immutable records on the server thread without replacing existing recovery data. */
@@ -117,8 +121,9 @@ internal class BedRefundStore(
             throw FileAlreadyExistsException(path.toString())
         }
 
-        val options = if (create) arrayOf(CREATE_NEW, WRITE) else arrayOf(WRITE)
-        FileChannel.open(path, *options, LinkOption.NOFOLLOW_LINKS).use { file ->
+        val options: Set<OpenOption> =
+            if (create) setOf(CREATE_NEW, WRITE, LinkOption.NOFOLLOW_LINKS) else setOf(WRITE, LinkOption.NOFOLLOW_LINKS)
+        FileChannel.open(path, options).use { file ->
             if (create) {
                 Channels.newOutputStream(file).write(encoded)
             }

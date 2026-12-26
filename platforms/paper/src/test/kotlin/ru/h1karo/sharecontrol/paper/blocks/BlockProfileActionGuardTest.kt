@@ -180,7 +180,15 @@ internal class BlockProfileActionGuardTest {
 
                 override fun isEmpty(): Boolean = false
             }
-        val event = PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, item, ordinaryStone(), BlockFace.UP, EquipmentSlot.HAND)
+        val event =
+            PlayerInteractEvent(
+                player,
+                Action.RIGHT_CLICK_BLOCK,
+                item,
+                ordinaryStone(),
+                BlockFace.UP,
+                EquipmentSlot.HAND,
+            )
 
         itemUses.beforePlacement(event)
         assertTrue(player in inventoryUses)
