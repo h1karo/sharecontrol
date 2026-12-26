@@ -136,8 +136,10 @@ private fun Boat.opensStorage(player: Player): Boolean =
 private fun Boat.boatAction(item: Material): ProductionAction =
     if (item == Material.SHEARS && isLeashed) ProductionAction.SHEAR else ProductionAction.INTERACT
 
-private fun ItemStack.hasMobAction(): Boolean =
-    type.name.endsWith("_SPAWN_EGG") || (type == Material.NAME_TAG && itemMeta.hasCustomName())
+private fun ItemStack.hasMobAction(): Boolean {
+    val namedTag = type == Material.NAME_TAG && itemMeta.hasCustomName()
+    return namedTag || type.name.endsWith("_SPAWN_EGG")
+}
 
 private fun Entity.hasLeashAction(
     player: Player,
