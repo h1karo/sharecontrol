@@ -44,15 +44,7 @@ internal class ConfigurationReloadTest {
                 MessagesModule(),
                 BaseCommandsModule { "test-build" },
                 ConfigCommandsModule(),
-                object : AbstractModule() {
-                    override fun configure() {
-                        Multibinder
-                            .newSetBinder(binder(), ConfigurationReloadListener::class.java)
-                            .addBinding()
-                            .toInstance(ConfigurationReloadListener { reloadNotifications++ })
-                    }
-                },
-                configurationModule(dataDirectory),
+                configurationModule(dataDirectory) { reloadNotifications++ },
             )
         val active = injector.getInstance(PaperConfiguration::class.java)
         active.initialize()
@@ -110,8 +102,18 @@ internal class ConfigurationReloadTest {
         assertSame(previousMessages, active.snapshot())
     }
 
-    private fun configurationModule(dataDirectory: Path): AbstractModule =
+    private fun configurationModule(
+        dataDirectory: Path,
+        listener: ConfigurationReloadListener,
+    ): AbstractModule =
         object : AbstractModule() {
+            override fun configure() {
+                Multibinder
+                    .newSetBinder(binder(), ConfigurationReloadListener::class.java)
+                    .addBinding()
+                    .toInstance(listener)
+            }
+
             @Provides
             @Singleton
             fun configuration(store: MessageCatalogStore): PaperConfiguration =

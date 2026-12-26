@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
@@ -35,7 +36,7 @@ internal class TemporaryProfileInventoryTest {
         assertEquals(2, temporary.items.size)
         assertSame(first, temporary.items[0])
         assertSame(second, temporary.items[1])
-        temporary.clear()
+        temporary.clearAnd { }
 
         assertNull(contents[0])
         assertNull(contents[1])
@@ -52,8 +53,31 @@ internal class TemporaryProfileInventoryTest {
         assertFalse(top.hasTemporaryProfileSlots())
         assertSame(cursor, temporary.items.single())
         assertFalse(cleared)
-        temporary.clear()
+        temporary.clearAnd { }
         assertTrue(cleared)
+    }
+
+    @Test
+    fun restoresTheInputsIfTheStoreRejectsTheTransfer() {
+        val first = occupiedStack()
+        val second = occupiedStack()
+        val contents = arrayOf<ItemStack?>(first, second)
+        val top =
+            proxy(AnvilInventory::class.java) { method, arguments ->
+                when (method) {
+                    "getItem" -> contents[arguments[0] as Int]
+                    "setItem" -> contents[arguments[0] as Int] = arguments[1] as ItemStack?
+                    else -> error("Unexpected anvil operation: $method")
+                }
+            }
+        val temporary = TemporaryProfileInventory(view(top, null) { })
+
+        assertThrows(IllegalStateException::class.java) {
+            temporary.clearAnd { error("Storage unavailable") }
+        }
+
+        assertSame(first, contents[0])
+        assertSame(second, contents[1])
     }
 
     private fun occupiedStack(): ItemStack =

@@ -16,6 +16,8 @@ import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.inventory.CraftingInventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
@@ -27,6 +29,7 @@ import java.util.UUID
 import java.util.logging.Level
 
 @Singleton
+@Suppress("TooManyFunctions")
 internal class ProfileTemporaryItems
     @Inject
     constructor(
@@ -52,15 +55,18 @@ internal class ProfileTemporaryItems
             try {
                 val key = profileKeys[owner] ?: unassignedKey
                 val saved = buffer(player, key, temporary.items)
-                if (saved != null) {
-                    // Paper returns these items when removing the player from the menu.
-                    temporary.clear()
-                    if (saved != key || key == unassignedKey) {
-                        plugin.logger.warning("Retained unassigned temporary profile items for ${player.uniqueId}.")
-                    }
-                }
+                return saved != null &&
+                    guardRecovery(player, false) {
+                        // Paper returns these items when removing the player from the menu.
+                        temporary.clearAnd {
+                            player.persistentDataContainer.set(saved.key, PersistentDataType.BYTE_ARRAY, saved.bytes)
+                        }
+                        if (saved.key != key || key == unassignedKey) {
+                            plugin.logger.warning("Retained unassigned temporary profile items for ${player.uniqueId}.")
+                        }
 
-                return saved != null
+                        true
+                    }
             } finally {
                 retaining.remove(player)
             }
@@ -79,6 +85,17 @@ internal class ProfileTemporaryItems
         @EventHandler(priority = EventPriority.MONITOR)
         fun onJoin(event: PlayerJoinEvent) {
             schedule(event.player)
+        }
+
+        @EventHandler(priority = EventPriority.HIGHEST)
+        fun onQuit(event: PlayerQuitEvent) {
+            val player = event.player
+            val view = player.openInventory
+            // Paper can return the default menu's cursor after quit without firing a close event.
+            if (view.topInventory is CraftingInventory) {
+                val state = profiles.state(player.uniqueId)
+                retain(player, state.activeMode.takeIf { state.usableProfile }, view)
+            }
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
@@ -153,15 +170,15 @@ internal class ProfileTemporaryItems
             player: Player,
             key: NamespacedKey,
             items: List<ItemStack>,
-        ): NamespacedKey? =
+        ): BufferedItems? =
             guardRecovery(player, null) {
-                write(player, key, read(player, key) + items)
-                key
+                BufferedItems(key, encode(read(player, key) + items))
             } ?: guardRecovery(player, null) {
-                // Preserve both the unreadable entry and the items leaving the non-cancellable close event.
-                val recovery = recoveryKey("unassigned/${UUID.randomUUID()}")
-                write(player, recovery, items)
-                recovery
+                // Manual recovery stores only the new inputs and is never decoded automatically.
+                BufferedItems(
+                    recoveryKey("unassigned/${UUID.randomUUID()}"),
+                    ItemStack.serializeItemsAsBytes(items),
+                )
             }
 
         @Suppress("TooGenericExceptionCaught")
@@ -178,6 +195,11 @@ internal class ProfileTemporaryItems
                 fallback
             }
     }
+
+private class BufferedItems(
+    val key: NamespacedKey,
+    val bytes: ByteArray,
+)
 
 private fun read(
     player: Player,
@@ -204,11 +226,12 @@ private fun write(
     if (items.isEmpty()) {
         data.remove(key)
     } else {
-        val bytes = ItemStack.serializeItemsAsBytes(items)
-        require(bytes.size <= PlayerProfileCodec.MAX_RECORD_BYTES)
-        data.set(key, PersistentDataType.BYTE_ARRAY, bytes)
+        data.set(key, PersistentDataType.BYTE_ARRAY, encode(items))
     }
 }
+
+private fun encode(items: List<ItemStack>): ByteArray =
+    ItemStack.serializeItemsAsBytes(items).also { require(it.size <= PlayerProfileCodec.MAX_RECORD_BYTES) }
 
 private fun recoveryKey(profile: String): NamespacedKey =
     requireNotNull(NamespacedKey.fromString("sharecontrol:profiles_death_items_$profile"))

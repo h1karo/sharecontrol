@@ -36,7 +36,7 @@ internal class ConfigCommandsModule : AbstractModule() {
     fun reload(
         configuration: PaperConfiguration,
         authorizer: CommandAuthorizer,
-        listeners: Set<ConfigurationReloadListener>,
+        listeners: Set<@JvmSuppressWildcards ConfigurationReloadListener>,
     ): CommandBranch =
         CommandBranch { context, arguments ->
             if (arguments.isNotEmpty()) {

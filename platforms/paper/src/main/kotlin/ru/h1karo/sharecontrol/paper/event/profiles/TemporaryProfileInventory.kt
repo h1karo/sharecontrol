@@ -23,18 +23,30 @@ internal class TemporaryProfileInventory(
     private val top = view.topInventory
     private val crafting = top as? CraftingInventory
     private val matrix = crafting?.matrix
-    private val inputSlots =
+    private val inputs =
         if (crafting == null) {
-            top.temporaryInputSlots().filter { top.getItem(it).present() != null }
+            top.temporaryInputSlots().mapNotNull { slot ->
+                top.getItem(slot).present()?.let { slot to it }
+            }
         } else {
             emptyList()
         }
     private val cursor = view.cursor.present()
     val items: List<ItemStack> =
-        listOfNotNull(cursor) + matrix.orEmpty().mapNotNull { it.present() } +
-            inputSlots.mapNotNull { top.getItem(it).present() }
+        listOfNotNull(cursor) + matrix.orEmpty().mapNotNull { it.present() } + inputs.map { it.second }
 
-    fun clear() {
+    @Suppress("TooGenericExceptionCaught")
+    fun clearAnd(store: () -> Unit) {
+        try {
+            clear()
+            store()
+        } catch (failure: RuntimeException) {
+            runCatching { restore() }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+    }
+
+    private fun clear() {
         if (cursor != null) {
             view.setCursor(null)
         }
@@ -43,15 +55,30 @@ internal class TemporaryProfileInventory(
             crafting.setMatrix(arrayOfNulls(matrix.size))
         }
 
-        for (slot in inputSlots) {
+        for ((slot, _) in inputs) {
             top.setItem(slot, null)
+        }
+    }
+
+    private fun restore() {
+        if (cursor != null) {
+            view.setCursor(cursor)
+        }
+
+        if (crafting != null && matrix != null && matrix.any { it.present() != null }) {
+            crafting.setMatrix(matrix)
+        }
+
+        for ((slot, item) in inputs) {
+            top.setItem(slot, item)
         }
     }
 
     private fun ItemStack?.present(): ItemStack? = this?.takeUnless(ItemStack::isEmpty)
 }
 
-internal fun Inventory.hasTemporaryProfileSlots(): Boolean = this is CraftingInventory || !temporaryInputSlots().isEmpty()
+internal fun Inventory.hasTemporaryProfileSlots(): Boolean =
+    this is CraftingInventory || !temporaryInputSlots().isEmpty()
 
 // Use native input inventories. A plugin-owned inventory can advertise the same InventoryType.
 private fun Inventory.temporaryInputSlots(): IntRange =
