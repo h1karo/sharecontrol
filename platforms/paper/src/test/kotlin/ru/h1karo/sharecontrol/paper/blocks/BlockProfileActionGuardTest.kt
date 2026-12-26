@@ -25,8 +25,8 @@ import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
@@ -35,7 +35,6 @@ import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
 import java.lang.reflect.Proxy
-import java.util.Locale
 import java.util.UUID
 import java.util.logging.Logger
 
@@ -70,7 +69,8 @@ internal class BlockProfileActionGuardTest {
                     MessagesModule(),
                     object : AbstractModule() {
                         override fun configure() {
-                            bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
+                            bind(MessageSnapshotProvider::class.java)
+                                .toInstance(MessageSnapshotProvider { error("No block message expected") })
                         }
                     },
                 ).getInstance(MessageService::class.java),
