@@ -105,7 +105,7 @@ private class PaperCommandContext(
             sendIfAvailable(message)
         } else {
             try {
-                plugin.server.scheduler.runTask(plugin, Runnable { sendIfAvailable(message) })
+                plugin.server.scheduler.runTask(plugin, deferredReply(message, ::sendIfAvailable))
             } catch (_: IllegalPluginAccessException) {
                 // A shutdown may begin after the enabled check and before scheduling.
             }
@@ -125,4 +125,12 @@ private class PaperCommandContext(
     private companion object {
         const val BLOCK_COMMAND_REACH = 5
     }
+}
+
+internal fun deferredReply(
+    message: Message,
+    deliver: (Message) -> Unit,
+): Runnable {
+    val queued = message.copy(arguments = message.arguments.toMap())
+    return Runnable { deliver(queued) }
 }
