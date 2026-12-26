@@ -105,7 +105,7 @@ internal class BlockOriginListener(
         }
 
         if (event is BlockMultiPlaceEvent) {
-            multipart.itemUses.finishBedDispatch(event)
+            multipart.itemUses.finishBedDispatch(event, eventMessages.logger)
         }
     }
 

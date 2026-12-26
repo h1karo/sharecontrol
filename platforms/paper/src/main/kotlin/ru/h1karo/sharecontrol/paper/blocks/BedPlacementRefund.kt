@@ -17,6 +17,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
 import java.util.UUID
+import java.util.logging.Logger
 
 internal fun interface SaveBedRefund {
     fun enqueue(refund: PendingBedRefund): Boolean
@@ -99,7 +100,7 @@ internal class PlacementItemUses(
     private val captures = mutableMapOf<BlockMultiPlaceEvent, Capture>()
     private val interactions = mutableMapOf<UUID, BedInteraction>()
     private val itemUses = mutableMapOf<UUID, BedPlacementRefund>()
-    private val cancelled = mutableSetOf<BedPlacementRefund>()
+    private val cancelled = mutableMapOf<BedPlacementRefund, () -> Boolean>()
 
     private class Capture(
         val mode: GameMode,
@@ -188,13 +189,16 @@ internal class PlacementItemUses(
         }
     }
 
-    fun finishBedDispatch(event: BlockMultiPlaceEvent) {
+    fun finishBedDispatch(
+        event: BlockMultiPlaceEvent,
+        logger: Logger,
+    ) {
         val capture = captures.remove(event) ?: return
         val refund = capture.refund
         if (event.isCancelled || !event.canBuild()) {
             // A veto rolls back the receiver, but cannot undo consumption from a detached context stack.
-            if (refund != null && !enqueue(refund)) {
-                cancelled += refund
+            if (refund != null && refund.consumed) {
+                cancelled[refund] = refund.cancelledRollback(event, logger)
             }
         } else {
             val player = event.player
@@ -212,7 +216,7 @@ internal class PlacementItemUses(
     fun finishTick() {
         interactions.clear()
         itemUses.clear()
-        cancelled.removeAll(::enqueue)
+        cancelled.entries.removeAll { (refund, confirmed) -> !confirmed() || enqueue(refund) }
     }
 }
 
@@ -229,6 +233,29 @@ internal class BedPlacementRefund private constructor(
     private var debit: PendingBedRefund? = null
     private var queued = false
     private var owner: ProfileMode? = null
+
+    val consumed: Boolean get() = debit != null
+
+    fun cancelledRollback(
+        event: BlockMultiPlaceEvent,
+        logger: Logger,
+    ): () -> Boolean {
+        // Paper reverts a cancelled placement only after all event listeners return.
+        val states = event.replacedBlockStates.toList()
+        val reference = "Bed rollback $id for $playerId at ${states.map { it.block.position() }}"
+        return {
+            val vetoed = event.isCancelled || !event.canBuild()
+            val restored =
+                runCatching { vetoed && states.isNotEmpty() && states.all { it.block.blockData == it.blockData } }
+                    .getOrDefault(false)
+            if (restored) {
+                logger.warning("$reference (cancelled placement).")
+            } else {
+                logger.warning("$reference could not be confirmed. Check the saved debit before recovery.")
+            }
+            restored
+        }
+    }
 
     fun expectsDebit(event: BlockMultiPlaceEvent): Boolean {
         // Switching the selected hotbar slot does not detach the receiver from its original slot.
