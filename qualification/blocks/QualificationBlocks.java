@@ -289,7 +289,9 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
             + " event_xp=" + controlEventXp);
         check(worldDiamonds + inventoryDelta == 1 && spawnedDiamonds == 1,
             "ordinary ore yields one diamond " + phase);
-        check(controlEventXp > 0 && worldXp + xpDelta + builderDelta == controlEventXp,
+        // One orb may represent multiple awards. Require collection before comparing balances.
+        check(world.getEntitiesByClass(ExperienceOrb.class).isEmpty() && controlEventXp > 0 &&
+            xpDelta + builderDelta == controlEventXp,
             "ordinary ore experience balances in world and both players " + phase);
         miningControl = null;
     }
@@ -347,6 +349,8 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
         later(20, () -> {
             for (int x = 4096; x <= 4114; x++) for (int z = 4096; z <= 4116; z++)
                 world.getBlockAt(x, 199, z).setType(Material.STONE, false);
+            ore(3).setType(Material.STONE, false);
+            place(ore(4), Material.STONE);
             place(ore(5), Material.DIAMOND_ORE);
             place(ore(6), Material.DIAMOND_ORE);
             place(ore(7), Material.DIAMOND_ORE);
@@ -368,6 +372,9 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
         world.getBlockAt(4108,199,4110).setType(Material.STONE, false);
         stand(miner, 4108, 4110);
         check(builder.teleport(world.getSpawnLocation()), "builder moved away from mining control");
+        check(!miner.breakBlock(ore(4)) && ore(4).getType() == Material.STONE &&
+            builder.getUniqueId().equals(builderId(ore(4))), "protected stone and builder retained");
+        check(mark(ore(3)) == null && ore(3).getType() == Material.STONE, "ordinary stone has no mark");
         check(!miner.breakBlock(ore(5)), "other Survival player denied protected ore");
         check(ore(5).getType() == Material.DIAMOND_ORE && builderId(ore(5)) != null,
             "protected ore and mark retained");
@@ -378,12 +385,10 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
         cancelledBreak = null;
         beginControl(ore(9));
         check(miner.breakBlock(ore(9)), "ordinary ore broken by Survival");
-        later(10, () -> {
+        check(miner.teleport(ore(9).getLocation().add(.5, .1, .5)), "miner collects protect control");
+        later(60, () -> {
             check(ore(9).getType().isAir(), "ordinary ore removed");
             verifyControl(ore(9), "protect");
-            world.getNearbyEntities(ore(9).getLocation().add(.5,.5,.5), 16, 16, 16).stream()
-                .filter(entity -> entity instanceof Item || entity instanceof ExperienceOrb)
-                .forEach(entity -> entity.remove());
             originalMark = mark(ore(5));
             check(originalMark != null, "marked record captured before unload");
             world.setChunkForceLoaded(256, 256, false);
@@ -409,6 +414,7 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
             markedReadback = true;
             markedChunkUnloaded = false;
             world.getChunkAt(256, 256);
+            check(builder.getUniqueId().equals(builderId(ore(4))), "stone builder read back after unload");
             check(Arrays.equals(originalMark, mark(ore(5))), "marked record read back after unload");
             later(40, () -> unloadMarked(0));
             return;
@@ -434,6 +440,7 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
         stand(builder, 30, 30);
         stand(miner, 30, 30);
         later(20, () -> {
+            check(builder.getUniqueId().equals(builderId(ore(4))), "stone builder survives saved restart");
             check(builder.getUniqueId().equals(builderId(ore(5))), "builder mark survives saved restart");
             miner.addAttachment(this, "sharecontrol.bypass.protected-break", false);
             miner.addAttachment(this, "sharecontrol.command.inspect", true);
@@ -475,9 +482,43 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
                     controlEventXp == 0, "dismantled ore yields no resources");
                 check(ore(6).getType() == Material.DIAMOND_ORE && builderId(ore(6)) != null,
                     "externally cancelled marked ore retains mark");
+                mineStone();
+            });
+        });
+    }
+
+    private int cobblestone() {
+        int count = world.getEntitiesByClass(Item.class).stream().map(Item::getItemStack)
+            .filter(stack -> stack.getType() == Material.COBBLESTONE).mapToInt(ItemStack::getAmount).sum();
+        for (Player actor : new Player[] {builder, miner}) {
+            count += actor.getInventory().all(Material.COBBLESTONE).values().stream()
+                .mapToInt(ItemStack::getAmount).sum();
+        }
+        return count;
+    }
+
+    private void mineStone() {
+        int before = cobblestone();
+        beginControl(ore(4));
+        check(miner.breakBlock(ore(4)), "marked stone dismantled");
+        later(10, () -> {
+            check(ore(4).getType().isAir() && mark(ore(4)) == null &&
+                world.getEntitiesByClass(Item.class).isEmpty() && cobblestone() == before &&
+                world.getEntitiesByClass(ExperienceOrb.class).isEmpty() && controlEventXp == 0 && spawnedXp == 0 &&
+                miner.calculateTotalExperiencePoints() == controlXp &&
+                builder.calculateTotalExperiencePoints() == builderControlXp, "stone dismantled without items or XP");
+            check(mark(ore(3)) == null && ore(3).getType() == Material.STONE &&
+                miner.getInventory().getItemInMainHand().getType() == Material.IRON_PICKAXE &&
+                miner.breakBlock(ore(3)), "ordinary stone mined with the same pickaxe");
+            later(10, () -> {
+                check(ore(3).getType().isAir() && cobblestone() == before + 1,
+                    "ordinary stone yields exactly one cobblestone");
+                getLogger().info("BLOCK STONE marked=0 ordinary=1 cobblestone_before=" + before +
+                    " cobblestone_after=" + cobblestone());
                 beginControl(ore(10));
                 check(miner.breakBlock(ore(10)), "ordinary control remains mineable");
-                later(10, () -> {
+                check(miner.teleport(ore(10).getLocation().add(.5, .1, .5)), "miner collects dismantle control");
+                later(60, () -> {
                     verifyControl(ore(10), "dismantle");
                     pistonTests();
                 });
