@@ -40,7 +40,49 @@ internal class LocaleApprovalWriteFailureTest {
         assertSummary(result, approved = "0", diagnostics = "2", awaiting = "1")
     }
 
-    private fun approveWithFailedHistoryWrite(scope: LocaleApprovalScope): List<LocaleReportLine> {
+    @Test
+    fun allScopeReportsCatalogFindingsAndPendingEntriesWhenHistoryCannotBeRead() {
+        val result = approveWithUnreadableHistory(LocaleApprovalScope.All)
+
+        assertTrue(result.containsLine("invalid-entry", "base.invalid"))
+        assertTrue(result.containsLine("invalid-entry", "updates.invalid"))
+        assertTrue(result.containsLine("unknown", "base.unknown"))
+        assertTrue(result.containsLine("unknown", "updates.unknown"))
+        assertTrue(result.containsLine("file-error"))
+        assertSummary(result, approved = "0", diagnostics = "4", awaiting = "2")
+    }
+
+    @Test
+    fun domainScopeReportsOnlyItsFindingsAndPendingEntriesWhenHistoryCannotBeRead() {
+        val result = approveWithUnreadableHistory(LocaleApprovalScope.Domain("base"))
+
+        assertTrue(result.containsLine("invalid-entry", "base.invalid"))
+        assertTrue(result.containsLine("unknown", "base.unknown"))
+        assertTrue(result.none { it.arguments["key"] == "updates.invalid" })
+        assertTrue(result.none { it.arguments["key"] == "updates.unknown" })
+        assertTrue(result.containsLine("file-error"))
+        assertSummary(result, approved = "0", diagnostics = "2", awaiting = "1")
+    }
+
+    private fun approveWithFailedHistoryWrite(scope: LocaleApprovalScope): List<LocaleReportLine> =
+        approveWithHistory(scope) { root, currentReference ->
+            LocaleMaintenance(root, currentReference) { _, _ ->
+                throw IOException("Simulated metadata publication failure")
+            }
+        }
+
+    private fun approveWithUnreadableHistory(scope: LocaleApprovalScope): List<LocaleReportLine> =
+        approveWithHistory(scope) { root, currentReference ->
+            val history = root.resolve("locale-history.properties")
+            Files.delete(history)
+            Files.createDirectory(history)
+            LocaleMaintenance(root, currentReference)
+        }
+
+    private fun approveWithHistory(
+        scope: LocaleApprovalScope,
+        createService: (Path, Map<String, ReferenceTemplate>) -> LocaleMaintenance,
+    ): List<LocaleReportLine> {
         val oldEnglish =
             mapOf(
                 "base.changed" to "Old base {name}",
@@ -79,13 +121,14 @@ internal class LocaleApprovalWriteFailureTest {
         val history = root.resolve("locale-history.properties")
         val originalHistory = Files.readAllBytes(history)
 
-        val failing =
-            LocaleMaintenance(root, currentReference) { _, _ ->
-                throw IOException("Simulated metadata publication failure")
-            }
+        val failing = createService(root, currentReference)
         val result = failing.approve("es", scope)
 
-        assertArrayEquals(originalHistory, Files.readAllBytes(history))
+        if (Files.isRegularFile(history)) {
+            assertArrayEquals(originalHistory, Files.readAllBytes(history))
+        } else {
+            assertTrue(Files.isDirectory(history))
+        }
         return result
     }
 

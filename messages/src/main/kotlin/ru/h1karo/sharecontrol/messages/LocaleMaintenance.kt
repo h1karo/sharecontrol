@@ -116,7 +116,9 @@ class LocaleMaintenance internal constructor(
                 try {
                     metadata.read()
                 } catch (failure: IOException) {
-                    return@withTarget failedApproval(target, scope, fileFailure(metadata.path, failure))
+                    val assessment = assessCatalog(document, target.displayPath, english, history = null)
+                    val error = fileFailure(metadata.path, failure)
+                    return@withTarget approvalReport(target, scope, assessment, approved = 0, error = error)
                 }
             approveTranslations(target, scope, document, loaded)
         }
@@ -132,28 +134,44 @@ class LocaleMaintenance internal constructor(
         val candidates =
             if (scope is LocaleApprovalScope.Key) setOf(scope.key) else state.reviewKeys(target.normalizedTag)
         val updated = newApprovals(target, scope, candidates, assessment, state)
-        val writeFailure =
+        if (updated.isNotEmpty()) {
             try {
-                if (updated.isNotEmpty()) {
-                    writeApprovalMetadata(loaded, state.copy(approvals = state.approvals + updated))
-                }
-
-                null
+                writeApprovalMetadata(loaded, state.copy(approvals = state.approvals + updated))
             } catch (failure: IOException) {
-                fileFailure(metadata.path, failure)
+                val error = fileFailure(metadata.path, failure)
+                return approvalReport(target, scope, assessment, approved = 0, error = error)
             }
+        }
 
+        return approvalReport(target, scope, assessment, updated.size)
+    }
+
+    private fun approvalReport(
+        target: LocaleTarget,
+        scope: LocaleApprovalScope,
+        assessment: CatalogAssessment,
+        approved: Int,
+        error: LocaleReportLine? = null,
+    ): List<LocaleReportLine> {
         val diagnostics = assessment.diagnostics.filter { scope.includes(it.key) }.map(LocaleCheckDiagnostic::line)
         val awaiting = assessment.awaiting.keys.count(scope::includes)
         return buildList {
             addAll(diagnostics)
             if (scope is LocaleApprovalScope.Key && diagnostics.isEmpty()) {
-                singleApprovalProblem(target, scope.key, assessment)?.let(::add)
+                val key = scope.key
+                when {
+                    key !in english -> {
+                        add(report("unknown", "path" to target.displayPath, "key" to key))
+                    }
+
+                    key in assessment.awaiting -> {
+                        add(report("cannot-approve-todo", "path" to target.displayPath, "key" to key))
+                    }
+                }
             }
 
             val findings = size
-            writeFailure?.let(::add)
-            val approved = if (writeFailure == null) updated.size else 0
+            error?.let(::add)
             add(approvalSummary(target, scope, approved, findings, awaiting))
         }
     }
@@ -178,25 +196,6 @@ class LocaleMaintenance internal constructor(
                 if (fingerprint != state.approvals[id]) {
                     put(id, fingerprint)
                 }
-            }
-        }
-
-    private fun singleApprovalProblem(
-        target: LocaleTarget,
-        key: String,
-        assessment: CatalogAssessment,
-    ): LocaleReportLine? =
-        when {
-            key !in english -> {
-                report("unknown", "path" to target.displayPath, "key" to key)
-            }
-
-            key in assessment.awaiting -> {
-                report("cannot-approve-todo", "path" to target.displayPath, "key" to key)
-            }
-
-            else -> {
-                null
             }
         }
 
