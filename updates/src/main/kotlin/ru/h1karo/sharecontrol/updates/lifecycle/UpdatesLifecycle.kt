@@ -35,8 +35,6 @@ internal class UpdatesLifecycle
         private var joins: AutoCloseable? = null
         private var subscription: AutoCloseable? = null
         private var settings: UpdateSettings? = null
-
-        @Volatile
         private var timer: AutoCloseable? = null
 
         @Suppress("TooGenericExceptionCaught")
@@ -95,20 +93,16 @@ internal class UpdatesLifecycle
         }
 
         private fun startCheck() {
-            val owner = timer ?: return
+            if (timer == null) {
+                return
+            }
             val input = environment.selectionInput()
             if (input == null) {
                 logger.warning(renderLog(updateMessage(ENVIRONMENT_UNAVAILABLE)))
                 return
             }
 
-            service
-                .check(input)
-                .thenAccept { result ->
-                    if (timer === owner) {
-                        logResult(input, result)
-                    }
-                }
+            service.checkAndDeliver(input) { result -> logResult(input, result) }
         }
 
         override fun stop() {

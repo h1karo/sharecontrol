@@ -20,7 +20,6 @@ import ru.h1karo.sharecontrol.updates.TestedEnvironment
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import ru.h1karo.sharecontrol.updates.UpdateMessageTestModule
-import ru.h1karo.sharecontrol.updates.guice.TestUpdatePlatform
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.AbstractExecutorService
@@ -179,13 +178,16 @@ internal class UpdateCheckCommandTest {
     fun replacingRefreshDiscardsAnAlreadyQueuedReplyButAllowsTheNextCommand() {
         val queue = LinkedBlockingQueue<Runnable>()
         val context = TestCommandContext()
-        UpdateCheckService(Logger.getAnonymousLogger()) { SelectionResult.NoCompatibleBuild }.use { service ->
+        val service =
+            UpdateCheckService(Logger.getAnonymousLogger(), delivery = { queue.add(it) }) {
+                SelectionResult.NoCompatibleBuild
+            }
+        service.use {
             val command =
                 UpdateCheckCommand(
                     environment = UpdateEnvironment { INPUT },
                     service = service,
                     authorizer = CommandAuthorizer(),
-                    platform = TestUpdatePlatform { queue.add(it) },
                 )
             command.execute(context, listOf("check"))
             val queued = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
@@ -242,7 +244,6 @@ internal class UpdateCheckCommandTest {
             environment = environment,
             service = service,
             authorizer = CommandAuthorizer(),
-            platform = TestUpdatePlatform(),
         )
 
     private class RecordingExecutor : AbstractExecutorService() {

@@ -12,22 +12,12 @@ import java.util.concurrent.Executors
 import java.util.logging.Logger
 
 /** Shares pending lookups for the same environment for one plugin enablement. */
-internal class UpdateCheckService private constructor(
+internal class UpdateCheckService(
     private val logger: Logger,
+    private val executor: ExecutorService = newExecutor(),
+    private val delivery: Executor = Executor(Runnable::run),
     private val lookup: (SelectionInput) -> SelectionResult,
-    private val executor: ExecutorService,
 ) : AutoCloseable {
-    internal constructor(
-        logger: Logger,
-        lookup: (SelectionInput) -> SelectionResult,
-    ) : this(logger, lookup, newExecutor())
-
-    internal constructor(
-        logger: Logger,
-        executor: ExecutorService,
-        lookup: (SelectionInput) -> SelectionResult,
-    ) : this(logger, lookup, executor)
-
     private val lock = Any()
     private val inFlight = mutableMapOf<SelectionInput, CompletableFuture<SelectionResult>>()
     private val completed = mutableMapOf<SelectionInput, SelectionResult>()
@@ -53,15 +43,21 @@ internal class UpdateCheckService private constructor(
     /** Check validity on the server thread, including replies queued just before a reload. */
     fun checkAndDeliver(
         input: SelectionInput,
-        delivery: Executor,
         reply: (SelectionResult) -> Unit,
     ) {
         val requested = generation
-        check(input).thenAcceptAsync({ result ->
+        check(input).thenAccept { result -> deliver(requested) { reply(result) } }
+    }
+
+    private fun deliver(
+        requested: Long,
+        action: () -> Unit,
+    ) {
+        delivery.execute {
             if (generation == requested) {
-                reply(result)
+                action()
             }
-        }, delivery)
+        }
     }
 
     fun cached(input: SelectionInput): SelectionResult? = synchronized(lock) { completed[input] }
@@ -99,7 +95,8 @@ internal class UpdateCheckService private constructor(
     private fun startCheck(input: SelectionInput): CompletableFuture<SelectionResult> {
         val result = CompletableFuture<SelectionResult>()
         inFlight[input] = result
-        executor.execute { runCheck(input, result) }
+        val requested = generation
+        executor.execute { runCheck(input, result, requested) }
         return result
     }
 
@@ -107,6 +104,7 @@ internal class UpdateCheckService private constructor(
     private fun runCheck(
         input: SelectionInput,
         result: CompletableFuture<SelectionResult>,
+        requested: Long,
     ) {
         if (result.isDone) {
             return
@@ -125,7 +123,7 @@ internal class UpdateCheckService private constructor(
         if (publish(input, result, selection)) {
             try {
                 if (selection is SelectionResult.Unavailable) {
-                    logger.warning("ShareControl update check failed: ${selection.reason}")
+                    deliver(requested) { logger.warning("ShareControl update check failed: ${selection.reason}") }
                 }
             } finally {
                 // Keep the request cancellable until its consumers can observe completion.

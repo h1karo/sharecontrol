@@ -43,6 +43,7 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Handler
@@ -281,6 +282,40 @@ internal class UpdatesModuleTest {
             runtime.stop()
         } finally {
             service.close()
+        }
+    }
+
+    @Test
+    fun replacingRefreshDiscardsQueuedBackgroundLogsAndSourceWarnings() {
+        val queue = LinkedBlockingQueue<Runnable>()
+        val platform = TestUpdatePlatform { queue.add(it) }
+        val handler = RecordingHandler()
+        val logger = testLogger(handler)
+        var selection: SelectionResult = SelectionResult.Current("4.0.0")
+        val service = UpdateCheckService(logger, delivery = platform.delivery) { selection }
+        val runtime =
+            createInjector(UpdateEnvironment { INPUT }, service, logger, platform = platform)
+                .getInstance(PluginRuntime::class.java)
+
+        try {
+            runtime.start()
+            val current = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            selection = SelectionResult.Unavailable("offline")
+            val configure = checkNotNull(platform.configure)
+            configure(UpdateSettings(intervalMinutes = 1))
+            val warning = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            val completion = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            configure(UpdateSettings(backgroundChecks = false))
+            listOf(current, warning, completion).forEach(Runnable::run)
+            assertTrue(handler.records.isEmpty())
+
+            configure(UpdateSettings())
+            checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
+            checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
+            assertEquals(listOf("ShareControl update check failed: offline"), handler.records.map { it.message })
+        } finally {
+            runtime.stop()
+            logger.removeHandler(handler)
         }
     }
 

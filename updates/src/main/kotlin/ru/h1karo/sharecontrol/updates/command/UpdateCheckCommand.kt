@@ -11,7 +11,6 @@ import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import ru.h1karo.sharecontrol.updates.UpdatePermissions
-import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.updateMessage
 import ru.h1karo.sharecontrol.updates.updateResultMessage
 
@@ -22,7 +21,6 @@ internal class UpdateCheckCommand
         private val environment: UpdateEnvironment,
         private val service: UpdateCheckService,
         private val authorizer: CommandAuthorizer,
-        private val platform: UpdatePlatform,
     ) : CommandBranch {
         override fun execute(
             context: CommandContext,
@@ -53,7 +51,7 @@ internal class UpdateCheckCommand
                 return
             }
 
-            service.checkAndDeliver(input, platform.delivery) { result ->
+            service.checkAndDeliver(input) { result ->
                 context.reply(updateResultMessage(input, result))
             }
         }
