@@ -81,9 +81,14 @@ internal class ProfileModeListener(
         }
     }
 
-    @EventHandler(priority = EventPriority.LOWEST)
+    // Until join handlers finish installing permissions, the missing session keeps profile actions blocked.
+    @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
         val player = event.player
+        if (!player.isOnline) {
+            return
+        }
+
         awaitingAdmission += player
         profiles.join(player)
         if (!player.isDead) {

@@ -66,6 +66,30 @@ import java.util.logging.Logger
 
 internal class ProfileModeListenerTest {
     @Test
+    fun waitsForJoinPermissionsBeforeExposingTheAssignedInventory() {
+        ModeFixture(GameMode.CREATIVE, joinImmediately = false).use { fixture ->
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.NORMAL)
+                    fun deny(event: PlayerJoinEvent) {
+                        assertEquals(fixture.player, event.player)
+                        assertTrue(fixture.state().pendingOrQuarantined)
+                        assertFalse(fixture.state().usableProfile)
+                        fixture.denied += PlayerMode.CREATIVE
+                    }
+                },
+            )
+            fixture.rejoin()
+
+            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertTrue(fixture.state().usableProfile)
+            assertEquals(0, fixture.experience)
+            val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
+            assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
+        }
+    }
+
+    @Test
     fun firstJoinWithoutAModeEventMovesDeniedCreativeThroughTheJournal() {
         ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE).use { fixture ->
             val saved = checkNotNull(fixture.records.saved)
