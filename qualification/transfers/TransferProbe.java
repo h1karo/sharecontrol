@@ -152,7 +152,6 @@ public final class TransferProbe extends JavaPlugin implements Listener {
     }
 
     private void collect() {
-        int received = 0;
         for (int x : List.of(-5, -2, 1, 25, 19, 22, 7, 10)) {
             int input = count(inventory(x, 93, 12), Material.OAK_LOG) +
                 count(inventory(x, 92, 12), Material.OAK_LOG) + count(inventory(x, 91, 12), Material.OAK_LOG);
@@ -167,18 +166,36 @@ public final class TransferProbe extends JavaPlugin implements Listener {
             if (x > 0) {
                 var view = observer.openInventory(dest);
                 check(view != null, "receiver permitted");
-                var event = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER, 0,
-                    ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY);
-                int before = count(observer.getInventory(), Material.OAK_PLANKS);
-                if (event.callEvent()) {
-                    check(observer.getInventory().addItem(dest.getItem(0).clone()).isEmpty(), "receiver space");
-                    dest.clear(0);
-                }
                 observer.closeInventory();
-                check(dest.isEmpty() && count(observer.getInventory(), Material.OAK_PLANKS) == before + 4, "receiver balance");
-                received += 4;
             }
         }
+        check(world.getEntitiesByClass(Item.class).isEmpty() &&
+            count(observer.getInventory(), Material.OAK_PLANKS) == 0 &&
+            count(builder.getInventory(), Material.OAK_PLANKS) == 0, "no hidden sources");
+        collectBarrel(0);
+    }
+
+    private void collectBarrel(int index) {
+        var lanes = List.of(1, 25, 19, 22);
+        int received = count(observer.getInventory(), Material.OAK_PLANKS);
+        if (index < lanes.size()) {
+            int x = lanes.get(index);
+            var barrel = world.getBlockAt(x, 91, 11);
+            check(received == index * 4 && count(inventory(x, 91, 11), Material.OAK_PLANKS) == 4,
+                "collection input " + x);
+            check(observer.teleport(barrel.getLocation().add(.5, 0, -0.5)), "receiver by barrel");
+            check(observer.breakBlock(barrel) && barrel.getType().isAir(), "Survival breaks output barrel");
+            check(observer.teleport(barrel.getLocation().add(.5, 0, .5)), "receiver at drops");
+            later(30, () -> {
+                int after = count(observer.getInventory(), Material.OAK_PLANKS);
+                getLogger().info("TRANSFER PICKUP x=" + x + " before=" + received + " after=" + after);
+                check(after == received + 4 && observer.getItemOnCursor().isEmpty() &&
+                    world.getEntitiesByClass(Item.class).isEmpty(), "native pickup balance " + x);
+                collectBarrel(index + 1);
+            });
+            return;
+        }
+
         getLogger().info("TRANSFER OUTCOME craft_veto=" + craftDenied + " received=" + received +
             " world=" + world.getEntitiesByClass(Item.class).size());
         check(craftDenied && !laterCraftAccepted && !transferDenied, "craft veto before late move control");

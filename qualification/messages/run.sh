@@ -113,8 +113,9 @@ if grep -F 'unsupported version 999' "$log"; then
   echo 'A denied reload read the invalid configuration' >&2
   exit 1
 fi
+grep -Fq 'BEGIN messages pending old reply' "$log"
 if sed -n '/BEGIN messages pending old reply/,$p' "$log" |
-  grep -E 'Could not check for ShareControl updates|No compatible ShareControl update|ShareControl update [0-9]'; then
+  grep -E 'Servicio no disponible|Could not check for ShareControl updates|Cannot check for updates because|No compatible ShareControl update|ShareControl update [0-9]|Installed ShareControl .* is current for this server'; then
   echo 'An old update command delivered after reload began' >&2
   exit 1
 fi
