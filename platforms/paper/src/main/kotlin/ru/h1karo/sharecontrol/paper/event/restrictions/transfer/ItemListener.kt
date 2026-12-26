@@ -116,7 +116,8 @@ internal class ItemListener
 
             // Close cannot be cancelled. A crafting callback may have replaced an input during clearing.
             // Retry once from the remaining live slots, excluding anything already archived.
-            val usable = player.gameMode == GameMode.CREATIVE && access.decide(player, personal) == TransferDecision.ALLOW
+            val creative = player.gameMode == GameMode.CREATIVE
+            val usable = creative && access.decide(player, personal) == TransferDecision.ALLOW
             return usable && player.openInventory === view && temporary.retain(player, ProfileMode.CREATIVE, view)
         }
 
