@@ -3,10 +3,12 @@
 
 package ru.h1karo.sharecontrol.paper.event.restrictions.transfer
 
+import com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent
 import com.destroystokyo.paper.event.server.ServerTickStartEvent
 import com.google.inject.Inject
 import io.papermc.paper.event.player.PlayerChangeBeaconEffectEvent
 import io.papermc.paper.event.player.PlayerPurchaseEvent
+import org.bukkit.GameMode
 import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.event.Cancellable
@@ -49,6 +51,7 @@ internal class MenuListener
         private val opening = IdentityHashMap<InventoryOpenEvent, World>()
         private val openedIn = WeakHashMap<InventoryView, UUID>()
         private val buttons = IdentityHashMap<Cancellable, InventoryView>()
+        private val recipes = IdentityHashMap<PlayerRecipeBookClickEvent, RecipeSource>()
         private val crafters = mutableSetOf<InventoryView>()
         private val closing = IdentityHashMap<InventoryView, BukkitTask>()
 
@@ -82,6 +85,7 @@ internal class MenuListener
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onClose(event: InventoryCloseEvent) {
+            recipes.values.removeIf { it.view === event.view }
             crafters.remove(event.view)
             closing.remove(event.view)?.cancel()
         }
@@ -136,6 +140,25 @@ internal class MenuListener
         }
 
         // These events omit the view. Capture the source before other listeners can replace the menu.
+        @EventHandler(priority = EventPriority.LOWEST)
+        fun beginRecipe(event: PlayerRecipeBookClickEvent) {
+            val player = event.player
+            recipes[event] = RecipeSource(player.openInventory, player.gameMode, player.world)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onRecipe(event: PlayerRecipeBookClickEvent) {
+            val source = recipes.remove(event)
+            val player = event.player
+            if (source == null || source.mode != player.gameMode || source.world !== player.world) {
+                event.isCancelled = true
+                return
+            }
+
+            val transfer = Transfer(Endpoint.PERSONAL, source.view.endpoint(), Operation.CLICK)
+            checkMenu(source.view, event, transfer)
+        }
+
         @EventHandler(priority = EventPriority.LOWEST)
         fun beginPurchase(event: PlayerPurchaseEvent) {
             val view = event.player.openInventory
@@ -238,9 +261,16 @@ internal class MenuListener
         fun clear() {
             opening.clear()
             buttons.clear()
+            recipes.clear()
             crafters.clear()
             openedIn.clear()
             closing.values.forEach(BukkitTask::cancel)
             closing.clear()
         }
+
+        private class RecipeSource(
+            val view: InventoryView,
+            val mode: GameMode,
+            val world: World,
+        )
     }
