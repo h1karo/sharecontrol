@@ -55,10 +55,15 @@ internal class ProfileTemporaryItems
             }
 
             val temporary = TemporaryProfileInventory(view)
-            if (temporary.items.isEmpty()) {
-                return true
-            }
+            return temporary.items.isEmpty() || retainNew(player, owner, view, temporary)
+        }
 
+        private fun retainNew(
+            player: Player,
+            owner: ProfileMode?,
+            view: InventoryView,
+            temporary: TemporaryProfileInventory,
+        ): Boolean {
             retaining[view] = temporary
             try {
                 val key = profileKeys[owner] ?: unassignedKey

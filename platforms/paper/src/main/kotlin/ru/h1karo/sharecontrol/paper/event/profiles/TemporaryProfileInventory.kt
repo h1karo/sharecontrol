@@ -51,8 +51,7 @@ internal class TemporaryProfileInventory(
     @Suppress("TooGenericExceptionCaught")
     fun clearRemaining() {
         try {
-            while (nextInput < inputs.size) {
-                clearFailure?.let { throw it }
+            while (nextInput < inputs.size && clearFailure == null) {
                 val (slot, item) = inputs[nextInput]
                 val current = if (slot == null) view.cursor else top.getItem(slot)
                 check(current === item || current == item) { "A temporary input changed during retention" }
