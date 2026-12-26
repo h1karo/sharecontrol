@@ -11,7 +11,10 @@ Use a fresh checkout, a disposable Linux container with only loopback networking
 For a tag run use the exact Java runtime and Paper build in the verified evidence instead of the rehearsal defaults. Get the server SHA-256 printed by the same run's Paper check. Prepare that launcher and its own libraries and cache in the clean distribution. Example for the rehearsal values, with the three artifacts in `/work/downloads` and the candidate copied from there:
 
 ```bash
+set -euo pipefail
 export QUALIFICATION_TARGET=/work/target
+QUALIFICATION_VERSION=$(node -p 'require("/work/downloads/ShareControl-Paper26.3.jar.evidence.json").version')
+export QUALIFICATION_VERSION
 node --input-type=module -e '
   import { readFileSync } from "node:fs"
   const { testedEnvironments, sha256 } = JSON.parse(readFileSync(process.argv[1]))
@@ -22,7 +25,7 @@ node --input-type=module -e '
   2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364 > "$QUALIFICATION_TARGET"
 ```
 
-Replace the example launcher hash with the one from the run. Keep this variable exported throughout the checks. The suites reject mismatched server or plugin bytes, Java runtime and startup build. If the requested environment is unavailable, stop qualification.
+Replace the example launcher hash with the one from the run. Keep these variables exported throughout the checks. The suites reject mismatched server or plugin bytes, Java runtime and startup build. If the requested environment is unavailable, stop qualification.
 
 ```bash
 set -euo pipefail
@@ -65,13 +68,19 @@ Connect within 20 seconds of each prompt. Profiles, movement and beds need only 
 
 Run the additional manual controls on the same bytes. Label states set by the fixture and events sent through the public API separately from native game outcomes. A previous version's logs cannot close a missing case.
 
+### Independent bed observation
+
+Keep the structures gate pending until a separate ordinary player placement has been observed on the same bytes. The automated bed probe dispatches public events and applies its own rollback or debit. Its pass marker alone cannot establish what the game consumes.
+
+On an independently authorized, isolated test server, use the same two supports at x=15 and x=16 as in [BedProbe](beds/BedProbe.java). Have an operator supply a Survival tester with exactly one white bed using the public item metadata setter in the probe, including its diamond use remainder. Keep the offhand and other slots empty. Observe a normal placement facing east on the first support. Use a read-only event observer. Do not synthesize the event, restore blocks, debit a stack or clear drops. Record both target blocks, support and target mark bytes, inventory, ground items and nearby recipients before the action and after settlement. The tester must keep the original bed, no diamond may appear and both blocks and all marks must remain unchanged. Repeat from the original setup with an ordinary bed. Require two correctly oriented halves and exactly one consumed bed. Save the operator observation and before/after state with the candidate identity.
+
 ## Verify the handoff
 
 For publication, download the JAR, `.jar.evidence.json` and `.jar.manifest.json` artifacts from the same **Release** workflow run to an otherwise empty directory. Use the actual tag commit and version. Keep the report outside the downloads. For local rehearsal create the evidence file from the successful server logs in the [adapter evidence format](../docs/development/build-and-release.md) and use the manifest producer below. Skip the producer for downloaded manifests.
 
 ```bash
 JAR="$PWD/downloads/ShareControl-Paper26.3.jar"
-VERSION=3.0.0
+VERSION=${QUALIFICATION_VERSION:-3.0.0}
 COMMIT=$(git rev-parse HEAD)
 # Local rehearsal only
 node .github/scripts/release/manifest.mjs "$VERSION" "$JAR.evidence.json" "$JAR" "$JAR.manifest.json"
@@ -90,5 +99,7 @@ node --test .github/scripts/release/qualification.test.mjs
 ```
 
 For the 3.0.0 offline rehearsal put copies of the three input files, the completed report as `qualification.json` and the unedited annotated tag message as `annotation.txt` together in a separate directory. Run `REHEARSE_DIRECTORY=/path/to/rehearsal node --test .github/scripts/release/qualification.test.mjs`. Without this variable the test uses synthetic 1.2.3 bytes. It simulates draft creation, generated notes, upload and retry entirely in memory.
+
+If only the independent bed observation is outstanding, keep the actual `structures` status at `pending`. For an offline test of the publisher only, set `SIMULATE_STRUCTURES=1` alongside `REHEARSE_DIRECTORY`. The test must reject the pending report before creating a draft. It then substitutes a synthetic result in memory solely to test annotation and upload retry with the real JAR and fake repository. This test cannot qualify the candidate. Never supply simulated results for publication.
 
 A release maintainer supplies only the reviewed JSON as the `SHARECONTROL_QUALIFICATION` variable in the `release-qualification` Actions environment. Use only environment scope so the new job receives the reviewed value [at job start](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#configuration-variable-precedence). Leave organization and repository variables with that name unset. Follow the [tag instructions](../docs/development/build-and-release.md#tagged-releases). Missing evidence or a different commit, digest, build or Java runtime stops the job before draft creation. If this happens, obtain the three original artifacts, repeat the checks for the exact run, replace the report and rerun **only the failed publication job**. Confirm the retry uses the original artifact IDs and hashes. If any input changed or the artifacts expired, stop and start qualification again on the replacement set. Never edit a digest to carry results over to different bytes.

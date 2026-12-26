@@ -73,7 +73,7 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
     private boolean cancelBlast;
     private int blastSource;
     private Block miningControl;
-    private int controlDiamonds;
+    private int controlDiamonds, builderDiamonds;
     private int controlXp;
     private int builderControlXp;
     private int spawnedDiamonds;
@@ -263,6 +263,7 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
     private void beginControl(Block target) {
         miningControl = target;
         controlDiamonds = diamonds(miner);
+        builderDiamonds = diamonds(builder);
         controlXp = miner.calculateTotalExperiencePoints();
         builderControlXp = builder.calculateTotalExperiencePoints();
         spawnedDiamonds = 0;
@@ -272,7 +273,7 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
             + " inventory_diamonds=" + controlDiamonds + " player_xp=" + controlXp
             + " builder_xp=" + builderControlXp + " world_diamonds=" + itemCount(target, Material.DIAMOND)
             + " world_xp=" + controlWorldXp(target));
-        check(controlWorldXp(target) == 0, "ordinary control starts without nearby experience");
+        check(controlWorldXp(target) == 0, "mining control starts without nearby experience");
     }
 
     private void verifyControl(Block target, String phase) {
@@ -450,6 +451,8 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
                 throw new AssertionError("inspect response", failure);
             }
             stand(miner, 4108, 4110);
+            beginControl(ore(5));
+            check(world.getEntitiesByClass(Item.class).isEmpty(), "dismantle starts with no ground items");
             check(miner.breakBlock(ore(5)), "dismantle accepts marked ore");
             cancelledBreak = ore(6);
             check(!miner.breakBlock(cancelledBreak), "external cancellation denies marked ore");
@@ -457,8 +460,19 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
             later(10, () -> {
                 check(ore(5).getType().isAir() && mark(ore(5)) == null,
                     "dismantled ore and mark removed");
-                check(itemCount(ore(5), Material.DIAMOND) == 0 && xpCount(ore(5)) == 0,
-                    "dismantled ore yields no resources");
+                int minerDelta = diamonds(miner) - controlDiamonds;
+                int builderDelta = diamonds(builder) - builderDiamonds;
+                int minerXpDelta = miner.calculateTotalExperiencePoints() - controlXp;
+                int builderXpDelta = builder.calculateTotalExperiencePoints() - builderControlXp;
+                int worldItems = world.getEntitiesByClass(Item.class).size();
+                int worldXp = world.getEntitiesByClass(ExperienceOrb.class).stream()
+                    .mapToInt(ExperienceOrb::getExperience).sum();
+                getLogger().info("BLOCK ZERO world_items=" + worldItems + " world_xp=" + worldXp +
+                    " diamonds=" + minerDelta + "/" + builderDelta + " xp=" + minerXpDelta + "/" + builderXpDelta +
+                    " spawned_diamonds=" + spawnedDiamonds + " spawned_xp=" + spawnedXp + " event_xp=" + controlEventXp);
+                check(worldItems == 0 && worldXp == 0 && minerDelta == 0 && builderDelta == 0 &&
+                    minerXpDelta == 0 && builderXpDelta == 0 && spawnedDiamonds == 0 && spawnedXp == 0 &&
+                    controlEventXp == 0, "dismantled ore yields no resources");
                 check(ore(6).getType() == Material.DIAMOND_ORE && builderId(ore(6)) != null,
                     "externally cancelled marked ore retains mark");
                 beginControl(ore(10));

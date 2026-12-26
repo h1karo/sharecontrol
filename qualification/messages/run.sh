@@ -10,6 +10,8 @@ work=/work/messages
 test ! -e "$work" || { echo "Refusing to overwrite $work" >&2; exit 1; }
 test -f "$CANDIDATE" && test -f "$EULA"
 source "$here/../environment.sh"
+export QUALIFICATION_VERSION=${QUALIFICATION_VERSION:-3.0.0}
+[[ "$QUALIFICATION_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 mkdir -p "$work/server/plugins" "$work/classes"
 server="$work/server"
 cp -R /paper-dist/{paper.jar,libraries,versions,cache} "$server/"
@@ -57,11 +59,11 @@ grep -F 'PASS messages Paper drops reply after session invalidation' "$log"
 grep -F 'PASS messages Paper drops reply after disconnect' "$log"
 grep -F 'PASS messages Paper deferred reply uses current locale' "$log"
 grep -F 'PASS messages cached notice delivered through Paper with prefix and locale' "$log"
-grep -F 'Installed ShareControl version: 3.0.0' "$log"
-grep -F 'Version de prueba 3.0.0' "$log"
+grep -F "Installed ShareControl version: $QUALIFICATION_VERSION" "$log"
+grep -F "Version de prueba $QUALIFICATION_VERSION" "$log"
 grep -F 'Ayuda de prueba' "$log"
 grep -F 'ShareControl update check failed:' "$log"
-test "$(sed -n '/BEGIN messages re-enabled command/,$p' "$log" | grep -Fc 'Version de prueba 3.0.0')" -eq 1
+test "$(sed -n '/BEGIN messages re-enabled command/,$p' "$log" | grep -Fc "Version de prueba $QUALIFICATION_VERSION")" -eq 1
 grep -F 'base.version' "$log"
 grep -F 'locale.mode' "$log"
 grep -F 'Stopping server' "$log"
@@ -87,7 +89,7 @@ assert_reply 'sc reload' 'settings and translations reloaded'
 assert_reply 'sc reload' 'translation warnings' 2
 assert_reply 'sc reload' 'You do not have permission' 3
 assert_reply 'sc locale sync de' 'You do not have permission'
-assert_reply 'sc version' 'Version de prueba 3.0.0' 2
+assert_reply 'sc version' "Version de prueba $QUALIFICATION_VERSION" 2
 if grep -F 'unsupported version 999' "$log"; then
   echo 'A denied reload read the invalid configuration' >&2
   exit 1

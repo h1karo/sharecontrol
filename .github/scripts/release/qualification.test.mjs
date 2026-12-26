@@ -134,6 +134,16 @@ test('rehearses the publisher on downloaded bytes and retries without duplicatin
     process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(incomplete);
     await assert.rejects(run(), /structures/);
     assert.equal(releases.length, 0);
+    if (process.env.REHEARSE_DIRECTORY && process.env.SIMULATE_STRUCTURES === '1') {
+        // Retain the genuine pending report on disk. Only the fake repository
+        // receives the simulated result for the subsequent retry assertions.
+        assert.equal(qualification.results[0].gates.structures.status, 'pending');
+        process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(qualification);
+        await assert.rejects(run(), /structures/);
+        assert.equal(releases.length, 0);
+        console.log('Pending structures rejected before draft. Simulating this gate in memory for publisher tests only.');
+        qualification.results[0].gates.structures = { status: 'pass', evidence: 'Synthetic publisher test only' };
+    }
     process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(qualification);
     const annotatedRef = git.getRef;
     git.getRef = async () => ({ data: { object: { type: 'commit', sha: qualification.commit } } });

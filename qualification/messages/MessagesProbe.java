@@ -187,7 +187,8 @@ public final class MessagesProbe extends JavaPlugin {
 
     private void initial() throws Exception {
         need(target.isEnabled(), "candidate enabled");
-        need(target.getPluginMeta().getVersion().equals("3.0.0"), "candidate version 3.0.0");
+        String version = System.getenv("QUALIFICATION_VERSION");
+        need(target.getPluginMeta().getVersion().equals(version), "candidate version " + version);
         String config = Files.readString(data.resolve("config.yml"));
         need(config.contains("config-version: 1"), "generated config version 1");
         Path locales = data.resolve("locales");
@@ -212,24 +213,25 @@ public final class MessagesProbe extends JavaPlugin {
     private void offlineClient() throws Exception {
         String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
             .digest(Files.readAllBytes(Path.of(System.getenv("CANDIDATE")))));
+        String version = target.getPluginMeta().getVersion();
         String manifest = """
-            {"schemaVersion":1,"version":"3.0.0","channel":"stable","artifacts":[{
+            {"schemaVersion":1,"version":"%s","channel":"stable","artifacts":[{
               "file":"ShareControl-Paper26.3.jar","sha256":"%s","minimumJava":25,
               "testedEnvironments":[{"minecraftVersion":"26.3","platform":{"type":"paper","version":"%s"},
               "javaRuntime":"%s"}]}]}
             """;
         String listing = """
-            [{"id":1,"tag_name":"v3.0.0","draft":false,"prerelease":false,
+            [{"id":1,"tag_name":"v%s","draft":false,"prerelease":false,
               "body":"<!-- sharecontrol-release-schema: 1 -->","assets":[
               {"id":2,"name":"sharecontrol-release.json","state":"uploaded","size":1},
               {"id":3,"name":"ShareControl-Paper26.3.jar","state":"uploaded","size":1}]}]
-            """;
+            """.formatted(version);
         int paperBuild = Integer.parseInt(System.getenv("PAPER_BUILD"));
         String current = Integer.toString(paperBuild);
         String next = Integer.toString(Math.addExact(paperBuild, 1));
         var input = new SelectionInput(new PlatformVersion("paper", current), "26.3", 25, "stable", "2.9.9");
         for (String build : List.of(current, next, "invalid")) {
-            String body = manifest.formatted(hash, build, Runtime.version().toString());
+            String body = manifest.formatted(version, hash, build, Runtime.version().toString());
             var requests = new AtomicInteger();
             var client = new GitHubReleaseClient(Map.of("paper", PaperBuildCompatibility.INSTANCE), uri -> {
                 requests.incrementAndGet();
@@ -239,7 +241,7 @@ public final class MessagesProbe extends JavaPlugin {
             need(requests.get() == 2, "offline listing and manifest " + build);
             if (build.equals(current)) {
                 need(result instanceof SelectionResult.Update update &&
-                    update.getVersion().equals("3.0.0") && update.getArtifact().getSha256().equals(hash),
+                    update.getVersion().equals(version) && update.getArtifact().getSha256().equals(hash),
                     "offline candidate selected with matching digest");
             } else if (build.equals(next)) {
                 need(result == SelectionResult.NoCompatibleBuild.INSTANCE, "future build rejected");
@@ -247,10 +249,10 @@ public final class MessagesProbe extends JavaPlugin {
                 need(result instanceof SelectionResult.Unavailable, "malformed build rejected");
             }
         }
-        String compatible = manifest.formatted(hash, current, Runtime.version().toString());
+        String compatible = manifest.formatted(version, hash, current, Runtime.version().toString());
         var client = new GitHubReleaseClient(Map.of("paper", PaperBuildCompatibility.INSTANCE),
             uri -> uri.getPath().contains("/assets/") ? compatible : listing);
-        var installed = new SelectionInput(input.getPlatform(), input.getMinecraftVersion(), 25, "stable", "3.0.0");
+        var installed = new SelectionInput(input.getPlatform(), input.getMinecraftVersion(), 25, "stable", version);
         need(client.check(installed) instanceof SelectionResult.Current, "offline current candidate");
         var timeoutRequests = new AtomicInteger();
         var timeout = new GitHubReleaseClient(Map.of("paper", PaperBuildCompatibility.INSTANCE), uri -> {
@@ -368,9 +370,10 @@ public final class MessagesProbe extends JavaPlugin {
             "environment-unavailable", Set.of(), "update-available", Set.of("version", "file"),
             "current", Set.of("version"), "no-compatible-build", Set.of(), "source-unavailable", Set.of()),
             Set.of());
-        var snapshot = new MessageCatalogStore(Set.of(base, updates)).loadInstalled(root,
-            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleMode.AUTO), false);
-        var messages = new MessageService(() -> snapshot);
+        var store = new MessageCatalogStore(Set.of(base, updates));
+        var settings = new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleMode.AUTO);
+        var activeCatalog = new AtomicReference<>(store.loadInstalled(root, settings, false));
+        var messages = new MessageService(activeCatalog::get);
         var locale = new AtomicReference<>("es");
         var connected = new AtomicBoolean(true);
         var active = new AtomicBoolean(true);
@@ -411,14 +414,17 @@ public final class MessagesProbe extends JavaPlugin {
         context.get().reply(notice);
         need(sent.equals(List.of("[ShareControl] Actualización 3.0.0: ShareControl-Paper26.3.jar")),
             "cached notice delivered through Paper with prefix and locale");
-        var message = new Message("base", "version", Map.of("version", "3.0.0"),
+        var message = new Message("base", "version", Map.of("version", "&c{literal}"),
             MessageCause.COMMAND_REPLY, MessageChannel.CHAT);
         locale.set("en");
         queuePaperReply(context.get(), message);
+        var spanish = root.resolve("locales/es.properties");
+        Files.writeString(spanish, replaceKey(Files.readString(spanish), "base.version", "Recargada {version}"));
+        activeCatalog.set(store.loadInstalled(root, settings, false));
         locale.set("es");
         laterPaperCheck(() -> {
             need(sent.equals(List.of("[ShareControl] Actualización 3.0.0: ShareControl-Paper26.3.jar",
-                "Versión 3.0.0")), "Paper deferred reply uses current locale");
+                "Recargada &c{literal}")), "Paper deferred reply uses current locale, reloaded catalog and literal argument");
             queuePaperReply(context.get(), message);
             connected.set(false);
             laterPaperCheck(() -> {
