@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.messages.CommandAuthorizer
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.messages.MessagesLifecycle
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.updates.Artifact
 import ru.h1karo.sharecontrol.updates.PlatformVersion
@@ -213,7 +212,6 @@ internal class UpdateCheckCommandTest {
         service: UpdateCheckService,
     ): UpdateCheckCommand {
         val injector = Guice.createInjector(MessagesModule(), UpdateMessageTestModule())
-        injector.getInstance(MessagesLifecycle::class.java).start()
         return UpdateCheckCommand(
             environment = environment,
             service = service,

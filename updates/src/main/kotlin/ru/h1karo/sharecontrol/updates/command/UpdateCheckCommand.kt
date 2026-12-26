@@ -7,13 +7,13 @@ import com.google.inject.Inject
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.messages.CommandAuthorizer
-import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.updates.SelectionInput
-import ru.h1karo.sharecontrol.updates.SelectionResult
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import ru.h1karo.sharecontrol.updates.UpdatePermissions
+import ru.h1karo.sharecontrol.updates.updateMessage
+import ru.h1karo.sharecontrol.updates.updateResultMessage
 
 /** Handles the feature-owned `/sc update check` command. */
 internal class UpdateCheckCommand
@@ -29,14 +29,14 @@ internal class UpdateCheckCommand
             arguments: List<String>,
         ): Boolean {
             if (!isCheckCommand(arguments)) {
-                context.reply(render(message(USAGE), context))
+                context.reply(messages.render(updateMessage(USAGE), context.locale).text)
                 return true
             }
 
             authorizer.authorize(
                 context = context,
                 permission = PERMISSION,
-                denial = message(PERMISSION_DENIED, mapOf("permission" to PERMISSION)),
+                denial = updateMessage(PERMISSION_DENIED, mapOf("permission" to PERMISSION)),
             ) {
                 handleAuthorized(context, environment.selectionInput())
             }
@@ -49,51 +49,20 @@ internal class UpdateCheckCommand
             input: SelectionInput?,
         ) {
             if (input == null) {
-                context.reply(render(message(ENVIRONMENT_UNAVAILABLE), context))
+                context.reply(messages.render(updateMessage(ENVIRONMENT_UNAVAILABLE), context.locale).text)
                 return
             }
 
             service
                 .check(input)
                 .thenAccept { result ->
-                    context.reply(render(commandResult(input, result), context))
+                    val message = updateResultMessage(input, result)
+                    context.replyLocalized { locale -> messages.render(message, locale).text }
                 }
         }
 
         private fun isCheckCommand(arguments: List<String>): Boolean =
             arguments.size == 1 && arguments.single().equals("check", ignoreCase = true)
-
-        private fun commandResult(
-            input: SelectionInput,
-            result: SelectionResult,
-        ): Message =
-            when (result) {
-                is SelectionResult.Update -> {
-                    message(UPDATE_AVAILABLE, mapOf("version" to result.version, "file" to result.artifact.file))
-                }
-
-                is SelectionResult.Current -> {
-                    message(CURRENT, mapOf("version" to input.installedVersion))
-                }
-
-                SelectionResult.NoCompatibleBuild -> {
-                    message(NO_COMPATIBLE_BUILD)
-                }
-
-                is SelectionResult.Unavailable -> {
-                    message(SOURCE_UNAVAILABLE)
-                }
-            }
-
-        private fun message(
-            key: String,
-            arguments: Map<String, String> = emptyMap(),
-        ) = Message(domain = DOMAIN, key = key, arguments = arguments)
-
-        private fun render(
-            message: Message,
-            context: CommandContext,
-        ): String = messages.render(message, context.locale).text
 
         companion object {
             const val PERMISSION = UpdatePermissions.UPDATE_CHECK

@@ -14,8 +14,10 @@ import org.yaml.snakeyaml.resolver.Resolver
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.messages.LocaleMode
+import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.messages.parseLocaleTag
 import java.util.Collections
-import java.util.IllformedLocaleException
 import java.util.Locale
 
 /** Immutable configuration for defaults and world-name overrides. */
@@ -23,7 +25,7 @@ class WorldPolicySnapshot private constructor(
     val defaults: BlockRules,
     worldOverrides: Map<String, BlockRules>,
     val creativeAdmissionEnabled: Boolean,
-    val serverLocale: Locale,
+    val locales: LocaleSettings,
     private val creativeByDefault: Boolean,
     creativeOverrides: Map<String, Boolean>,
 ) {
@@ -60,7 +62,7 @@ class WorldPolicySnapshot private constructor(
                 defaults = BlockRules.protected(),
                 worldOverrides = emptyMap(),
                 creativeAdmissionEnabled = false,
-                serverLocale = Locale.ENGLISH,
+                locales = DEFAULT_LOCALES,
                 creativeByDefault = false,
                 creativeOverrides = emptyMap(),
             )
@@ -68,7 +70,7 @@ class WorldPolicySnapshot private constructor(
         internal fun validated(
             defaults: BlockRules,
             worldOverrides: Map<String, BlockRules>,
-            serverLocale: Locale,
+            locales: LocaleSettings,
             creativeByDefault: Boolean,
             creativeOverrides: Map<String, Boolean>,
         ): WorldPolicySnapshot =
@@ -76,7 +78,7 @@ class WorldPolicySnapshot private constructor(
                 defaults = defaults,
                 worldOverrides = worldOverrides.toMap(),
                 creativeAdmissionEnabled = true,
-                serverLocale = serverLocale,
+                locales = locales,
                 creativeByDefault = creativeByDefault,
                 creativeOverrides = creativeOverrides,
             )
@@ -94,17 +96,8 @@ class WorldPolicyConfigException(
 
 /** Strictly parses the versioned world-policy YAML without depending on Bukkit runtime state. */
 class WorldPolicyConfigReader {
-    @Suppress("TooGenericExceptionCaught")
     fun read(yaml: String): WorldPolicySnapshot {
-        // SnakeYAML can throw NumberFormatException for malformed explicitly tagged scalars.
-        val parsed =
-            try {
-                yamlParser().load<Any?>(yaml)
-            } catch (failure: RuntimeException) {
-                throw WorldPolicyConfigException("$", "invalid YAML: ${failure.message}", failure)
-            }
-        val root = section(parsed, "$")
-
+        val root = parseRoot(yaml)
         rejectUnknownKeys(root, ROOT_KEYS, "$")
 
         val version =
@@ -150,7 +143,7 @@ class WorldPolicyConfigReader {
         return WorldPolicySnapshot.validated(
             defaults,
             overrides,
-            readServerLocale(root, yaml),
+            readLocaleSettings(root, yaml),
             creativeByDefault,
             creativeOverrides,
         )
@@ -168,35 +161,68 @@ class WorldPolicyConfigReader {
             inherited
         }
 
-    private fun readServerLocale(
+    @Suppress("TooGenericExceptionCaught")
+    private fun parseRoot(
+        yaml: String,
+        resolver: Resolver = Resolver(),
+    ): Map<*, *> {
+        // SnakeYAML can throw NumberFormatException for malformed explicitly tagged scalars.
+        val parsed =
+            try {
+                yamlParser(resolver).load<Any?>(yaml)
+            } catch (failure: RuntimeException) {
+                throw WorldPolicyConfigException("$", "invalid YAML: ${failure.message}", failure)
+            }
+        return section(parsed, "$")
+    }
+
+    private fun readLocaleSettings(
         root: Map<*, *>,
         yaml: String,
+    ): LocaleSettings {
+        if ("locale" !in root) {
+            return DEFAULT_LOCALES
+        }
+
+        val locales = section(root["locale"], "locale")
+        rejectUnknownKeys(locales, LOCALE_KEYS, "locale")
+        val mode =
+            if ("mode" in locales) {
+                when (locales["mode"]) {
+                    "auto" -> LocaleMode.AUTO
+                    "force" -> LocaleMode.FORCE
+                    else -> invalid("locale.mode", "expected auto or force")
+                }
+            } else {
+                LocaleMode.AUTO
+            }
+
+        // YAML 1.1 folds bare no into false. Re-read only locale tags with that spelling resolved as text.
+        val languageTags =
+            if (locales["console"] == false || locales["default"] == false) {
+                section(parseRoot(yaml, LocaleResolver)["locale"], "locale")
+            } else {
+                locales
+            }
+
+        return LocaleSettings(
+            console = readLocale(languageTags, "console"),
+            default = readLocale(languageTags, "default"),
+            mode = mode,
+        )
+    }
+
+    private fun readLocale(
+        section: Map<*, *>,
+        field: String,
     ): Locale {
-        val path = "server-locale"
-        if (path !in root) {
+        if (field !in section) {
             return Locale.ENGLISH
         }
 
-        val configuredValue = root[path]
-        // YAML 1.1 folds bare no into false. Resolve this field as text while preserving explicit YAML tags.
-        val value =
-            if (configuredValue == false) {
-                yamlParser(LocaleResolver).load<Map<*, *>>(yaml)[path]
-            } else {
-                configuredValue
-            }
-        val tag = value as? String ?: invalid(path, "expected a language tag")
-        val locale =
-            try {
-                Locale.Builder().setLanguageTag(tag.replace('_', '-')).build()
-            } catch (failure: IllformedLocaleException) {
-                throw WorldPolicyConfigException(path, "invalid language tag", failure)
-            }
-        if (locale.language.isEmpty()) {
-            invalid(path, "expected a language tag with a language")
-        }
-
-        return locale
+        val path = "locale.$field"
+        val tag = section[field] as? String ?: invalid(path, "expected a language tag")
+        return parseLocaleTag(tag) ?: invalid(path, "invalid language tag")
     }
 
     private fun readPolicy(
@@ -287,10 +313,11 @@ class WorldPolicyConfigReader {
 
     private companion object {
         const val CONFIG_VERSION = 1
-        val ROOT_KEYS = setOf("config-version", "server-locale", "defaults", "worlds")
+        val ROOT_KEYS = setOf("config-version", "locale", "defaults", "worlds")
+        val LOCALE_KEYS = setOf("console", "default", "mode")
         val POLICY_KEYS = setOf("marked-block-break", "creative-materials", "creative-admission")
 
-        fun yamlParser(resolver: Resolver = Resolver()): Yaml {
+        fun yamlParser(resolver: Resolver): Yaml {
             val options = LoaderOptions()
             options.setAllowDuplicateKeys(false)
             val dumper = DumperOptions()
@@ -298,6 +325,8 @@ class WorldPolicyConfigReader {
         }
     }
 }
+
+private val DEFAULT_LOCALES = LocaleSettings(console = Locale.ENGLISH, default = Locale.ENGLISH, mode = LocaleMode.AUTO)
 
 private object LocaleResolver : Resolver() {
     override fun resolve(

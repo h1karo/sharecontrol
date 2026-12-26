@@ -5,6 +5,8 @@ package ru.h1karo.sharecontrol.paper.event.profiles
 
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
+import com.google.inject.Provides
+import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
@@ -46,18 +48,18 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileWrite
 import ru.h1karo.sharecontrol.core.profiles.TransitionPhase
+import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
 import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
-import ru.h1karo.sharecontrol.paper.config.ConfigurationState
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import java.lang.reflect.Proxy
-import java.util.Locale
 import java.util.UUID
 import java.util.logging.Logger
 
@@ -448,7 +450,7 @@ internal class ProfileModeListenerTest {
                     "getTotalExperience" -> experience
                     "setTotalExperience" -> experience = args.single() as Int
                     "getActivePotionEffects" -> readEffects()
-                    "locale" -> Locale.ENGLISH
+                    "getLocale" -> "en"
                     "closeInventory", "sendMessage" -> Unit
                     "clearActiveItem" -> activeItem = false
                     "isDead" -> dead
@@ -457,18 +459,20 @@ internal class ProfileModeListenerTest {
             }
 
         init {
-            val settings = ConfigurationState()
-            settings.publish(
-                WorldPolicyConfigReader().read(
-                    """
-                    config-version: 1
-                    defaults: {}
-                    worlds:
-                      restricted:
-                        creative-admission: false
-                    """.trimIndent(),
-                ),
-            )
+            val settings =
+                object : PluginSettings {
+                    override val current =
+                        WorldPolicyConfigReader().read(
+                            """
+                            config-version: 1
+                            defaults:
+                              creative-admission: true
+                            worlds:
+                              restricted:
+                                creative-admission: false
+                            """.trimIndent(),
+                        )
+                }
             val access =
                 PaperAccess(
                     PermissionProvider { _, node -> node != deniedMode?.let(ProfilePermissions::forMode)?.node },
@@ -559,15 +563,20 @@ internal class ProfileModeListenerTest {
                     MessagesModule(),
                     object : AbstractModule() {
                         override fun configure() {
-                            bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
                             Multibinder
                                 .newSetBinder(binder(), MessageDomain::class.java)
                                 .addBinding()
                                 .toInstance(ProfileMessages.domain)
                         }
+
+                        @Provides
+                        @Singleton
+                        fun snapshots(store: MessageCatalogStore): MessageSnapshotProvider {
+                            val snapshot = store.loadPackaged(LocaleSettings())
+                            return MessageSnapshotProvider { snapshot }
+                        }
                     },
                 )
-            injector.getInstance(MessagesLifecycle::class.java).start()
             return injector.getInstance(MessageService::class.java)
         }
     }

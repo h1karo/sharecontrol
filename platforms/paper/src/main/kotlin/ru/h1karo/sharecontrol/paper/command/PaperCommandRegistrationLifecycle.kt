@@ -6,7 +6,6 @@ package ru.h1karo.sharecontrol.paper.command
 import com.google.inject.Inject
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.RootCommand
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.PaperReplySession
 import ru.h1karo.sharecontrol.paper.PaperRootCommand
@@ -20,7 +19,6 @@ internal class PaperCommandRegistrationLifecycle
         private val rootCommand: RootCommand,
         private val access: PaperAccess,
         private val messages: MessageService,
-        private val localeProvider: MessageLocaleProvider,
     ) : LifecycleComponent {
         private val replySession = PaperReplySession()
 
@@ -37,7 +35,6 @@ internal class PaperCommandRegistrationLifecycle
                     rootCommand = rootCommand,
                     access = access,
                     messages = messages,
-                    localeProvider = localeProvider,
                     isCurrentSession = { replySession.isCurrent(sessionId) },
                 )
             try {

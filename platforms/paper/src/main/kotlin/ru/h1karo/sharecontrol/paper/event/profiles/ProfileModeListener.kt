@@ -21,6 +21,7 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
+import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import java.util.WeakHashMap
 import java.util.logging.Logger
 
@@ -189,7 +190,7 @@ internal class ProfileModeListener(
         player: Player,
         message: Message,
     ) {
-        deliverMessage(messages.render(message, player.locale()), player, logger)
+        deliverMessage(messages.render(message, player.messageLocale()), player, logger)
     }
 
     private data class ModeDecision(

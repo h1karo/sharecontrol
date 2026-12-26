@@ -38,7 +38,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
-import ru.h1karo.sharecontrol.paper.config.ConfigurationState
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import java.lang.reflect.Proxy
 import java.util.UUID
@@ -49,18 +49,7 @@ internal class ProfileItemGuardTest {
         val pending = player(GameMode.SURVIVAL)
         val restrictedCreative = player(GameMode.CREATIVE)
         val ready = player(GameMode.SURVIVAL)
-        val settings = ConfigurationState()
-        settings.publish(
-            WorldPolicyConfigReader().read(
-                """
-                config-version: 1
-                defaults: {}
-                worlds:
-                  restricted:
-                    creative-admission: false
-                """.trimIndent(),
-            ),
-        )
+        val settings = profileSettings()
         val profiles =
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
@@ -79,7 +68,7 @@ internal class ProfileItemGuardTest {
     fun blocksArrowPickupDuringAPlayableProfileTransition() {
         val pending = player(GameMode.SURVIVAL)
         val ready = player(GameMode.SURVIVAL)
-        val settings = ConfigurationState()
+        val settings = profileSettings()
         val profiles =
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
@@ -122,7 +111,7 @@ internal class ProfileItemGuardTest {
         val pending = player(GameMode.SURVIVAL)
         val ready = player(GameMode.SURVIVAL)
         val profiles = profilesWithPending(pending)
-        val settings = ConfigurationState()
+        val settings = profileSettings()
         val item = proxy(Item::class.java) { error("Unexpected item call: $it") }
         var cancellationReachedTheLaterHandler = false
         val laterHandler =
@@ -156,7 +145,7 @@ internal class ProfileItemGuardTest {
         val pending = player(GameMode.SURVIVAL)
         val ready = player(GameMode.SURVIVAL)
         val profiles = profilesWithPending(pending)
-        val settings = ConfigurationState()
+        val settings = profileSettings()
         val item = proxy(Item::class.java) { error("Unexpected item call: $it") }
         var cancellationReachedTheLaterHandler = false
         val laterHandler =
@@ -193,7 +182,7 @@ internal class ProfileItemGuardTest {
         val inventory = proxy(LecternInventory::class.java) { error("Unexpected lectern inventory call: $it") }
         val blocked = PlayerTakeLecternBookEvent(pending, inventory, lectern)
         val allowed = PlayerTakeLecternBookEvent(ready, inventory, lectern)
-        val guard = ProfileItemGuard(ProfileActionGuard(profilesWithPending(pending), ConfigurationState()))
+        val guard = ProfileItemGuard(ProfileActionGuard(profilesWithPending(pending), profileSettings()))
 
         TestProfileEvents().use { events ->
             events.register(guard)
@@ -213,7 +202,7 @@ internal class ProfileItemGuardTest {
         val block = proxy(Block::class.java) { error("Unexpected block call: $it") }
         val entity = proxy(Entity::class.java) { error("Unexpected entity call: $it") }
         val profiles = profilesWithPending(pending)
-        val settings = ConfigurationState()
+        val settings = profileSettings()
 
         TestProfileEvents().use { events ->
             events.register(ProfileItemGuard(ProfileActionGuard(profiles, settings)))
@@ -240,7 +229,7 @@ internal class ProfileItemGuardTest {
         val ready = player(GameMode.SURVIVAL)
         val block = proxy(Block::class.java) { error("Unexpected block call: $it") }
         val profiles = profilesWithPending(pending)
-        val settings = ConfigurationState()
+        val settings = profileSettings()
 
         TestProfileEvents().use { events ->
             events.register(ProfileWorldGuard(ProfileActionGuard(profiles, settings)))
@@ -267,7 +256,7 @@ internal class ProfileItemGuardTest {
     fun blocksBookEditsDuringTransitionsButAllowsReadyPlayersToEdit() {
         val pending = player(GameMode.SURVIVAL)
         val ready = player(GameMode.SURVIVAL)
-        val settings = ConfigurationState()
+        val settings = profileSettings()
         val profiles =
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
@@ -322,6 +311,21 @@ internal class ProfileItemGuardTest {
         ProfileAccess { id ->
             val blocked = id == pending.uniqueId
             ProfileState(GameMode.SURVIVAL.profileMode(), !blocked, blocked)
+        }
+
+    private fun profileSettings(): PluginSettings =
+        object : PluginSettings {
+            override val current =
+                WorldPolicyConfigReader().read(
+                    """
+                    config-version: 1
+                    defaults:
+                      creative-admission: true
+                    worlds:
+                      restricted:
+                        creative-admission: false
+                    """.trimIndent(),
+                )
         }
 
     private fun player(mode: GameMode): Player {

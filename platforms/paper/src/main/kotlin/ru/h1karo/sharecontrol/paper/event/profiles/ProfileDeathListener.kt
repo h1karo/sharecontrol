@@ -125,5 +125,4 @@ internal class ProfileDeathListener
 
 private val protectedProfileDeath = requireNotNull(NamespacedKey.fromString("sharecontrol:profiles_protected_death"))
 
-internal fun Player.hasProtectedProfileDeath(): Boolean =
-    persistentDataContainer.has(protectedProfileDeath, PersistentDataType.BYTE)
+internal fun Player.hasProtectedProfileDeath(): Boolean = persistentDataContainer.has(protectedProfileDeath, PersistentDataType.BYTE)
