@@ -14,6 +14,7 @@ import org.bukkit.entity.AbstractVillager
 import org.bukkit.entity.Animals
 import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.Boat
+import org.bukkit.entity.Camel
 import org.bukkit.entity.Entity
 import org.bukkit.entity.ItemFrame
 import org.bukkit.entity.Mannequin
@@ -78,6 +79,7 @@ internal class EntityActions
                 item.hasMobAction() -> false
                 target is AbstractVillager -> target.isAdult
                 target is Player -> true
+                target is Camel -> target.isAdult && player.isSneaking
                 target is AbstractHorse -> target.opensMenu(player.isSneaking)
                 target is AbstractNautilus -> target.isAdult && target.isTamed && player.isSneaking
                 else -> false
