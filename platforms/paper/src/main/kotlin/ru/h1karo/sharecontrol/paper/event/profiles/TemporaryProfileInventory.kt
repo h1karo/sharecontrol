@@ -40,6 +40,7 @@ internal class TemporaryProfileInventory(
     ) {
         try {
             clearRemaining()
+            check(inputs.all { read(it.slot).present() == null }) { "A temporary slot was refilled during retention" }
             store()
         } catch (failure: RuntimeException) {
             clearFailure = failure
@@ -53,7 +54,7 @@ internal class TemporaryProfileInventory(
         try {
             while (nextInput < inputs.size && clearFailure == null) {
                 val (slot, item) = inputs[nextInput]
-                val current = if (slot == null) view.cursor else top.getItem(slot)
+                val current = read(slot)
                 check(current === item || current == item) { "A temporary input changed during retention" }
                 // Removing a crafting input can synchronously close this view again.
                 nextInput++
@@ -100,14 +101,17 @@ internal class TemporaryProfileInventory(
         slot: Int?,
         item: ItemStack,
     ): Boolean {
-        val current = if (slot == null) view.cursor else top.getItem(slot)
+        val current = read(slot)
         if (current.present() != null) {
             return false
         }
 
-        set(slot, item)
-        return true
+        set(slot, item.clone())
+        val restored = read(slot)
+        return restored === item || restored == item
     }
+
+    private fun read(slot: Int?): ItemStack? = if (slot == null) view.cursor else top.getItem(slot)
 
     private fun set(
         slot: Int?,

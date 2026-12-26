@@ -173,6 +173,40 @@ internal class TemporaryProfileInventoryTest {
         assertSame(replacement, contents[1])
     }
 
+    @Test
+    fun aRefilledSlotCannotAlsoEnterTheAutomaticQueue() {
+        verifyChangedWrite(refillOnClear = true)
+    }
+
+    @Test
+    fun archivesTheOriginalIfAnotherListenerReplacesTheRestoredStack() {
+        verifyChangedWrite(refillOnClear = false)
+    }
+
+    private fun verifyChangedWrite(refillOnClear: Boolean) {
+        val first = occupiedStack()
+        val replacement = if (refillOnClear) first else occupiedStack()
+        var live: ItemStack? = first
+        var archived = emptyList<ItemStack>()
+        val top =
+            proxy(AnvilInventory::class.java) { method, arguments ->
+                when (method) {
+                    "getItem" -> live.takeIf { arguments[0] == 0 }
+                    "setItem" -> live = replacement.takeIf { refillOnClear || arguments[1] != null }
+                    else -> error("Unexpected anvil operation: $method")
+                }
+            }
+        val temporary = TemporaryProfileInventory(view(top, null) { })
+        assertThrows(IllegalStateException::class.java) {
+            temporary.clearAnd(preserve = { archived = it }) {
+                assertFalse(refillOnClear)
+                error("Storage unavailable")
+            }
+        }
+        assertSame(first, archived.single())
+        assertSame(replacement, live)
+    }
+
     private fun occupiedStack(): ItemStack =
         object : ItemStack() {
             override fun clone(): ItemStack = this
@@ -184,19 +218,21 @@ internal class TemporaryProfileInventoryTest {
         top: Inventory,
         cursor: ItemStack?,
         clearCursor: () -> Unit,
-    ): InventoryView =
-        proxy(InventoryView::class.java) { method, arguments ->
+    ): InventoryView {
+        var held = cursor
+        return proxy(InventoryView::class.java) { method, arguments ->
             when (method) {
                 "getTopInventory" -> {
                     top
                 }
 
                 "getCursor" -> {
-                    cursor
+                    held
                 }
 
                 "setCursor" -> {
                     assertNull(arguments.single())
+                    held = null
                     clearCursor()
                 }
 
@@ -205,6 +241,7 @@ internal class TemporaryProfileInventoryTest {
                 }
             }
         }
+    }
 
     private fun <T> proxy(
         type: Class<T>,
