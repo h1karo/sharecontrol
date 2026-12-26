@@ -42,7 +42,7 @@ internal class MultipartBlockPlacement(
         val blocks = previous.map { it.block }
         val snapshot = snapshot(blocks, onDenied) ?: return false
         return when {
-            bedUses.modeChanged(event) -> {
+            bedUses.requiresVeto(event) -> {
                 false
             }
 

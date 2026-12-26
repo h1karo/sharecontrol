@@ -37,6 +37,9 @@ fit in one chunk. They share the builder and placement revision. The break polic
 either half, and an allowed dismantle removes both halves without a bed item or experience.
 Players cannot sleep in a marked bed or activate it in a dimension where beds explode.
 Ordinary Survival beds may span a chunk boundary.
+Survival placement of a white bed with a custom `minecraft:use_remainder` is
+cancelled before the server grants that item. A later rollback cannot safely
+recover it from the player.
 
 If another block replaces a dismantled half while a record is unreadable, the server
 keeps the replacement and saves the pending cleanup in that chunk. Once both records

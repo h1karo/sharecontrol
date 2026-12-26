@@ -69,14 +69,15 @@ internal class BedItemUses(
     private class Capture(
         val mode: GameMode,
         val debitMode: GameMode,
+        val hasRemainder: Boolean,
         val refund: BedPlacementRefund?,
     )
 
     fun refund(event: BlockMultiPlaceEvent): BedPlacementRefund? = captures[event]?.refund
 
-    fun modeChanged(event: BlockMultiPlaceEvent): Boolean {
+    fun requiresVeto(event: BlockMultiPlaceEvent): Boolean {
         val capture = captures[event] ?: return false
-        return capture.mode != capture.debitMode || capture.mode != event.player.gameMode
+        return capture.hasRemainder || capture.mode != capture.debitMode || capture.mode != event.player.gameMode
     }
 
     fun beforePlacement(event: PlayerInteractEvent) {
@@ -104,7 +105,11 @@ internal class BedItemUses(
             val mode = interaction?.mode ?: event.player.gameMode
             val debitMode = interaction?.debitMode ?: mode
             val refund = if (debitMode == GameMode.CREATIVE) null else BedPlacementRefund.capture(event, interaction)
-            captures[event] = Capture(mode, debitMode, refund)
+            // Paper grants the receiver's remainder after USE_ITEM. It cannot be reclaimed safely on rollback.
+            val receiver = interaction?.beforeUse ?: event.itemInHand
+            val hasRemainder =
+                debitMode != GameMode.CREATIVE && receiver.hasItemMeta() && receiver.itemMeta.hasUseRemainder()
+            captures[event] = Capture(mode, debitMode, hasRemainder, refund)
         }
     }
 
