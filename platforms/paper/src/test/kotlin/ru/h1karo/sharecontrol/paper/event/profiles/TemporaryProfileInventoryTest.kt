@@ -126,7 +126,17 @@ internal class TemporaryProfileInventoryTest {
 
     @Test
     fun interruptedCloseArchivesOnlyTheClearedPrefixWhenTheViewIsGone() {
+        verifyInterruptedClose(viewOpen = false)
+    }
+
+    @Test
+    fun interruptedCloseKeepsTheReplacementInAnOpenView() {
+        verifyInterruptedClose(viewOpen = true)
+    }
+
+    private fun verifyInterruptedClose(viewOpen: Boolean) {
         val first = occupiedStack()
+        val replacement = occupiedStack().takeIf { viewOpen }
         val contents = arrayOf<ItemStack?>(null, first, occupiedStack())
         var archived = emptyList<ItemStack>()
         lateinit var temporary: TemporaryProfileInventory
@@ -143,6 +153,7 @@ internal class TemporaryProfileInventoryTest {
 
                     "setItem" -> {
                         contents[arguments[0] as Int] = arguments[1] as ItemStack?
+                        contents[1] = replacement
                         contents[2] = null
                         temporary.clearRemaining()
                     }
@@ -154,12 +165,12 @@ internal class TemporaryProfileInventoryTest {
             }
         temporary = TemporaryProfileInventory(view(top, null) { })
         assertThrows(IllegalStateException::class.java) {
-            temporary.clearAnd(canRestore = { false }, preserve = { archived = it }) {
+            temporary.clearAnd(canRestore = { viewOpen }, preserve = { archived = it }) {
                 error("Unexpected automatic transfer")
             }
         }
         assertSame(first, archived.single())
-        assertNull(contents[1])
+        assertSame(replacement, contents[1])
     }
 
     private fun occupiedStack(): ItemStack =

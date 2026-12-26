@@ -42,13 +42,8 @@ internal class TemporaryProfileInventory(
             clearRemaining()
             store()
         } catch (failure: RuntimeException) {
-            if (canRestore()) {
-                runCatching { restore() }.exceptionOrNull()?.let(failure::addSuppressed)
-            } else if (nextInput > 0) {
-                // The old view no longer owns these slots. Never grant an ambiguous removal automatically.
-                runCatching { preserve(items.take(nextInput)) }.exceptionOrNull()?.let(failure::addSuppressed)
-            }
-
+            clearFailure = failure
+            recover(canRestore, preserve, failure)
             throw failure
         }
     }
@@ -71,10 +66,47 @@ internal class TemporaryProfileInventory(
         }
     }
 
-    private fun restore() {
+    private fun recover(
+        canRestore: () -> Boolean,
+        preserve: (List<ItemStack>) -> Unit,
+        failure: RuntimeException,
+    ) {
+        val uncertain = mutableListOf<ItemStack>()
         for ((slot, item) in inputs.take(nextInput)) {
-            set(slot, item)
+            // Each write can close the view or let another listener refill a later slot.
+            val restored = runCatching { canRestore() && restoreIfEmpty(slot, item) }
+            recordFailure(failure, restored.exceptionOrNull())
+            if (!restored.getOrDefault(false)) {
+                uncertain += item
+            }
         }
+
+        if (uncertain.isNotEmpty()) {
+            val result = runCatching { preserve(uncertain) }
+            recordFailure(failure, result.exceptionOrNull())
+        }
+    }
+
+    private fun recordFailure(
+        failure: RuntimeException,
+        secondary: Throwable?,
+    ) {
+        if (secondary != null && secondary !== failure) {
+            failure.addSuppressed(secondary)
+        }
+    }
+
+    private fun restoreIfEmpty(
+        slot: Int?,
+        item: ItemStack,
+    ): Boolean {
+        val current = if (slot == null) view.cursor else top.getItem(slot)
+        if (current.present() != null) {
+            return false
+        }
+
+        set(slot, item)
+        return true
     }
 
     private fun set(
