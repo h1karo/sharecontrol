@@ -21,58 +21,73 @@ internal class TemporaryProfileInventory(
     private val view: InventoryView,
 ) {
     private val top = view.topInventory
-    private val crafting = top as? CraftingInventory
-    private val matrix = crafting?.matrix
-    private val inputs =
-        if (crafting == null) {
-            top.temporaryInputSlots().mapNotNull { slot ->
-                top.getItem(slot).present()?.let { slot to it }
-            }
-        } else {
-            emptyList()
+    private val inputs = buildList {
+        view.cursor.present()?.let { add(Input(null, it.clone())) }
+        for (slot in top.temporaryInputSlots()) {
+            top.getItem(slot).present()?.let { add(Input(slot, it.clone())) }
         }
-    private val cursor = view.cursor.present()
-    val items: List<ItemStack> =
-        listOfNotNull(cursor) + matrix.orEmpty().mapNotNull { it.present() } + inputs.map { it.second }
+    }
+    private var nextInput = 0
+    private var clearFailure: RuntimeException? = null
+    val items: List<ItemStack> = inputs.map(Input::item)
 
     @Suppress("TooGenericExceptionCaught")
-    fun clearAnd(store: () -> Unit) {
+    fun clearAnd(
+        canRestore: () -> Boolean = { true },
+        store: () -> Unit,
+    ) {
         try {
-            clear()
+            clearRemaining()
             store()
         } catch (failure: RuntimeException) {
-            runCatching { restore() }.exceptionOrNull()?.let(failure::addSuppressed)
+            if (canRestore()) {
+                runCatching { restore() }.exceptionOrNull()?.let(failure::addSuppressed)
+            }
+
             throw failure
         }
     }
 
-    private fun clear() {
-        if (cursor != null) {
-            view.setCursor(null)
-        }
-
-        if (crafting != null && matrix != null && matrix.any { it.present() != null }) {
-            crafting.setMatrix(arrayOfNulls(matrix.size))
-        }
-
-        for ((slot, _) in inputs) {
-            top.setItem(slot, null)
+    @Suppress("TooGenericExceptionCaught")
+    fun clearRemaining() {
+        try {
+            while (nextInput < inputs.size) {
+                clearFailure?.let { throw it }
+                val (slot, item) = inputs[nextInput]
+                val current = if (slot == null) view.cursor else top.getItem(slot)
+                check(current === item || current == item) { "A temporary input changed during retention" }
+                // Removing a crafting input can synchronously close this view again.
+                nextInput++
+                set(slot, null)
+            }
+            clearFailure?.let { throw it }
+        } catch (failure: RuntimeException) {
+            clearFailure = failure
+            throw failure
         }
     }
 
     private fun restore() {
-        if (cursor != null) {
-            view.setCursor(cursor)
+        for ((slot, item) in inputs.take(nextInput)) {
+            set(slot, item)
         }
+    }
 
-        if (crafting != null && matrix != null && matrix.any { it.present() != null }) {
-            crafting.setMatrix(matrix)
-        }
-
-        for ((slot, item) in inputs) {
+    private fun set(
+        slot: Int?,
+        item: ItemStack?,
+    ) {
+        if (slot == null) {
+            view.setCursor(item)
+        } else {
             top.setItem(slot, item)
         }
     }
+
+    private data class Input(
+        val slot: Int?,
+        val item: ItemStack,
+    )
 
     private fun ItemStack?.present(): ItemStack? = this?.takeUnless(ItemStack::isEmpty)
 }
@@ -83,6 +98,8 @@ internal fun Inventory.hasTemporaryProfileSlots(): Boolean =
 // Use native input inventories. A plugin-owned inventory can advertise the same InventoryType.
 private fun Inventory.temporaryInputSlots(): IntRange =
     when (this) {
+        // In the native crafting inventory, index zero is the result.
+        is CraftingInventory -> 1..matrix.size
         is AnvilInventory,
         is CartographyInventory,
         is EnchantingInventory,

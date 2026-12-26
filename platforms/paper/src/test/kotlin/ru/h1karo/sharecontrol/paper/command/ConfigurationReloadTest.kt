@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.command
 
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
+import com.google.inject.Injector
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
@@ -38,14 +39,7 @@ internal class ConfigurationReloadTest {
         val yaml = dataDirectory.resolve("config.yml")
         Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect"))
         var reloadNotifications = 0
-        val injector =
-            Guice.createInjector(
-                CommandsModule(),
-                MessagesModule(),
-                BaseCommandsModule { "test-build" },
-                ConfigCommandsModule(),
-                configurationModule(dataDirectory) { reloadNotifications++ },
-            )
+        val injector = createInjector(dataDirectory) { reloadNotifications++ }
         val active = injector.getInstance(PaperConfiguration::class.java)
         active.initialize()
         val root = injector.getInstance(RootCommand::class.java)
@@ -101,6 +95,18 @@ internal class ConfigurationReloadTest {
         assertSame(previousSettings, active.current)
         assertSame(previousMessages, active.snapshot())
     }
+
+    private fun createInjector(
+        dataDirectory: Path,
+        listener: ConfigurationReloadListener,
+    ): Injector =
+        Guice.createInjector(
+            CommandsModule(),
+            MessagesModule(),
+            BaseCommandsModule { "test-build" },
+            ConfigCommandsModule(),
+            configurationModule(dataDirectory, listener),
+        )
 
     private fun configurationModule(
         dataDirectory: Path,

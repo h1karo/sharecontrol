@@ -4,6 +4,7 @@
 package ru.h1karo.sharecontrol.paper.event.profiles
 
 import org.bukkit.inventory.AnvilInventory
+import org.bukkit.inventory.CraftingInventory
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
@@ -80,8 +81,44 @@ internal class TemporaryProfileInventoryTest {
         assertSame(second, contents[1])
     }
 
+    @Test
+    fun reentrantCloseDrainsRemainingInputsBeforeTheNativeReturn() {
+        val result = occupiedStack()
+        val first = occupiedStack()
+        val second = occupiedStack()
+        val contents = arrayOf<ItemStack?>(result, first, second)
+        var stored = 0
+        lateinit var temporary: TemporaryProfileInventory
+        val top =
+            proxy(CraftingInventory::class.java) { method, arguments ->
+                when (method) {
+                    "getMatrix" -> contents.copyOfRange(1, contents.size)
+                    "getItem" -> contents[arguments[0] as Int]
+                    "setItem" -> {
+                        val slot = arguments[0] as Int
+                        contents[slot] = arguments[1] as ItemStack?
+                        if (slot == 1) {
+                            temporary.clearRemaining()
+                            assertNull(contents[2])
+                            assertEquals(0, stored)
+                        }
+                    }
+                    else -> error("Unexpected crafting operation: $method")
+                }
+            }
+        temporary = TemporaryProfileInventory(view(top, null) { })
+        temporary.clearAnd { stored = temporary.items.size }
+
+        assertEquals(2, stored)
+        assertSame(result, contents[0])
+        assertNull(contents[1])
+        assertNull(contents[2])
+    }
+
     private fun occupiedStack(): ItemStack =
         object : ItemStack() {
+            override fun clone(): ItemStack = this
+
             override fun isEmpty(): Boolean = false
         }
 

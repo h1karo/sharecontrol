@@ -14,9 +14,9 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
-import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.server.PluginDisableEvent
 import org.bukkit.inventory.CraftingInventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
@@ -25,6 +25,7 @@ import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerProfileCodec
+import java.util.IdentityHashMap
 import java.util.UUID
 import java.util.logging.Level
 
@@ -38,7 +39,7 @@ internal class ProfileTemporaryItems
         private val plugin: JavaPlugin,
     ) : Listener {
         private val scheduled = mutableSetOf<Player>()
-        private val retaining = mutableSetOf<Player>()
+        private val retaining = IdentityHashMap<InventoryView, TemporaryProfileInventory>()
         private val profileKeys = ProfileMode.entries.associateWith { mode -> recoveryKey(mode.name.lowercase()) }
         private val unassignedKey = recoveryKey("unassigned")
 
@@ -47,39 +48,55 @@ internal class ProfileTemporaryItems
             owner: ProfileMode?,
             view: InventoryView = player.openInventory,
         ): Boolean {
-            val temporary = TemporaryProfileInventory(view)
-            if (temporary.items.isEmpty() || !retaining.add(player)) {
+            val active = retaining[view]
+            if (active != null) {
+                active.clearRemaining()
                 return true
             }
 
+            val temporary = TemporaryProfileInventory(view)
+            if (temporary.items.isEmpty()) {
+                return true
+            }
+
+            retaining[view] = temporary
             try {
                 val key = profileKeys[owner] ?: unassignedKey
-                val saved = buffer(player, key, temporary.items)
-                return saved != null &&
-                    guardRecovery(player, false) {
-                        // Paper returns these items when removing the player from the menu.
-                        temporary.clearAnd {
-                            player.persistentDataContainer.set(saved.key, PersistentDataType.BYTE_ARRAY, saved.bytes)
-                        }
+                return guardRecovery(player, false) {
+                    val inputs = ItemStack.serializeItemsAsBytes(temporary.items)
+                    // Clearing the view can synchronously close it. Append after any nested retention.
+                    temporary.clearAnd(canRestore = { player.openInventory === view }) {
+                        val saved = buffer(player, key, temporary.items, inputs)
+                        player.persistentDataContainer.set(saved.key, PersistentDataType.BYTE_ARRAY, saved.bytes)
                         if (saved.key != key || key == unassignedKey) {
                             plugin.logger.warning("Retained unassigned temporary profile items for ${player.uniqueId}.")
                         }
-
-                        true
                     }
+                    true
+                }
             } finally {
-                retaining.remove(player)
+                retaining.remove(view)
             }
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onClose(event: InventoryCloseEvent) {
             val player = event.player as? Player ?: return
-            if (actions.blocks(player)) {
-                val state = profiles.state(player.uniqueId)
-                retain(player, state.activeMode.takeIf { state.usableProfile }, event.view)
+            if (retainBlocked(player, event.view)) {
                 schedule(player)
             }
+        }
+
+        private fun retainBlocked(
+            player: Player,
+            view: InventoryView = player.openInventory,
+        ): Boolean {
+            if (view !in retaining && !actions.blocks(player)) {
+                return false
+            }
+
+            val state = profiles.state(player.uniqueId)
+            return retain(player, state.activeMode.takeIf { state.usableProfile }, view)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
@@ -108,9 +125,12 @@ internal class ProfileTemporaryItems
             schedule(event.player)
         }
 
-        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        fun onModeChange(event: PlayerGameModeChangeEvent) {
-            schedule(event.player)
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onPluginDisable(event: PluginDisableEvent) {
+            if (event.plugin === plugin && plugin.server.isStopping) {
+                // Paper returns open menu inputs after disabling the plugins.
+                plugin.server.onlinePlayers.forEach { retainBlocked(it) }
+            }
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
@@ -119,7 +139,7 @@ internal class ProfileTemporaryItems
         }
 
         fun schedule(player: Player) {
-            if (!player.isOnline) {
+            if (!plugin.isEnabled || !player.isOnline) {
                 return
             }
 
@@ -170,16 +190,12 @@ internal class ProfileTemporaryItems
             player: Player,
             key: NamespacedKey,
             items: List<ItemStack>,
-        ): BufferedItems? =
-            guardRecovery(player, null) {
-                BufferedItems(key, encode(read(player, key) + items))
-            } ?: guardRecovery(player, null) {
-                // Manual recovery stores only the new inputs and is never decoded automatically.
-                BufferedItems(
-                    recoveryKey("unassigned/${UUID.randomUUID()}"),
-                    ItemStack.serializeItemsAsBytes(items),
-                )
-            }
+            inputs: ByteArray,
+        ): BufferedItems {
+            val assigned = guardRecovery(player, null) { BufferedItems(key, encode(read(player, key) + items)) }
+            // Manual recovery stores only the new inputs and is never decoded automatically.
+            return assigned ?: BufferedItems(recoveryKey("unassigned/${UUID.randomUUID()}"), inputs)
+        }
 
         @Suppress("TooGenericExceptionCaught")
         private inline fun <T> guardRecovery(

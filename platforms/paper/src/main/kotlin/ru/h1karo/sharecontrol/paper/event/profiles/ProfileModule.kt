@@ -65,6 +65,7 @@ internal class ProfileModule : AbstractModule() {
         settings: PluginSettings,
         access: PaperAccess,
         messages: MessageService,
+        temporaryItems: ProfileTemporaryItems,
     ): ProfileModeListener =
         ProfileModeListener(profiles, settings, access, messages, plugin.logger) { player, complete ->
             plugin.server.scheduler.runTask(
@@ -72,6 +73,7 @@ internal class ProfileModule : AbstractModule() {
                 Runnable {
                     if (plugin.server.getPlayer(player.uniqueId) === player && !player.isDead) {
                         complete()
+                        temporaryItems.schedule(player)
                     }
                 },
             )
