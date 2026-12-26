@@ -132,6 +132,7 @@ internal class MultipartBlockPlacement(
 
             val reason = rollbackReason ?: rejection(placed, snapshot, rules, mark) ?: return@add true
             rollbackReason = reason
+            remaining.removeAll { it.hasNewerMark(batches, snapshot) }
             restore(remaining, reason) && (refund?.enqueueIfConsumed(refunds) ?: true)
         }
     }
@@ -155,4 +156,16 @@ internal class MultipartBlockPlacement(
             is BlockMarkBatchWriteResult.Rejected -> result.reason.name
         }
     }
+}
+
+// A different bed can have identical BlockData. Recheck ownership on rollback retries too.
+private fun BlockStateRestore.hasNewerMark(
+    batches: BlockMarkBatches,
+    snapshot: BlockMarkBatchSnapshot,
+): Boolean {
+    val position = previous.block.position()
+    val read = batches.readBatch(listOf(position))
+    val current = (read as? BlockMarkBatchReadResult.Available)?.snapshot ?: return false
+    val mark = current.marks[position]
+    return mark != null && mark != snapshot.marks[position] && mark.materialKey == applied.material.key.key
 }

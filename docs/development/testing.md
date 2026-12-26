@@ -161,6 +161,9 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   player place first the same material and then a different eligible material in separate
   trials. Inspect the material and UUID after the tick. Compare the original PDC bytes when
   the placement is cancelled.
+- After Paper accepts a Creative white bed but before tick end, replace both halves
+  with identical block data and a distinct matching pair of mark records. Verify that
+  rollback leaves the newer bed and both of its record byte arrays intact.
 - Place a Survival white bed over a replaceable block with a prior mark. Make the other
   record unreadable after preflight. Disconnect after Paper consumes the bed and before
   tick-end rollback. Check both restored blocks and the queued refund while offline.
