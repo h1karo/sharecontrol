@@ -10,6 +10,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
+import org.bukkit.event.block.BlockCanBuildEvent
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.player.PlayerInteractEvent
@@ -41,6 +42,13 @@ internal class BlockOriginListener(
     fun beforePlacement(event: PlayerInteractEvent) {
         if (event.action == Action.RIGHT_CLICK_BLOCK) {
             multipart.bedUses.beforePlacement(event)
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun beforeConsumption(event: BlockCanBuildEvent) {
+        if (event.isBuildable && event.material == Material.WHITE_BED) {
+            multipart.bedUses.beforeConsumption(event)
         }
     }
 

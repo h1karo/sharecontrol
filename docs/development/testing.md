@@ -188,6 +188,10 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   decision. Check that the placement is vetoed without changing the stack.
   Switch after the decision and verify that the marks and debit follow the original
   mode on success and the original item count is preserved on rollback.
+- Switch modes in `BlockCanBuildEvent` after substituting the hand. Verify that
+  veto leaves the two substituted items intact in either direction. In separate
+  trials change the live item components there, with and without a hand replacement.
+  Force a late rollback and check that both items carry the updated components.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.
