@@ -73,6 +73,9 @@ internal class BedRefunds(
             }
 
             external[refund.id] = refund
+            if (online) {
+                defer(refund)
+            }
         }
 
         pending[refund.id] = refund
@@ -100,7 +103,14 @@ internal class BedRefunds(
         for (refund in pending.values.filter { it.playerId == player.uniqueId }) {
             suspended.remove(refund.id)
             reported.remove(refund.id)
-            deliver(refund)
+
+            // Check once even if the player cannot receive items or has no storage space.
+            val externalRollback = refund.id in external
+            if (refund.mode == null || !evidence.confirmsDebit(player, refund, externalRollback)) {
+                defer(refund)
+            } else {
+                deliver(refund)
+            }
         }
     }
 

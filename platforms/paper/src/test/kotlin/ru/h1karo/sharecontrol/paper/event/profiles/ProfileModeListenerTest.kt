@@ -136,6 +136,104 @@ internal class ProfileModeListenerTest {
     }
 
     @Test
+    fun restrictedFirstJoinRefusesDeniedCreativeWhenPolicySurvivalIsVetoed() {
+        ModeFixture(
+            GameMode.CREATIVE,
+            deniedMode = PlayerMode.CREATIVE,
+            initialWorld = "restricted",
+            joinImmediately = false,
+        ).use { fixture ->
+            val requests = mutableListOf<GameMode>()
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.HIGHEST)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        requests += event.newGameMode
+                        event.isCancelled = true
+                    }
+                },
+            )
+            fixture.rejoin()
+
+            assertEquals(listOf(GameMode.SURVIVAL), requests)
+            assertEquals(1, fixture.kicks.size)
+            assertTrue(fixture.state().pendingOrQuarantined)
+            assertFalse(fixture.records.quarantined)
+            assertEquals(PlayerMode.CREATIVE, fixture.records.saved?.activeMode)
+            assertNull(fixture.records.saved?.transition)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(0, fixture.inventoryWrites)
+            assertFalse(fixture.hasScheduledTransition())
+        }
+    }
+
+    @Test
+    fun restrictedFirstJoinKeepsTheWorldSurvivalException() {
+        ModeFixture(
+            GameMode.CREATIVE,
+            denied = PlayerMode.entries.toMutableSet(),
+            initialWorld = "restricted",
+        ).use { fixture ->
+            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertTrue(fixture.state().usableProfile)
+            assertTrue(fixture.kicks.isEmpty())
+            val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
+            assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
+        }
+    }
+
+    @Test
+    fun firstJoinSelectsTheFirstGrantedAlternativeOrRefusesEntry() {
+        val denied = mutableSetOf(PlayerMode.CREATIVE)
+        for (next in listOf(GameMode.SURVIVAL, GameMode.ADVENTURE, GameMode.SPECTATOR)) {
+            ModeFixture(GameMode.CREATIVE, denied = denied).use { fixture ->
+                assertEquals(next, fixture.mode)
+                assertFalse(fixture.state().pendingOrQuarantined)
+                assertTrue(fixture.kicks.isEmpty())
+                val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
+                assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
+            }
+
+            denied += next.profileMode()
+        }
+
+        ModeFixture(GameMode.CREATIVE, denied = denied).use { fixture ->
+            assertEquals(1, fixture.kicks.size)
+            assertEquals(0, fixture.inventoryWrites)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertTrue(fixture.state().pendingOrQuarantined)
+        }
+    }
+
+    @Test
+    fun vetoedFirstLoginFallbackRefusesEntryAfterDeathDuringDispatch() {
+        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE, joinImmediately = false).use { fixture ->
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.MONITOR)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        event.isCancelled = true
+                        fixture.dead = true
+                    }
+                },
+            )
+            fixture.rejoin()
+
+            val journal = checkNotNull(fixture.records.saved?.transition)
+            assertEquals(TransitionPhase.PREPARED, journal.phase)
+            assertTrue(fixture.kicks.isEmpty())
+            fixture.dead = false
+            fixture.completeRespawn()
+
+            assertEquals(1, fixture.kicks.size)
+            assertTrue(fixture.state().pendingOrQuarantined)
+            assertNull(fixture.records.saved?.transition)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(0, fixture.inventoryWrites)
+        }
+    }
+
+    @Test
     fun firstSpectatorWithResourcesIsQuarantinedBeforePermissionFallback() {
         ModeFixture(GameMode.SPECTATOR, deniedMode = PlayerMode.SPECTATOR).use { fixture ->
             val saved = checkNotNull(fixture.records.saved)
@@ -559,6 +657,8 @@ internal class ProfileModeListenerTest {
         initialMode: GameMode,
         deniedMode: PlayerMode? = null,
         val denied: MutableSet<PlayerMode> = mutableSetOf<PlayerMode>().apply { deniedMode?.let(::add) },
+        initialWorld: String = "ordinary",
+        joinImmediately: Boolean = true,
     ) : AutoCloseable {
         val records = MemoryProfiles()
         val events = TestProfileEvents()
@@ -583,7 +683,7 @@ internal class ProfileModeListenerTest {
         private var progress = 0f
         var experience = INITIAL_EXPERIENCE
             private set
-        private var world = world("ordinary")
+        private var world = world(initialWorld)
         var activeItem = false
         var dead = false
         var protectedDeath = false
@@ -684,7 +784,9 @@ internal class ProfileModeListenerTest {
                     queue.addLast(task)
                 }
             events.register(modes)
-            rejoin()
+            if (joinImmediately) {
+                rejoin()
+            }
         }
 
         fun changeMode(

@@ -92,25 +92,31 @@ internal class ProfileModeListener(
     }
 
     internal fun onRespawnReady(player: Player) {
-        val joining = awaitingAdmission.remove(player)
         val loginMode = deferredLoginModes.remove(player)
         if (profiles.state(player.uniqueId).pendingOrQuarantined) {
             notify(player, ProfileMessages.unavailable())
-        } else {
-            if (loginMode != null && loginMode != player.gameMode) {
-                applyLoginMode(player, loginMode)
-            }
-
-            if (joining && !settings.restrictsCreative(player)) {
-                admission.check(player, ::applyLoginMode)
-            }
-
-            enforceWorld(player)
+            return
         }
+
+        if (loginMode != null && loginMode != player.gameMode) {
+            applyLoginMode(player, loginMode)
+        }
+
+        if (player.isDead || admission.finishRefusal(player)) {
+            return
+        }
+
+        val joining = awaitingAdmission.remove(player)
+        if (joining && !settings.restrictsCreative(player)) {
+            admission.check(player, ::applyLoginMode)
+        }
+
+        enforceWorld(player, joining)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
+        admission.quit(event.player)
         awaitingAdmission.remove(event.player)
         deferredLoginModes.remove(event.player)
         profiles.quit(event.player)
@@ -187,7 +193,10 @@ internal class ProfileModeListener(
         }
     }
 
-    internal fun enforceWorld(player: Player) {
+    internal fun enforceWorld(
+        player: Player,
+        joining: Boolean = false,
+    ) {
         if (!settings.restrictsCreative(player) || player.isDead ||
             profiles.state(player.uniqueId).pendingOrQuarantined
         ) {
@@ -195,7 +204,7 @@ internal class ProfileModeListener(
         }
 
         if (player in inventoryUses) {
-            nextTick(player) { enforceWorld(player) }
+            nextTick(player) { enforceWorld(player, joining) }
             return
         }
 
@@ -203,12 +212,18 @@ internal class ProfileModeListener(
 
         forcedSurvival += player
         try {
-            player.gameMode = GameMode.SURVIVAL
+            if (joining) {
+                applyLoginMode(player, GameMode.SURVIVAL)
+            } else {
+                player.gameMode = GameMode.SURVIVAL
+            }
         } finally {
             forcedSurvival.remove(player)
         }
 
-        if (settings.restrictsCreative(player)) {
+        val vetoed = joining && player.gameMode == GameMode.CREATIVE
+        val refused = vetoed && admission.refuseDeniedCreative(player)
+        if (!refused && settings.restrictsCreative(player)) {
             notify(player, ProfileMessages.worldRestricted())
         }
     }
@@ -232,6 +247,21 @@ private class LoginAdmission(
     private val access: PaperAccess,
     private val messages: MessageService,
 ) {
+    private val refused = mutableSetOf<Player>()
+
+    fun quit(player: Player) {
+        refused.remove(player)
+    }
+
+    fun finishRefusal(player: Player): Boolean {
+        val pending = refused.remove(player)
+        if (pending) {
+            refuse(player)
+        }
+
+        return pending
+    }
+
     fun check(
         player: Player,
         applyLoginMode: (Player, GameMode) -> Unit,
@@ -247,11 +277,30 @@ private class LoginAdmission(
             applyLoginMode(player, fallback)
         }
 
-        if (player.gameMode == current && !profiles.state(player.uniqueId).pendingOrQuarantined) {
-            profiles.denyAdmission(player)
-            val denial = ProfileMessages.modeDenied(TransitionOutcome.DENIED)
-            player.kick(messages.resolve(denial, player.messageLocale()).component())
+        if (player.gameMode == current) {
+            refuse(player)
         }
+    }
+
+    fun refuseDeniedCreative(player: Player): Boolean {
+        val denied = !allowed(player, GameMode.CREATIVE)
+        if (denied) {
+            refuse(player)
+        }
+
+        return denied
+    }
+
+    private fun refuse(player: Player) {
+        if (player.isDead) {
+            // Complete the protected respawn and journal before disconnecting a vetoed login.
+            refused.add(player)
+            return
+        }
+
+        profiles.denyAdmission(player)
+        val denial = ProfileMessages.modeDenied(TransitionOutcome.DENIED)
+        player.kick(messages.resolve(denial, player.messageLocale()).component())
     }
 
     private fun allowed(
