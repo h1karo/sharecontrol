@@ -75,7 +75,9 @@ internal class ProfileTemporaryItems
                         val saved = buffer(player, key, temporary.items, inputs)
                         player.persistentDataContainer.set(saved.key, PersistentDataType.BYTE_ARRAY, saved.bytes)
                         if (saved.key != key || key == unassignedKey) {
-                            plugin.logger.warning("Retained unassigned temporary profile items for ${player.uniqueId}.")
+                            plugin.logger.warning(
+                                "Temporary profile items for ${player.uniqueId}: requested $key, saved to ${saved.key}.",
+                            )
                         }
                     }
                     true
