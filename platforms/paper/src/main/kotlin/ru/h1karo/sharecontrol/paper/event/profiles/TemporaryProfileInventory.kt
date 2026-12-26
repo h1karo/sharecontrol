@@ -92,24 +92,24 @@ internal class TemporaryProfileInventory(
     private fun ItemStack?.present(): ItemStack? = this?.takeUnless(ItemStack::isEmpty)
 }
 
-internal fun Inventory.hasTemporaryProfileSlots(): Boolean =
-    this is CraftingInventory || !temporaryInputSlots().isEmpty()
+internal fun Inventory.hasTemporaryProfileSlots() = this is CraftingInventory || !temporaryInputSlots().isEmpty()
 
 // Use native input inventories. A plugin-owned inventory can advertise the same InventoryType.
-private fun Inventory.temporaryInputSlots(): IntRange = when (this) {
-    // In the native crafting inventory, index zero is the result.
-    is CraftingInventory -> 1..matrix.size
+private fun Inventory.temporaryInputSlots(): IntRange =
+    when (this) {
+        // In the native crafting inventory, index zero is the result.
+        is CraftingInventory -> 1..matrix.size
 
-    is AnvilInventory,
-    is CartographyInventory,
-    is EnchantingInventory,
-    is GrindstoneInventory,
-    is MerchantInventory,
-    -> 0..1
+        is AnvilInventory,
+        is CartographyInventory,
+        is EnchantingInventory,
+        is GrindstoneInventory,
+        is MerchantInventory,
+        -> 0..1
 
-    is BeaconInventory, is StonecutterInventory -> 0..0
+        is BeaconInventory, is StonecutterInventory -> 0..0
 
-    is LoomInventory, is SmithingInventory -> 0..2
+        is LoomInventory, is SmithingInventory -> 0..2
 
-    else -> IntRange.EMPTY
-}
+        else -> IntRange.EMPTY
+    }

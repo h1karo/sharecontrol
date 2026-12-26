@@ -47,8 +47,10 @@ internal class ProfileModule : AbstractModule() {
     fun recoverTemporaryItemsOnReload(
         plugin: JavaPlugin,
         temporaryItems: ProfileTemporaryItems,
-    ): ConfigurationReloadListener = ConfigurationReloadListener {
-        plugin.server.onlinePlayers.forEach(temporaryItems::schedule)
+    ): ConfigurationReloadListener {
+        return ConfigurationReloadListener {
+            plugin.server.onlinePlayers.forEach(temporaryItems::schedule)
+        }
     }
 
     @Provides
