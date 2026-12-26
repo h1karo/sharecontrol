@@ -48,7 +48,11 @@ internal class BlockOriginLifecycle
                 listeners += refunds
                 listeners += BlockMiningListener(settings, access, marks, pending, mining, eventMessages)
                 listeners += BedUseGuard(mining)
-                listeners += BlockMovementGuard(marks, pending)
+                val journal = MovementJournal(plugin, marks)
+                pending.movements = journal
+                val movement = PistonMovement(marks, pending, journal, settings, plugin.logger)
+                listeners += BlockMovementGuard(marks, pending, movement, mining)
+                listeners += journal
                 listeners += BlockTransformationGuard(marks, pending)
                 val manager = plugin.server.pluginManager
                 listeners.forEach { manager.registerEvents(it, plugin) }
@@ -67,6 +71,7 @@ internal class BlockOriginLifecycle
                 listeners.forEach(HandlerList::unregisterAll)
                 pending.close()
             } finally {
+                pending.movements = PendingBlockLookup { false }
                 listeners.clear()
                 registeredActions.asReversed().forEach(access::unregister)
                 registeredActions.clear()
