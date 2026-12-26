@@ -25,12 +25,14 @@ internal class PendingBlockChanges
     ) : AutoCloseable,
         PendingBlockLookup {
         private val plugin: JavaPlugin by lazy(pluginProvider::get)
+        var movements: PendingBlockLookup = PendingBlockLookup { false }
         private val pending = mutableMapOf<BlockPosition, Change>()
+        private val restorations = mutableListOf<() -> Unit>()
         private val ownedTickets = mutableSetOf<ChunkPosition>()
 
         fun contains(block: Block): Boolean = contains(block.position())
 
-        override fun contains(position: BlockPosition): Boolean = position in pending
+        override fun contains(position: BlockPosition): Boolean = position in pending || movements.contains(position)
 
         fun add(
             block: Block,
@@ -68,14 +70,33 @@ internal class PendingBlockChanges
             val positions = blocks.map(Block::position)
             val chunks = blocks.map(::chunkPosition).distinct()
             val invalid = chunks.isEmpty() || positions.toSet().size != positions.size
-            return if (invalid || positions.any { it in pending }) {
+            return if (invalid || positions.any(::contains)) {
                 null
             } else {
                 Change(positions, chunks, finish)
             }
         }
 
+        /** Roll back Paper's provisional actuator even when a failed journal already guards the position. */
+        fun restoreAfterDispatch(
+            blocks: List<Block>,
+            restore: () -> Unit,
+        ) {
+            val reserved =
+                add(blocks) {
+                    restore()
+                    true
+                }
+            if (!reserved) {
+                restorations += restore
+            }
+        }
+
         fun settle() {
+            val queued = restorations.toList()
+            restorations.clear()
+            queued.forEach { it() }
+
             if (pending.isEmpty()) {
                 return
             }
@@ -103,6 +124,7 @@ internal class PendingBlockChanges
                     chunk.world.removePluginChunkTicket(chunk.x, chunk.z, plugin)
                 }
 
+                restorations.clear()
                 ownedTickets.clear()
                 pending.clear()
             }

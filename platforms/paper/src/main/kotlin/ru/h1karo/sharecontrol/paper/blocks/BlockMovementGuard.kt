@@ -5,12 +5,13 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import io.papermc.paper.block.MovingPiston
 import org.bukkit.Material
+import org.bukkit.World
 import org.bukkit.block.Block
-import org.bukkit.block.BlockFace
-import org.bukkit.block.PistonMoveReaction
 import org.bukkit.block.data.type.Piston
 import org.bukkit.block.data.type.PistonHead
 import org.bukkit.block.data.type.TechnicalPiston
+import org.bukkit.entity.Creeper
+import org.bukkit.entity.TNTPrimed
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
@@ -22,7 +23,9 @@ import org.bukkit.event.entity.EntityExplodeEvent
 import ru.h1karo.sharecontrol.core.blocks.BlockEffectGuard
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.DestructionPlan
 import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
+import java.util.IdentityHashMap
 
 // Paper registers a separate handler for each event type and dispatch priority.
 
@@ -30,9 +33,12 @@ import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
 internal class BlockMovementGuard(
     marks: BlockMarks,
     private val pending: PendingBlockChanges,
+    private val movement: PistonMovement,
+    private val beds: BedBlockMining,
 ) : Listener {
     private val inspectBlockMark = InspectBlockMark(marks)
     private val veto = BlockEventVeto()
+    private val restorations = IdentityHashMap<BlockPistonRetractEvent, () -> Unit>()
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPistonPhysics(event: BlockPhysicsEvent) {
@@ -43,7 +49,11 @@ internal class BlockMovementGuard(
     @EventHandler(priority = EventPriority.MONITOR)
     fun finishPistonPhysicsDispatch(event: BlockPhysicsEvent) {
         val piston = extendedStickyPiston(event) ?: return
-        veto.finish(event) { permitsPistonPhysics(event.block, piston) }
+        // A later listener can attach a protected block after the initial physics decision.
+        val allowed = !event.isCancelled && permitsPistonPhysics(event.block, piston)
+        if (veto.finish(event) { allowed } && !allowed) {
+            event.isCancelled = true
+        }
     }
 
     private fun extendedStickyPiston(event: BlockPhysicsEvent): Piston? {
@@ -60,123 +70,131 @@ internal class BlockMovementGuard(
     ): Boolean {
         // Paper can retract a sticky base and head without a retract event if it cannot pull.
         // The neighbor update runs before that choice and can guard both of those positions.
-        return !shouldCancel(listOf(block, block.getRelative(piston.facing)))
+        val head = block.getRelative(piston.facing)
+        if (movement.extending(block, head) && head.type == Material.MOVING_PISTON) {
+            return true
+        }
+
+        val sameChunk = chunkPosition(block.position()) == chunkPosition(head.position())
+        return sameChunk && !shouldCancel(listOf(block, head)) && movement.safeHead(block, head)
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    fun onPistonExtend(event: BlockPistonExtendEvent) {
-        veto.apply(event) { permitsPistonExtend(event) }
-    }
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun onPistonExtend(event: BlockPistonExtendEvent) = movement.capture(event, event.blocks)
 
     @EventHandler(priority = EventPriority.MONITOR)
-    fun finishPistonExtendDispatch(event: BlockPistonExtendEvent) {
-        veto.finish(event) { permitsPistonExtend(event) }
-    }
+    fun finishPistonExtendDispatch(event: BlockPistonExtendEvent) = movement.finish(event, event.blocks)
 
-    private fun permitsPistonExtend(event: BlockPistonExtendEvent): Boolean {
-        val candidates = pistonCandidates(event.block, event.blocks, event.direction, event.direction)
-        return !shouldCancel(candidates)
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.LOWEST)
     fun onPistonRetract(event: BlockPistonRetractEvent) {
-        veto.apply(event) { permitsPistonRetract(event) }
+        captureRetraction(event)
+        if (!emptyReturn(event)) {
+            movement.capture(event, event.blocks)
+        }
     }
+
+    private fun emptyReturn(event: BlockPistonRetractEvent): Boolean =
+        event.blocks.isEmpty() && movement.extending(event.block, event.block.getRelative(event.direction))
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun finishPistonRetractDispatch(event: BlockPistonRetractEvent) {
-        veto.finish(event) { permitsPistonRetract(event) }
-    }
-
-    private fun permitsPistonRetract(event: BlockPistonRetractEvent): Boolean {
-        val moved = event.blocks.toList()
-        // Paper supplies movement direction for a pull and facing direction for an empty retract.
-        val headDirection = if (moved.isEmpty()) event.direction else event.direction.oppositeFace
-        val candidates = pistonCandidates(event.block, moved, event.direction, headDirection)
-        val allowed = !shouldCancel(candidates)
-        if (!allowed) {
-            restoreCancelledStickyRetraction(event)
+        if (!emptyReturn(event)) {
+            movement.finish(event, event.blocks)
         }
 
-        return allowed
+        restorations.remove(event)?.invoke()
     }
 
-    private fun restoreCancelledStickyRetraction(event: BlockPistonRetractEvent) {
-        // Paper's sticky retract installs a moving base and may remove the head before its veto event.
-        // The veto still prevents moving or destroying any of the blocks in the event.
+    private fun captureRetraction(event: BlockPistonRetractEvent) {
+        // Paper can finish a moving head before the veto, and replaces a sticky base as well.
         val piston = event.block
-        val moving = piston.state as? MovingPiston ?: return
-        val base = moving.movingBlock as? Piston ?: return
-        val isStickyBase = moving.isPistonHead && !moving.isExtending && base.material == Material.STICKY_PISTON
-        if (isStickyBase) {
-            queueStickyRestoration(event, moving, base)
+        val moving = piston.state as? MovingPiston
+        val base = if (moving != null) moving.movingBlock as? Piston else piston.blockData as? Piston
+        val retracting = moving != null && moving.isPistonHead && !moving.isExtending
+        val ordinary = base?.material == Material.PISTON && base.isExtended
+        if (base != null && (retracting || ordinary)) {
+            captureRestoration(event, base)
         }
     }
 
-    private fun queueStickyRestoration(
+    private fun captureRestoration(
         event: BlockPistonRetractEvent,
-        moving: MovingPiston,
         base: Piston,
     ) {
         val piston = event.block
         val head = piston.getRelative(base.facing)
-        val capturedBase = moving.blockData
+        val capturedBase = piston.blockData
         val capturedHead = head.blockData
         val restoredHead = Material.PISTON_HEAD.createBlockData() as PistonHead
         restoredHead.facing = base.facing
-        restoredHead.type = TechnicalPiston.Type.STICKY
+        if (base.material == Material.STICKY_PISTON) {
+            restoredHead.type = TechnicalPiston.Type.STICKY
+        }
+
         if (!capturedHead.material.isAir && capturedHead != restoredHead) {
             return
         }
 
         base.isExtended = true
 
-        pending.add(piston) {
-            if (event.isCancelled && piston.blockData == capturedBase && head.blockData == capturedHead) {
-                piston.setBlockData(base, false)
-                if (capturedHead.material.isAir) {
-                    head.setBlockData(restoredHead, false)
+        // Reserve only after the final movement check. Retain the actuator observed at LOWEST.
+        restorations[event] = {
+            pending.restoreAfterDispatch(listOf(piston, head)) {
+                val cancelled = event.isCancelled && piston.isChunkLoaded() && head.isChunkLoaded()
+                if (cancelled && piston.blockData == capturedBase && head.blockData == capturedHead) {
+                    piston.setBlockData(base, false)
+                    if (capturedHead.material.isAir) {
+                        head.setBlockData(restoredHead, false)
+                    }
                 }
             }
-
-            true
         }
     }
 
-    // Paper consumes the mutable block list after dispatch. A HIGHEST listener may still expand it.
-    // Use this final veto only for an otherwise accepted blast that would destroy a protected position.
+    // Paper consumes the mutable list after dispatch, including additions from HIGHEST.
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onBlockExplode(event: BlockExplodeEvent) {
-        if (shouldCancel(event.blockList().toList())) {
-            event.isCancelled = true
-        }
+        // A bed or anchor may already have consumed the source before dispatch.
+        val source = event.explodedBlockState
+        event.isCancelled =
+            if (source.type.isAir) {
+                !filterBlast(event.block.world, event.blockList())
+            } else {
+                shouldCancel(event.blockList())
+            }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onEntityExplode(event: EntityExplodeEvent) {
-        if (shouldCancel(event.blockList().toList())) {
-            event.isCancelled = true
-        }
+        val source = event.entity
+        event.isCancelled =
+            if (source is TNTPrimed || source is Creeper) {
+                !filterBlast(event.location.world, event.blockList())
+            } else {
+                shouldCancel(event.blockList())
+            }
     }
 
-    private fun pistonCandidates(
-        piston: Block,
-        moved: List<Block>,
-        movement: BlockFace,
-        head: BlockFace,
-    ): Set<Block> =
-        buildSet {
-            add(piston)
-            add(piston.getRelative(head))
-
-            // Paper also lists the blocks the piston breaks. They have no movement destination.
-            for (block in moved) {
-                add(block)
-                if (block.isChunkLoaded() && block.pistonMoveReaction != PistonMoveReaction.BREAK) {
-                    add(block.getRelative(movement))
-                }
-            }
+    private fun filterBlast(
+        world: World,
+        blocks: MutableList<Block>,
+    ): Boolean {
+        if (blocks.any { it.world != world }) {
+            return false
         }
+
+        val candidates = blocks.associate { it.position() to readCandidate(it) }
+        val plan = DestructionPlan.decide(candidates)
+        return try {
+            if (plan != null && plan.preserved.isNotEmpty()) {
+                blocks.removeIf { it.position() in plan.preserved }
+            }
+
+            plan != null
+        } catch (_: UnsupportedOperationException) {
+            false
+        }
+    }
 
     private fun shouldCancel(candidates: Iterable<Block>): Boolean =
         BlockEffectGuard.shouldCancel(
@@ -186,11 +204,21 @@ internal class BlockMovementGuard(
         )
 
     private fun readCandidate(block: Block): BlockMarkReadResult {
-        if (pending.contains(block) || !block.isChunkLoaded()) {
+        val outside = block.y !in block.world.minHeight until block.world.maxHeight
+        if (outside || pending.contains(block) || !block.isChunkLoaded()) {
             return BlockMarkReadResult.Unavailable
         }
 
-        return inspectBlockMark(block.position(), block.type.key.key)
+        // Destroying one unmarked half also destroys its counterpart outside the blast list.
+        return if (block.type == Material.WHITE_BED) {
+            when (val bed = beds.inspect(block)) {
+                BedRead.Unavailable -> BlockMarkReadResult.Unavailable
+                BedRead.Unmarked -> BlockMarkReadResult.Unmarked
+                is BedRead.Marked -> BlockMarkReadResult.Marked(bed.mark)
+            }
+        } else {
+            inspectBlockMark(block.position(), block.type.key.key)
+        }
     }
 
     private fun Block.isChunkLoaded(): Boolean = world.isChunkLoaded(x shr CHUNK_SHIFT, z shr CHUNK_SHIFT)
