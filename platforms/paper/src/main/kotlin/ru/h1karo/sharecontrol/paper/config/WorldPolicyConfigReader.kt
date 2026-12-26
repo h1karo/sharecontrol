@@ -82,17 +82,8 @@ class WorldPolicyConfigException(
 
 /** Strictly parses the versioned world-policy YAML without depending on Bukkit runtime state. */
 class WorldPolicyConfigReader {
-    @Suppress("TooGenericExceptionCaught")
     fun read(yaml: String): WorldPolicySnapshot {
-        // SnakeYAML can throw NumberFormatException for malformed explicitly tagged scalars.
-        val parsed =
-            try {
-                yamlParser().load<Any?>(yaml)
-            } catch (failure: RuntimeException) {
-                throw WorldPolicyConfigException("$", "invalid YAML: ${failure.message}", failure)
-            }
-        val root = section(parsed, "$")
-
+        val root = parseRoot(yaml)
         rejectUnknownKeys(root, ROOT_KEYS, "$")
 
         val version =
@@ -135,6 +126,21 @@ class WorldPolicyConfigReader {
         return WorldPolicySnapshot.validated(defaults, overrides, readLocaleSettings(root, yaml))
     }
 
+    @Suppress("TooGenericExceptionCaught")
+    private fun parseRoot(
+        yaml: String,
+        resolver: Resolver = Resolver(),
+    ): Map<*, *> {
+        // SnakeYAML can throw NumberFormatException for malformed explicitly tagged scalars.
+        val parsed =
+            try {
+                yamlParser(resolver).load<Any?>(yaml)
+            } catch (failure: RuntimeException) {
+                throw WorldPolicyConfigException("$", "invalid YAML: ${failure.message}", failure)
+            }
+        return section(parsed, "$")
+    }
+
     private fun readLocaleSettings(
         root: Map<*, *>,
         yaml: String,
@@ -159,7 +165,7 @@ class WorldPolicyConfigReader {
         // YAML 1.1 folds bare no into false. Re-read only locale tags with that spelling resolved as text.
         val languageTags =
             if (locales["console"] == false || locales["default"] == false) {
-                section(yamlParser(LocaleResolver).load<Map<*, *>>(yaml)["locale"], "locale")
+                section(parseRoot(yaml, LocaleResolver)["locale"], "locale")
             } else {
                 locales
             }
@@ -276,7 +282,7 @@ class WorldPolicyConfigReader {
         val LOCALE_KEYS = setOf("console", "default", "mode")
         val POLICY_KEYS = setOf("marked-block-break", "creative-materials")
 
-        fun yamlParser(resolver: Resolver = Resolver()): Yaml {
+        fun yamlParser(resolver: Resolver): Yaml {
             val options = LoaderOptions()
             options.setAllowDuplicateKeys(false)
             val dumper = DumperOptions()

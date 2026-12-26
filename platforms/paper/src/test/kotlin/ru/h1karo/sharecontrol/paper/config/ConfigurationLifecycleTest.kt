@@ -10,6 +10,7 @@ import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -104,6 +105,37 @@ internal class ConfigurationLifecycleTest {
         assertFalse(configuration.current.creativeAdmissionEnabled)
         assertTrue(diagnostics.single().startsWith("Cannot load config.yml"))
         assertTrue(diagnostics.single().contains("Creative admission is suspended in every world"))
+    }
+
+    @Test
+    fun duplicateKeysDuringNorwegianParsingRecoverAtStartupAndRejectReload(
+        @TempDir directory: Path,
+    ) {
+        val file = directory.resolve("config.yml")
+        val invalid =
+            """
+            config-version: 1
+            defaults: {}
+            worlds: {}
+            locale: {console: no, default: {no: 1, 'no': 2}}
+            """.trimIndent()
+        Files.writeString(file, invalid)
+        val active = configuration(directory)
+        active.initialize()
+        assertFalse(active.current.creativeAdmissionEnabled)
+        assertEquals(invalid, Files.readString(file))
+
+        Files.writeString(file, invalid.replace("{no: 1, 'no': 2}", "en"))
+        assertTrue(active.reload() is ReloadResult.Applied)
+        val settings = active.current
+        val messages = active.snapshot()
+        assertTrue(settings.creativeAdmissionEnabled)
+        assertEquals("no", settings.locales.console.language)
+
+        Files.writeString(file, invalid)
+        assertTrue(active.reload() is ReloadResult.Rejected)
+        assertSame(settings, active.current)
+        assertSame(messages, active.snapshot())
     }
 
     private fun configuration(directory: Path): PaperConfiguration {
