@@ -3,13 +3,14 @@
 
 package ru.h1karo.sharecontrol.paper.blocks
 
+import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import java.util.UUID
 
-/** Observes Paper 26.3's synchronous item-use completion before a later inventory change. */
+/** Paper 26.3 applies the staged debit only if dispatch left the original stack unchanged. */
 internal class BedPlacementRefund private constructor(
     private val playerId: UUID,
     private val mainHandSlot: Int?,
@@ -17,15 +18,13 @@ internal class BedPlacementRefund private constructor(
 ) {
     private val id = UUID.randomUUID()
     private val initial = liveStack.clone()
-    private var expectsDebit = false
     private var consumed = false
 
-    fun expectDebit() {
-        expectsDebit = liveStack.amount == initial.amount && liveStack.isSimilar(initial)
-    }
+    fun expectsDebit(): Boolean = liveStack == initial
 
     fun observeItemUse() {
-        consumed = expectsDebit && liveStack.amount == initial.amount - 1
+        // Physics can already have restocked the hand by the time Paper awards USE_ITEM.
+        consumed = true
     }
 
     fun enqueueIfConsumed(refunds: BedRefunds): Boolean {
@@ -36,7 +35,7 @@ internal class BedPlacementRefund private constructor(
     companion object {
         fun capture(event: BlockMultiPlaceEvent): BedPlacementRefund? {
             val stack = event.itemInHand
-            if (stack.type != Material.WHITE_BED || stack.isEmpty) {
+            if (stack.type != Material.WHITE_BED || stack.isEmpty || event.player.gameMode == GameMode.CREATIVE) {
                 return null
             }
 

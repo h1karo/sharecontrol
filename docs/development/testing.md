@@ -166,6 +166,10 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   tick-end rollback. Check both restored blocks and the queued refund while offline.
   Reconnect through Paper's player data loader, then repeat after a saved restart. Verify
   exactly one matching bed across inventory and drops, and an empty refund queue.
+- Repeat the failed placement with a stack of two beds. Restock one during the first
+  physics callback after the debit, then repeat with restocking after placement returns.
+  Expect three beds in either case. An independent decrement by a placement listener
+  that prevents Paper's debit must receive no compensation.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.

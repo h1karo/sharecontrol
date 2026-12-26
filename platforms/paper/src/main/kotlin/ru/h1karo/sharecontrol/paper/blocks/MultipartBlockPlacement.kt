@@ -38,8 +38,7 @@ internal class MultipartBlockPlacement(
 
     fun finishDispatch(event: BlockMultiPlaceEvent) {
         val refund = captures.remove(event) ?: return
-        if (!event.isCancelled && event.canBuild()) {
-            refund.expectDebit()
+        if (!event.isCancelled && event.canBuild() && refund.expectsDebit()) {
             itemUses[event.player.uniqueId] = refund
         }
     }
