@@ -29,7 +29,9 @@ A settled Spectator can view storage under ordinary server rules. Item changes s
 
 ## While a menu is open
 
-ShareControl checks the current world, [profile](player-profiles.md) and grants again when you act. This includes clicks in the lower inventory, dragging, shift-click, number keys, offhand swaps, double-click collection, Creative cloning and cursor actions. Recipe book requests in furnaces, blast furnaces and smokers require the same container access as manual insertion. A request is cancelled if the menu closes or changes, or the player changes mode or world during the event. Dropping from a shared menu requires both the menu and drop grants. Unknown Creative actions and unrecognized views are denied.
+ShareControl checks the current world, [profile](player-profiles.md) and grants again when you act. This includes clicks in the lower inventory, dragging, shift-click, number keys, offhand swaps, double-click collection, Creative cloning and cursor actions. Dropping from a shared menu requires both the menu and drop grants. Unknown Creative actions and unrecognized views are denied.
+
+Recipe book requests in furnaces, blast furnaces and smokers require the same container access as manual insertion. ShareControl records the open menu, game mode and world when it first receives the recipe request. It cancels the request if that menu closes or any of those values differ at the final check. Paper does not identify the original menu if another plugin replaced it before ShareControl received the event.
 
 A denied transaction leaves the slots and cursor untouched. A denied shared transaction schedules the same view to close on the next tick. Changing worlds also invalidates a shared view. If the cursor and temporary inputs might overflow Creative storage on close, ShareControl queues them for the owning profile. They return when that profile has room. A replacement menu stays open. While a profile is unavailable, even an explicit grant cannot move items.
 
