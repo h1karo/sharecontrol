@@ -222,17 +222,16 @@ internal class ProfileModeListener(
         player.clearActiveItem()
 
         forcedSurvival += player
-        val vetoed =
-            try {
-                if (joining) {
-                    !applyLoginMode(player, GameMode.SURVIVAL)
-                } else {
-                    player.gameMode = GameMode.SURVIVAL
-                    false
-                }
-            } finally {
-                forcedSurvival.remove(player)
+        var vetoed = false
+        try {
+            if (joining) {
+                vetoed = !applyLoginMode(player, GameMode.SURVIVAL)
+            } else {
+                player.gameMode = GameMode.SURVIVAL
             }
+        } finally {
+            forcedSurvival.remove(player)
+        }
 
         val refused = vetoed && admission.refuseDeniedCreative(player)
         if (!refused && settings.restrictsCreative(player)) {
