@@ -16,7 +16,9 @@ import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
@@ -44,12 +46,20 @@ internal class ConfigurationReloadTest {
         active.initialize()
         val root = injector.getInstance(RootCommand::class.java)
         val spanish = dataDirectory.resolve("locales/es.properties")
-        Files.writeString(spanish, "base.version=Versión {version}.\n")
+        Files.writeString(
+            spanish,
+            """
+            base.version=Versión {version}.
+            config.reloaded-with-warnings=Avisos {warnings}
+            config.reload-rejected=Error {reason}
+            """.trimIndent(),
+        )
         Files.writeString(yaml, settings(mode = "force", breakPolicy = "dismantle-without-rewards", default = "es"))
 
-        val allowed = RecordingContext(RELOAD_PERMISSION, "sharecontrol.command.version")
+        val messages = injector.getInstance(MessageService::class.java)
+        val allowed = RecordingContext(messages, RELOAD_PERMISSION, "sharecontrol.command.version")
         assertTrue(root.execute(allowed, listOf("reload")))
-        assertTrue(allowed.replies.last().contains("translation warnings"))
+        assertTrue(allowed.replies.last().startsWith("Avisos "))
         assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, active.current.resolve("world").markedBlockBreak)
         assertTrue(root.execute(allowed, listOf("version")))
         assertEquals("Versión test-build.", allowed.replies.last())
@@ -60,6 +70,7 @@ internal class ConfigurationReloadTest {
         Files.writeString(yaml, settings(mode = "forced", breakPolicy = "protect", default = "es"))
 
         assertTrue(root.execute(allowed, listOf("reload")))
+        assertTrue(allowed.replies.last().startsWith("Error "))
         assertTrue(allowed.replies.last().contains("locale.mode"))
         assertSame(previousSettings, active.current)
         assertSame(previousMessages, active.snapshot())
@@ -67,7 +78,7 @@ internal class ConfigurationReloadTest {
         assertEquals("Versión test-build.", allowed.replies.last())
 
         Files.writeString(yaml, settings(mode = "force", breakPolicy = "protect", default = "es"))
-        val denied = RecordingContext()
+        val denied = RecordingContext(messages)
         assertTrue(root.execute(denied, listOf("reload")))
         assertEquals(listOf(RELOAD_PERMISSION), denied.checkedPermissions)
         assertTrue(denied.replies.single().startsWith("[ShareControl]"))
@@ -103,9 +114,10 @@ internal class ConfigurationReloadTest {
         """.trimIndent()
 
     private class RecordingContext(
+        private val messages: MessageService,
         private vararg val permissions: String,
     ) : CommandContext {
-        override val locale: Locale = Locale.ENGLISH
+        private val locale: Locale = Locale.ENGLISH
         val checkedPermissions = mutableListOf<String>()
         val replies = mutableListOf<String>()
 
@@ -114,8 +126,8 @@ internal class ConfigurationReloadTest {
             return permission in permissions
         }
 
-        override fun reply(message: String) {
-            replies += message
+        override fun reply(message: Message) {
+            replies += messages.resolve(message, locale).plainText()
         }
     }
 

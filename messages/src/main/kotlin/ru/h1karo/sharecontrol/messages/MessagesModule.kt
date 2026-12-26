@@ -23,8 +23,4 @@ class MessagesModule : AbstractModule() {
     @Singleton
     @JvmSuppressWildcards
     internal fun provideMessageService(snapshots: MessageSnapshotProvider): MessageService = MessageService(snapshots)
-
-    @Provides
-    @Singleton
-    fun provideCommandAuthorizer(messages: MessageService): CommandAuthorizer = CommandAuthorizer(messages)
 }

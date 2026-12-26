@@ -11,6 +11,5 @@ kotlin {
 
 dependencies {
     implementation(libs.guice)
-    implementation(project(":command-api"))
     implementation(project(":runtime-api"))
 }

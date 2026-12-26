@@ -30,17 +30,17 @@ The current project set contains `:core`, `:command-api`, `:runtime-api`, `:mess
 | --- | --- |
 | `:core` | Owns world identity, block policies, material eligibility and action permission contracts. Later gameplay features add storage contracts and operation results. Its runtime dependencies stay within Kotlin and the JDK. |
 | `:paper` | Implemented composition root and Paper adapter. The entry point installs platform, command, and lifecycle modules, starts `PluginRuntime`, and stops it at shutdown. `PaperModule` binds the plugin and server. Paper also owns platform command registration, sender adaptation, permission lookup, event conversion, configuration, world access, PDC codecs, message delivery, and server-thread scheduling as those features are added. |
-| `:command-api` | Implemented shared command contracts and `/sc` root dispatcher in `ru.h1karo.sharecontrol.command`. `CommandBranch` describes a feature-owned branch. `CommandContext` carries the sender locale, permission check, and reply operation. `CommandsModule` gathers branches by name. Paper registers the root command only when at least one branch is contributed. |
+| `:command-api` | Implemented shared command contracts and `/sc` root dispatcher in `ru.h1karo.sharecontrol.command`. `CommandBranch` describes a feature-owned branch. `CommandContext` checks permissions and accepts `Message` replies. `CommandAuthorizer` sends a denial before protected work can start. `CommandsModule` gathers branches by name. Paper registers the root command only when at least one branch is contributed. |
 | `:runtime-api` | Implemented lifecycle contract and coordinator in `ru.h1karo.sharecontrol.runtime`. `RuntimeModule` gathers stage and provider bindings for `LifecycleComponent` contributions and provides `PluginRuntime`. The coordinator resolves each provider at its stage and stops the successfully started instances in reverse completion order on disable or a later resolution or startup failure. Components in the same stage are independent. A component that fails during its own `start` releases resources it acquired before throwing. |
 | `:updates` | Owns release metadata, compatible artifact selection, the GitHub release client, and `UpdatesModule`. The module registers its command and lifecycle component and provides their shared check service. The service owns background requests for this enablement. |
-| `:messages` | Loads and validates contributed catalogs at startup, selects a locale per recipient and renders literal arguments according to cause and channel. |
+| `:messages` | Loads and validates contributed catalogs at startup, selects a template per recipient, determines the prefix and renders plain log text. |
 
 The implemented dependency graph is:
 
 ```text
-:command-api -> Guice
+:command-api -> :messages (API), Guice
 :runtime-api -> Guice
-:messages -> :command-api, :runtime-api, Guice
+:messages -> :runtime-api, Guice
 :updates -> :messages, :command-api, :runtime-api, Gson, Guice
 :paper -> :messages, :core, :command-api, :runtime-api, :updates, Guice, Paper API
 ```
@@ -66,13 +66,15 @@ The `:core` project includes the `access`, `blocks`, and `context` packages. Wor
 
 The first gameplay milestone exposes `/sc inspect` through Paper and the shared root dispatcher. Paper checks `sharecontrol.command.inspect` before looking up the player's crosshair target or reading the mark. The command passes the block's world, position, and material to the inspection operation. Its result distinguishes a mark, no mark, a material mismatch, and unavailable data. The platform also handles the no-player and no-target cases.
 
-`/sc update check` checks `sharecontrol.command.update-check` before obtaining the server environment or requesting a check. The feature renders the result for the captured sender locale and delivers it through the command context.
+`/sc update check` checks `sharecontrol.command.update-check` before obtaining the server environment or requesting a check. The feature passes a message key and literal values back through the command context when the check completes.
 
 As gameplay is implemented, the permission catalog in `:core` names actions and their defaults. Paper resolves the actual grant through `CommandContext` or its event adapter. Check permission before target lookup, state reads, cache access, or any service with side effects. Inspection, mark editing, protected-break bypass, update checks, and update notifications have separate permissions. A denied command returns a typed result for the required denial formatting. Its operation remains uncalled.
 
 ## Messages and output
 
-The current `CommandContext` exposes the sender locale and accepts an already-formatted `String` reply. Paper captures a player's locale, identifies non-player senders for console locale selection, and schedules off-thread replies through Paper after checking that the plugin and player are still available. The renderer resolves legacy color codes in template text before inserting literal arguments. Paper delivers chat and action-bar output as styled Adventure components. Each feature maps its outcomes to its own catalog. The command contracts are independent of rendering.
+`CommandContext.reply(Message)` carries the feature key, named arguments, cause and channel. Paper schedules off-thread replies on the server thread and checks the plugin session and recipient before delivery. Only then does it read the player's current locale and resolve the message against the active catalog. A successful reload therefore uses the new translation for its own reply. A rejected reload retains the previous translation.
+
+For chat, action bars and broadcasts, Paper normalizes catalog formatting codes and deserializes the template with Adventure. It replaces named arguments in one pass over the styled component tree. Values inherit the surrounding style and remain literal. The shared `:messages` module strips template formatting for logs and preserves raw values.
 
 Select the installed language once per recipient using the configured mode, client locale and player default. Console and service logs use the configured console language. A defective entry in the selected file falls back directly to packaged English. Broadcasts resolve each recipient separately.
 

@@ -8,18 +8,17 @@ import com.google.inject.Provider
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.multibindings.ProvidesIntoMap
 import com.google.inject.multibindings.StringMapKey
+import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.PermissionSender
-import ru.h1karo.sharecontrol.messages.CommandAuthorizer
 import ru.h1karo.sharecontrol.messages.LocaleApprovalScope
 import ru.h1karo.sharecontrol.messages.LocaleMaintenance
 import ru.h1karo.sharecontrol.messages.LocaleMaintenanceMessages
 import ru.h1karo.sharecontrol.messages.LocaleReportLine
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.messages.MessageService
 
 internal class LocaleCommandsModule : AbstractModule() {
     override fun configure() {
@@ -38,7 +37,6 @@ internal class LocaleCommandsModule : AbstractModule() {
     @StringMapKey("locale")
     fun locale(
         maintenance: Provider<LocaleMaintenance>,
-        messages: MessageService,
         authorizer: CommandAuthorizer,
     ): CommandBranch =
         CommandBranch { context, arguments ->
@@ -47,7 +45,7 @@ internal class LocaleCommandsModule : AbstractModule() {
             authorizer.authorize(context, operation.permission.node, BaseMessages.denied()) {
                 for (line in action(maintenance.get())) {
                     val message = Message(LocaleMaintenanceMessages.domain.name, line.key, line.arguments)
-                    context.reply(messages.render(message, context.locale).text)
+                    context.reply(message)
                 }
             }
             true

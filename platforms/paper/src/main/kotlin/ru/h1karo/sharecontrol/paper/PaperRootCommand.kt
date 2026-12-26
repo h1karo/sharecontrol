@@ -13,9 +13,8 @@ import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
-import ru.h1karo.sharecontrol.messages.MessageChannel
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.messages.RenderedMessage
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.blocks.isVanillaOre
 import ru.h1karo.sharecontrol.paper.blocks.position
@@ -44,12 +43,12 @@ internal class PaperRootCommand(
         }
 
         val sender = commandSourceStack.sender
-        val context = PaperCommandContext(plugin, sender, access, ::isActive)
+        val context = PaperCommandContext(plugin, sender, access, messages, ::isActive)
         val handled = rootCommand.execute(context, args.toList())
 
         if (!handled) {
             val branches = rootCommand.branchNames.sorted().joinToString("|")
-            context.reply(messages.render(BaseMessages.usage(branches), context.locale).text)
+            context.reply(BaseMessages.usage(branches))
         }
     }
 
@@ -74,11 +73,9 @@ private class PaperCommandContext(
     private val plugin: JavaPlugin,
     private val sender: CommandSender,
     private val access: PaperAccess,
+    private val messages: MessageService,
     private val canDeliver: () -> Boolean,
 ) : BlockCommandContext {
-    override val locale: Locale?
-        get() = sender.messageLocale()
-
     override fun hasPermission(permission: String): Boolean = access.hasCommandPermission(sender, permission)
 
     override fun findBlockTarget(): BlockCommandTarget {
@@ -99,11 +96,7 @@ private class PaperCommandContext(
         }
     }
 
-    override fun reply(message: String) = deliver { message }
-
-    override fun replyLocalized(message: (Locale?) -> String) = deliver { message(locale) }
-
-    private fun deliver(message: () -> String) {
+    override fun reply(message: Message) {
         if (!canDeliver()) {
             return
         }
@@ -112,24 +105,32 @@ private class PaperCommandContext(
             sendIfAvailable(message)
         } else {
             try {
-                plugin.server.scheduler.runTask(plugin, Runnable { sendIfAvailable(message) })
+                plugin.server.scheduler.runTask(plugin, deferredReply(message, ::sendIfAvailable))
             } catch (_: IllegalPluginAccessException) {
                 // A shutdown may begin after the enabled check and before scheduling.
             }
         }
     }
 
-    private fun sendIfAvailable(message: () -> String) {
+    private fun sendIfAvailable(message: Message) {
         val senderDisconnected = sender is Player && !sender.isConnected
 
         if (!canDeliver() || senderDisconnected) {
             return
         }
 
-        deliverMessage(RenderedMessage(message(), MessageChannel.CHAT), sender, plugin.logger)
+        deliverMessage(messages.resolve(message, sender.messageLocale()), sender, plugin.logger)
     }
 
     private companion object {
         const val BLOCK_COMMAND_REACH = 5
     }
+}
+
+internal fun deferredReply(
+    message: Message,
+    deliver: (Message) -> Unit,
+): Runnable {
+    val queued = message.copy(arguments = message.arguments.toMap())
+    return Runnable { deliver(queued) }
 }

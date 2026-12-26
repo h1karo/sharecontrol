@@ -74,6 +74,6 @@ internal class UpdatesLifecycle
 
         private fun renderLog(message: Message): String {
             val logMessage = message.copy(channel = MessageChannel.LOG)
-            return messages.render(logMessage, null).text
+            return messages.resolve(logMessage, null).plainText()
         }
     }
