@@ -1,0 +1,157 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.event.restrictions.transfer
+
+import com.google.inject.Inject
+import io.papermc.paper.event.player.PlayerChangeBeaconEffectEvent
+import io.papermc.paper.event.player.PlayerPurchaseEvent
+import org.bukkit.World
+import org.bukkit.entity.Player
+import org.bukkit.event.Cancellable
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.inventory.InventoryClickEvent
+import org.bukkit.event.inventory.InventoryDragEvent
+import org.bukkit.event.inventory.InventoryOpenEvent
+import org.bukkit.event.inventory.TradeSelectEvent
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerTakeLecternBookEvent
+import org.bukkit.inventory.InventoryView
+import org.bukkit.plugin.java.JavaPlugin
+import org.bukkit.scheduler.BukkitTask
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Endpoint
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
+import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
+import ru.h1karo.sharecontrol.paper.delivery.messageLocale
+import java.util.IdentityHashMap
+import java.util.UUID
+import java.util.WeakHashMap
+
+// Paper dispatches menu buttons independently of clicks and drags.
+@Suppress("TooManyFunctions")
+internal class MenuListener
+    @Inject
+    constructor(
+        private val plugin: JavaPlugin,
+        private val access: TransferAccess,
+        private val messages: MessageService,
+    ) : Listener {
+        private val opening = IdentityHashMap<InventoryOpenEvent, World>()
+        private val openedIn = WeakHashMap<InventoryView, UUID>()
+        private val closing = IdentityHashMap<InventoryView, BukkitTask>()
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        fun beginOpen(event: InventoryOpenEvent) {
+            opening[event] = event.player.world
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onOpen(event: InventoryOpenEvent) {
+            val original = opening.remove(event)
+            val player = event.player as? Player ?: return
+            val view = event.view
+            val transfer = Transfer(Endpoint.PERSONAL, view.endpoint(), Operation.OPEN)
+            if (event.isCancelled) {
+                return
+            }
+
+            val stale = original !== player.world
+            if (stale || access.decide(player, transfer, view.otherPlayer()) != TransferDecision.ALLOW) {
+                event.isCancelled = true
+                deliverMessage(messages.resolve(transferDenied, player.messageLocale()), player, plugin.logger)
+            } else {
+                openedIn[view] = player.world.uid
+                closing.remove(view)?.cancel()
+            }
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onClick(event: InventoryClickEvent) {
+            checkMenu(event.view, event, event.transfer())
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onDrag(event: InventoryDragEvent) {
+            val target = event.view.endpoint()
+            checkMenu(event.view, event, Transfer(Endpoint.PERSONAL, target, Operation.DRAG))
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onSelect(event: TradeSelectEvent) {
+            checkMenu(event.view, event, Transfer(Endpoint.PERSONAL, Endpoint.MERCHANT, Operation.CLICK))
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onPurchase(event: PlayerPurchaseEvent) {
+            val transfer = Transfer(Endpoint.MERCHANT, Endpoint.PERSONAL, Operation.CLICK)
+            checkMenu(event.player.openInventory, event, transfer)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onBeacon(event: PlayerChangeBeaconEffectEvent) {
+            val transfer = Transfer(Endpoint.PERSONAL, Endpoint.CONTAINER, Operation.CLICK)
+            checkMenu(event.player.openInventory, event, transfer)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onTakeBook(event: PlayerTakeLecternBookEvent) {
+            val transfer = Transfer(Endpoint.CONTAINER, Endpoint.PERSONAL, Operation.CLICK)
+            checkMenu(event.player.openInventory, event, transfer)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onWorldChange(event: PlayerChangedWorldEvent) {
+            val player = event.player
+            val view = player.openInventory
+            // Another world-change listener may already have opened a replacement at the destination.
+            if (view.endpoint() != Endpoint.PERSONAL && openedIn[view] != player.world.uid) {
+                closeLater(player, view)
+            }
+        }
+
+        private fun checkMenu(
+            view: InventoryView,
+            event: Cancellable,
+            transfer: Transfer,
+        ) {
+            val player = view.player as? Player ?: return
+            val stale = openedIn[view]?.let { it != player.world.uid } == true
+            val denied = stale || access.decide(player, transfer, view.otherPlayer()) != TransferDecision.ALLOW
+            if (denied || player.openInventory !== view || view in closing) {
+                event.isCancelled = true
+                if (view.endpoint() != Endpoint.PERSONAL && player.openInventory === view) {
+                    closeLater(player, view)
+                }
+            }
+        }
+
+        private fun closeLater(
+            player: Player,
+            view: InventoryView,
+        ) {
+            if (view !in closing) {
+                closing[view] =
+                    plugin.server.scheduler.runTask(
+                        plugin,
+                        Runnable {
+                            closing.remove(view)
+                            if (player.isOnline && player.openInventory === view) {
+                                player.closeInventory()
+                            }
+                        },
+                    )
+            }
+        }
+
+        fun clear() {
+            opening.clear()
+            openedIn.clear()
+            closing.values.forEach(BukkitTask::cancel)
+            closing.clear()
+        }
+    }

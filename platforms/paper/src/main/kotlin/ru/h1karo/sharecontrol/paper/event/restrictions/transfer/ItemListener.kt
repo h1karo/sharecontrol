@@ -1,0 +1,142 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.event.restrictions.transfer
+
+import com.google.inject.Inject
+import org.bukkit.GameMode
+import org.bukkit.entity.Player
+import org.bukkit.event.Cancellable
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.entity.EntityPickupItemEvent
+import org.bukkit.event.entity.PlayerDeathEvent
+import org.bukkit.event.inventory.InventoryCloseEvent
+import org.bukkit.event.player.PlayerAttemptPickupItemEvent
+import org.bukkit.event.player.PlayerDropItemEvent
+import org.bukkit.event.player.PlayerPickupArrowEvent
+import org.bukkit.event.server.PluginDisableEvent
+import org.bukkit.inventory.InventoryView
+import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.core.profiles.ProfileMode
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Endpoint
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
+import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileTemporaryItems
+import ru.h1karo.sharecontrol.paper.event.profiles.TemporaryProfileInventory
+import java.util.logging.Level
+
+internal class ItemListener
+    @Inject
+    constructor(
+        private val access: TransferAccess,
+        private val temporary: ProfileTemporaryItems,
+        private val plugin: JavaPlugin,
+    ) : Listener {
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+        fun onDrop(event: PlayerDropItemEvent) {
+            val drop = Transfer(Endpoint.PERSONAL, Endpoint.GROUND, Operation.DROP)
+            if (access.decide(event.player, drop) != TransferDecision.ALLOW) {
+                event.isCancelled = true
+            }
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+        fun onAttempt(event: PlayerAttemptPickupItemEvent) {
+            pickup(event.player, event)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+        fun onPickup(event: EntityPickupItemEvent) {
+            pickup(event.entity as? Player ?: return, event)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+        fun onArrow(event: PlayerPickupArrowEvent) {
+            pickup(event.player, event)
+        }
+
+        private fun pickup(
+            player: Player,
+            event: Cancellable,
+        ) {
+            val pickup = Transfer(Endpoint.GROUND, Endpoint.PERSONAL, Operation.PICKUP)
+            if (access.decide(player, pickup) != TransferDecision.ALLOW) {
+                event.isCancelled = true
+            }
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onClose(event: InventoryCloseEvent) {
+            val player = event.player as? Player ?: return
+            if (retainOverflow(player, event.view)) {
+                temporary.schedule(player)
+            }
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onDisable(event: PluginDisableEvent) {
+            if (event.plugin === plugin && plugin.server.isStopping) {
+                for (player in plugin.server.onlinePlayers) {
+                    retainOverflow(player, player.openInventory)
+                }
+            }
+        }
+
+        private fun retainOverflow(
+            player: Player,
+            view: InventoryView,
+        ): Boolean {
+            val personal = Transfer(Endpoint.PERSONAL, Endpoint.PERSONAL, Operation.CLICK)
+            if (player.gameMode != GameMode.CREATIVE || access.decide(player, personal) != TransferDecision.ALLOW) {
+                return false
+            }
+
+            // Count each stack independently. If a merge is necessary, let the profile queue do it safely.
+            val inventory = player.inventory
+            val inputs = TemporaryProfileInventory(view).items
+            val slots =
+                inputs.sumOf { item ->
+                    val limit = minOf(inventory.maxStackSize, item.maxStackSize)
+                    1 + (item.amount - 1) / limit
+                }
+            val space = inventory.storageContents.count { it == null || it.isEmpty }
+            return slots > space && temporary.retain(player, ProfileMode.CREATIVE, view)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+        fun onDeath(event: PlayerDeathEvent) {
+            // ProfileDeathListener owns preservation and recovery while the profile is blocked.
+            val death = Transfer(Endpoint.PERSONAL, Endpoint.GROUND, Operation.DEATH)
+            if (access.decide(event.entity, death) == TransferDecision.SUPPRESS_REWARDS) {
+                event.drops.clear()
+                event.setShouldDropExperience(false)
+                event.droppedExp = 0
+                if (!settleInputs(event)) {
+                    event.isCancelled = true
+                }
+            }
+        }
+
+        // Paper can close the menu after dispatch and drop the cursor separately from the death drops.
+        @Suppress("TooGenericExceptionCaught")
+        private fun settleInputs(event: PlayerDeathEvent): Boolean {
+            val player = event.entity
+            if (event.keepInventory) {
+                return temporary.retain(player, ProfileMode.CREATIVE)
+            }
+
+            return try {
+                TemporaryProfileInventory(player.openInventory).clearAnd {
+                    // With keepInventory off, the player's temporary inputs perish with the inventory.
+                }
+                true
+            } catch (failure: RuntimeException) {
+                val message = "Could not clear Creative death inputs for ${player.uniqueId}"
+                plugin.logger.log(Level.WARNING, message, failure)
+                false
+            }
+        }
+    }

@@ -1,6 +1,21 @@
-# Container access
+# Container access and item transfers
 
-Planned for the profile and transfer milestone. [Release criteria](../release/criteria.md#profile-and-transfer-gate)
+A Creative player needs an explicit grant for each transfer below. All six permissions default to false, including for operators. A grant lets the action proceed through ordinary Paper and plugin checks. A cancellation still applies.
+
+| Permission | Creative action |
+| --- | --- |
+| `sharecontrol.creative.container` | Open and use the shared storage and block menus listed below |
+| `sharecontrol.creative.trade` | Open a merchant, select a trade and buy items |
+| `sharecontrol.creative.transfer` | Exchange items through another player's inventory |
+| `sharecontrol.creative.equipment` | Use a horse equipment menu |
+| `sharecontrol.creative.drop` | Drop items into the world |
+| `sharecontrol.creative.pickup` | Pick up items and arrows |
+
+The container grant can make Creative resources available to Survival players. It includes chests, trapped chests, ender chests, barrels, shulker boxes, hoppers, dispensers, droppers, crafters, furnaces, blast furnaces, smokers, brewing stands, beacons and lecterns. Vehicle storage includes chest and hopper minecarts and chest boats. The rule covers player input through these menus. Automatic transfers and machine output are separate actions.
+
+Direct exchanges require a usable profile for both players in the same world. Each Creative participant needs the transfer grant, even when the Survival player opens the view. The standard Paper player view exposes four rows of storage. It does not expose the other player’s equipment. Rearranging your own equipment within your profile needs neither grant. Mixed pack animal equipment and chest views are unsupported in Creative. ShareControl does not provide a command to open someone else's inventory or manage custom trade plugins.
+
+The lectern rule covers opening a lectern that already holds a book and taking that book. Placing a book on an empty lectern is a separate direct interaction.
 
 ## Opening a chest
 
@@ -10,4 +25,14 @@ Planned for the profile and transfer milestone. [Release criteria](../release/cr
 | Creative, with the bypass | Allow the open attempt to proceed through the usual server and plugin checks. |
 | Survival | Leave the open attempt to the usual server and plugin checks. |
 
-Verify all three cases under the [profile and transfer gate](../release/criteria.md#profile-and-transfer-gate).
+## While a menu is open
+
+ShareControl checks the current world, [profile](player-profiles.md) and grants again when you act. This includes clicks in the lower inventory, dragging, shift-click, number keys, offhand swaps, double-click collection, Creative cloning and cursor actions. Dropping from a shared menu requires both the menu and drop grants. Unknown Creative actions and unrecognized views are denied.
+
+A denied transaction leaves the slots and cursor untouched. A denied shared transaction schedules the same view to close on the next tick. Changing worlds also invalidates a shared view. If the cursor and temporary inputs might overflow Creative storage on close, ShareControl queues them for the owning profile. They return when that profile has room. A replacement menu stays open. While a profile is unavailable, even an explicit grant cannot move items.
+
+## Death
+
+With a usable Creative profile, death releases no inventory items or experience orbs even with the drop grant. The world's `keepInventory` setting still determines whether the player keeps the inventory, cursor and temporary inputs. With the setting enabled, temporary items return through the Creative profile queue. Ordinary Survival and Adventure deaths follow server rules. [Protected death and profile recovery](player-profiles.md) take precedence while a profile is blocked.
+
+See the [profile and transfer gate](../release/criteria.md#profile-and-transfer-gate) for verification.
