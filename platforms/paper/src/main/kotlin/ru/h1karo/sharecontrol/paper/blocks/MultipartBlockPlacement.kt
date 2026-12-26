@@ -123,6 +123,10 @@ internal class MultipartBlockPlacement(
 
             if (rollbackReason == null) {
                 rollbackReason = reason
+                if (refund != null) {
+                    val reference = "Bed rollback ${refund.id} for ${event.player.uniqueId}"
+                    messages.logger.warning("$reference at ${snapshot.marks.keys} ($reason).")
+                }
                 if (reason == BlockMarkBatchRejection.UNAVAILABLE && event.player.isConnected) {
                     messages.sendNotice(event.player, RulesMessages.markUnavailable())
                 }

@@ -224,7 +224,7 @@ internal class BedPlacementRefund private constructor(
     private val debitItem: ItemStack,
     private val earlyDebit: Boolean,
 ) {
-    private val id = UUID.randomUUID()
+    val id: UUID = UUID.randomUUID()
     private var debit: PendingBedRefund? = null
     private var queued = false
     private var owner: ProfileMode? = null
