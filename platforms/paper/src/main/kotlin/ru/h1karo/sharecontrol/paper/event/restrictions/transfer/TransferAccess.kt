@@ -65,11 +65,8 @@ internal class TransferAccess
                 return false
             }
 
-            if (!state.usableProfile && !viewing) {
-                return false
-            }
-
-            return state.activeMode == player.gameMode.profileMode() && admits(player, state)
+            val usable = state.usableProfile || viewing
+            return usable && state.activeMode == player.gameMode.profileMode() && admits(player, state)
         }
 
         private fun admits(

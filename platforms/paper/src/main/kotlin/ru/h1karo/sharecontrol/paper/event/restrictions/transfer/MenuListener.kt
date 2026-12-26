@@ -14,11 +14,13 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.inventory.InventoryClickEvent
+import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.inventory.TradeSelectEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTakeLecternBookEvent
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.MerchantInventory
@@ -76,6 +78,17 @@ internal class MenuListener
                     crafters += view
                 }
             }
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onClose(event: InventoryCloseEvent) {
+            crafters.remove(event.view)
+            closing.remove(event.view)?.cancel()
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onQuit(event: PlayerQuitEvent) {
+            crafters.removeIf { it.player === event.player }
         }
 
         // Paper has no event for toggling an empty crafter slot. Limit stale access between transactions.
@@ -142,7 +155,8 @@ internal class MenuListener
         @EventHandler(priority = EventPriority.LOWEST)
         fun beginTakeBook(event: PlayerTakeLecternBookEvent) {
             val view = event.player.openInventory
-            if (view.type == InventoryType.LECTERN && view.topInventory.location?.block == event.lectern.block) {
+            val source = event.lectern?.block ?: return
+            if (view.type == InventoryType.LECTERN && view.topInventory.location?.block == source) {
                 buttons[event] = view
             }
         }

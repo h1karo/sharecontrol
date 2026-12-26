@@ -90,6 +90,11 @@ data class TransferRequest(
             profile.activeMode == ProfileMode.SURVIVAL -> TransferDecision.ALLOW
             profile.activeMode == ProfileMode.ADVENTURE -> TransferDecision.ALLOW
             profile.activeMode != ProfileMode.CREATIVE || !admitsCreative -> TransferDecision.DENY
+            else -> decideCreative()
+        }
+
+    private fun decideCreative(): TransferDecision =
+        when {
             transfer.operation == Operation.DEATH -> TransferDecision.SUPPRESS_REWARDS
             transfer.operation == Operation.UNKNOWN -> TransferDecision.DENY
             transfer.source == Endpoint.UNKNOWN || transfer.destination == Endpoint.UNKNOWN -> TransferDecision.DENY
