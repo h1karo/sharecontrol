@@ -8,7 +8,7 @@ test -z "$(ls -A .)"
 test -f "$CANDIDATE"
 test -x "$ACTOR"
 test -f "$EULA"
-echo '2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364  /paper-dist/paper.jar' | sha256sum -c -
+source "$src/../environment.sh"
 sha256sum "$CANDIDATE"
 mkdir classes server
 cp -R /paper-dist/{paper.jar,libraries,cache,versions} server/
@@ -33,6 +33,7 @@ force-gamemode=false
 gamemode=survival
 level-name=bed-qualification
 level-type=minecraft:flat
+generator-settings={"layers":[{"height":1,"block":"minecraft:bedrock"},{"height":2,"block":"minecraft:dirt"},{"height":1,"block":"minecraft:grass_block"}],"biome":"minecraft:plains"}
 generate-structures=false
 view-distance=2
 simulation-distance=2
@@ -58,6 +59,7 @@ rc=0
 wait "$actor_pid" || rc=$?
 [[ "$rc" != 124 ]] || { cat ../actor.log; exit 1; }
 grep -Fq 'BED PASS veto and ordinary cross-chunk placement' ../server.log || { tail -100 ../server.log; exit 1; }
+check_server_log ../server.log
 grep -q 'Disabling ShareControl' ../server.log
 grep -q 'All RegionFile I/O tasks to complete' ../server.log
 grep -E 'Running Java|Paper version|BED (EVENT|FIXTURE|PASS)|ShareControl.*(Enabling|Disabling)' ../server.log

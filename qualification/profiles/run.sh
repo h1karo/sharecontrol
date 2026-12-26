@@ -8,7 +8,7 @@ test -f "$CANDIDATE"
 test -x "$ACTOR"
 test -f "$EULA"
 test -z "$(ls -A .)"
-echo '2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364  /paper-dist/paper.jar' | sha256sum -c -
+source "$src/../environment.sh"
 sha256sum "$CANDIDATE"
 mkdir classes server
 cp -R /paper-dist/{paper.jar,libraries,cache,versions} server/
@@ -40,6 +40,7 @@ force-gamemode=false
 gamemode=creative
 level-name=profile14
 level-type=minecraft:flat
+generator-settings={"layers":[{"height":1,"block":"minecraft:bedrock"},{"height":2,"block":"minecraft:dirt"},{"height":1,"block":"minecraft:grass_block"}],"biome":"minecraft:plains"}
 generate-structures=false
 view-distance=2
 simulation-distance=2
@@ -77,6 +78,7 @@ for phase in first source target dual spectator none rejoin worldonly cancelkick
     wait "$actor_pid" || rc=$?
     [[ "$rc" != 124 ]] || { cat "../actor-$phase.log"; exit 1; }
     grep -Fq "PROFILE PASS $phase" "$log" || { tail -100 "$log"; exit 1; }
+    check_server_log "$log"
     grep -q 'Disabling ShareControl' "$log"
     grep -q 'All RegionFile I/O tasks to complete' "$log"
     grep -E 'Running Java|Paper version|PROFILE (PASS|INPUT)|ShareControl.*(Enabling|Disabling)' "$log"
@@ -90,6 +92,7 @@ for stage in hold credit reload; do
     cmp plugins/ShareControl.jar "$CANDIDATE"
     timeout --kill-after=5s 160s java -Xmx1G -Dterminal.jline=false -Dprobe.stage="$stage" -jar paper.jar --nogui > "../credit-$stage.log" 2>&1 || { tail -80 "../credit-$stage.log"; exit 1; }
     grep -Fq "PROBE PASS $stage" "../credit-$stage.log" || { tail -100 "../credit-$stage.log"; exit 1; }
+    check_server_log "../credit-$stage.log"
     grep -q 'Disabling ShareControl' "../credit-$stage.log"
     grep -q 'All RegionFile I/O tasks to complete' "../credit-$stage.log"
     grep -E 'Running Java|Paper version|PROBE (PASS|OK)|ShareControl.*(Enabling|Disabling)' "../credit-$stage.log"

@@ -9,7 +9,10 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.List;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
@@ -62,6 +65,8 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
     private int benchmarkOrdinaryBytes;
     private int benchmarkDenseBytes;
     private long benchmarkMarks;
+    private int stableDenseBytes;
+    private Map<String, String> stableDenseMarks;
     private Block watchedBlastA;
     private Block watchedBlastB;
     private boolean mixedBlast;
@@ -79,6 +84,7 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
     private byte[] originalMark;
     private int unload32;
     private int unload33;
+    private int unload35;
 
     @Override public void onEnable() {
         world = Bukkit.getWorlds().getFirst();
@@ -247,6 +253,7 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
         }
         if (z == 32 && x == 32) unload32++;
         if (z == 32 && x == 33) unload33++;
+        if (z == 32 && x == 35) unload35++;
     }
 
     private int diamonds(Player player) {
@@ -433,8 +440,15 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
             Location eye = new Location(world, 4101.5, 199, 4101);
             eye.setDirection(ore(5).getLocation().add(.5,.5,.5).toVector()
                 .subtract(eye.clone().add(0, miner.getEyeHeight(), 0).toVector()));
-            miner.teleport(eye);
-            check(miner.performCommand("sc inspect"), "inspect command dispatched for persisted mark");
+            check(miner.teleport(eye), "miner aimed at persisted mark");
+            check(miner.performCommand("sc inspect"), "real player dispatched inspect");
+            // Paper accepts a real command sender. Capture the reply on a separate
+            // invocation with the same target and a read-only view of its stored mark.
+            try {
+                InspectProbe.check(this, miner, builder.getUniqueId(), ore(5));
+            } catch (Exception failure) {
+                throw new AssertionError("inspect response", failure);
+            }
             stand(miner, 4108, 4110);
             check(miner.breakBlock(ore(5)), "dismantle accepts marked ore");
             cancelledBreak = ore(6);
@@ -625,6 +639,11 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
         }
         // Generate and save the empty comparison chunk before the measured restart.
         world.getChunkAt(34,32);
+        for (int x = 560; x < 576; x++) for (int z = 512; z < 528; z++) {
+            Block target = block(x,z);
+            target.setType(Material.STONE, false);
+            seed(target);
+        }
     }
 
     private void preparePerformance(String phase) {
@@ -632,7 +651,8 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
             "expected ShareControl state " + phase);
         modes(GameMode.CREATIVE, GameMode.SURVIVAL);
         later(20, () -> {
-            check(!world.isChunkLoaded(34,32) && !world.isChunkLoaded(32,32) && !world.isChunkLoaded(33,32),
+            check(!world.isChunkLoaded(34,32) && !world.isChunkLoaded(32,32) && !world.isChunkLoaded(33,32)
+                && !world.isChunkLoaded(35,32),
                 "comparison chunks start cold " + phase);
             long start = System.nanoTime();
             world.getChunkAt(34,32);
@@ -645,9 +665,18 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
             start = System.nanoTime();
             world.getChunkAt(33,32);
             long denseLoad = System.nanoTime() - start;
+            boolean stableAlreadyLoaded = world.isChunkLoaded(35,32);
+            start = System.nanoTime();
+            world.getChunkAt(35,32);
+            long stableLoad = System.nanoTime() - start;
+            stableDenseMarks = readChunkMarks(35);
+            stableDenseBytes = chunkPdcBytes(35);
+            check(stableDenseMarks.size() == 256, "unchanged dense chunk has 256 marks " + phase);
             check(chunkMarkCount(32) == 0 && chunkMarkCount(33) == 256, "initial chunk mark counts " + phase);
             getLogger().info("BLOCK METRIC " + phase + " cold_empty_ns=" + emptyNanos
                 + " cold_ordinary_load_ns=" + ordinaryLoad + " cold_dense_load_ns=" + denseLoad
+                + " stable_dense_load_ns=" + stableLoad + " stable_already_loaded=" + stableAlreadyLoaded
+                + " stable_dense_pdc_bytes=" + stableDenseBytes
                 + " empty_pdc_bytes=" + emptyBytes + " ordinary_pdc_bytes=" + chunkPdcBytes(32)
                 + " dense_pdc_bytes=" + chunkPdcBytes(33));
             forceArea(512,543,512,527);
@@ -667,6 +696,19 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
         return world.getChunkAt(cx,32).getPersistentDataContainer().getKeys().stream()
             .filter(key -> key.getNamespace().equals("sharecontrol") && key.getKey().startsWith("block_mark_"))
             .count();
+    }
+
+    private Map<String, String> readChunkMarks(int cx) {
+        var data = world.getChunkAt(cx,32).getPersistentDataContainer();
+        Map<String, String> marks = new TreeMap<>();
+        for (var key : data.getKeys()) {
+            if (key.getNamespace().equals("sharecontrol") && key.getKey().startsWith("block_mark_")) {
+                byte[] bytes = data.get(key, PersistentDataType.BYTE_ARRAY);
+                if (bytes == null) throw new AssertionError("Unreadable mark " + key);
+                marks.put(key.toString(), HexFormat.of().formatHex(bytes));
+            }
+        }
+        return marks;
     }
 
     private void performanceBatch(String phase, int batch) {
@@ -711,19 +753,22 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
     private void unloadPerformance(String phase, int cycle) {
         int before32 = unload32;
         int before33 = unload33;
+        int before35 = unload35;
         world.getChunkAt(32,32);
         world.getChunkAt(33,32);
-        later(40, () -> confirmPerformanceUnload(phase, cycle, before32, before33, 0));
+        world.getChunkAt(35,32);
+        later(40, () -> confirmPerformanceUnload(phase, cycle, before32, before33, before35, 0));
     }
 
-    private void confirmPerformanceUnload(String phase, int cycle, int before32, int before33, int attempt) {
-        boolean done = !world.isChunkLoaded(32,32) && !world.isChunkLoaded(33,32)
-            && unload32 > before32 && unload33 > before33;
+    private void confirmPerformanceUnload(String phase, int cycle, int before32, int before33, int before35, int attempt) {
+        boolean done = !world.isChunkLoaded(32,32) && !world.isChunkLoaded(33,32) && !world.isChunkLoaded(35,32)
+            && unload32 > before32 && unload33 > before33 && unload35 > before35;
         if (!done) {
             if (world.isChunkLoaded(32,32)) world.unloadChunkRequest(32,32);
             if (world.isChunkLoaded(33,32)) world.unloadChunkRequest(33,32);
+            if (world.isChunkLoaded(35,32)) world.unloadChunkRequest(35,32);
             if (attempt >= 10) throw new AssertionError("performance chunks did not unload " + phase + "/" + cycle);
-            later(20, () -> confirmPerformanceUnload(phase, cycle, before32, before33, attempt + 1));
+            later(20, () -> confirmPerformanceUnload(phase, cycle, before32, before33, before35, attempt + 1));
             return;
         }
         check(true, "performance chunks unloaded " + phase + " " + cycle);
@@ -737,8 +782,12 @@ public final class QualificationBlocks extends JavaPlugin implements Listener {
             "saved marks after unload and reload " + phase + "/" + cycle);
         int ordinaryBytes = chunkPdcBytes(32);
         int denseBytes = chunkPdcBytes(33);
+        int stableBytes = chunkPdcBytes(35);
+        check(stableDenseMarks.equals(readChunkMarks(35)) && stableBytes == stableDenseBytes,
+            "unchanged dense marks and PDC size survive reload " + phase + "/" + cycle);
         getLogger().info("BLOCK METRIC " + phase + " reload_cycle=" + cycle
             + " ordinary_pdc_bytes=" + ordinaryBytes + " dense_pdc_bytes=" + denseBytes
+            + " stable_dense_pdc_bytes=" + stableBytes + " stable_dense_marks=" + stableDenseMarks.size()
             + " dense_marks=" + denseMarks + " before_unload_bytes="
             + benchmarkOrdinaryBytes + "/" + benchmarkDenseBytes);
         if (cycle < 2) {

@@ -8,18 +8,35 @@ import java.lang.reflect.Proxy;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function0;
+import kotlin.jvm.functions.Function1;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
+import ru.h1karo.sharecontrol.command.CommandAuthorizer;
+import ru.h1karo.sharecontrol.command.CommandContext;
+import ru.h1karo.sharecontrol.command.RootCommand;
+import ru.h1karo.sharecontrol.core.access.ActionPermission;
 import ru.h1karo.sharecontrol.messages.LocaleMode;
 import ru.h1karo.sharecontrol.messages.LocaleApprovalScope;
 import ru.h1karo.sharecontrol.messages.LocaleMaintenance;
@@ -33,11 +50,20 @@ import ru.h1karo.sharecontrol.messages.MessageDomain;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate;
 import ru.h1karo.sharecontrol.paper.PaperBuildCompatibility;
+import ru.h1karo.sharecontrol.paper.PaperRootCommand;
 import ru.h1karo.sharecontrol.paper.ShareControlPlugin;
+import ru.h1karo.sharecontrol.paper.access.PaperAccess;
+import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar;
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient;
+import ru.h1karo.sharecontrol.updates.Artifact;
 import ru.h1karo.sharecontrol.updates.PlatformVersion;
 import ru.h1karo.sharecontrol.updates.SelectionInput;
 import ru.h1karo.sharecontrol.updates.SelectionResult;
+import ru.h1karo.sharecontrol.updates.UpdateCheckService;
+import ru.h1karo.sharecontrol.updates.UpdatePlatform;
+import ru.h1karo.sharecontrol.updates.UpdateSettings;
+import ru.h1karo.sharecontrol.updates.lifecycle.UpdatesLifecycle;
+import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand;
 
 /** Exercises a disposable server using only Bukkit events and the shipped feature contracts. */
 public final class MessagesProbe extends JavaPlugin {
@@ -178,6 +204,8 @@ public final class MessagesProbe extends JavaPlugin {
         command("sc version");
         command("sc update check");
         offlineClient();
+        controlledUpdates();
+        controlledOverlap();
         referenceUpgrade();
     }
 
@@ -196,8 +224,11 @@ public final class MessagesProbe extends JavaPlugin {
               {"id":2,"name":"sharecontrol-release.json","state":"uploaded","size":1},
               {"id":3,"name":"ShareControl-Paper26.3.jar","state":"uploaded","size":1}]}]
             """;
-        var input = new SelectionInput(new PlatformVersion("paper", "273"), "26.3", 25, "stable", "2.9.9");
-        for (String build : List.of("273", "274", "invalid")) {
+        int paperBuild = Integer.parseInt(System.getenv("PAPER_BUILD"));
+        String current = Integer.toString(paperBuild);
+        String next = Integer.toString(Math.addExact(paperBuild, 1));
+        var input = new SelectionInput(new PlatformVersion("paper", current), "26.3", 25, "stable", "2.9.9");
+        for (String build : List.of(current, next, "invalid")) {
             String body = manifest.formatted(hash, build, Runtime.version().toString());
             var requests = new AtomicInteger();
             var client = new GitHubReleaseClient(Map.of("paper", PaperBuildCompatibility.INSTANCE), uri -> {
@@ -206,15 +237,347 @@ public final class MessagesProbe extends JavaPlugin {
             });
             SelectionResult result = client.check(input);
             need(requests.get() == 2, "offline listing and manifest " + build);
-            if (build.equals("273")) {
+            if (build.equals(current)) {
                 need(result instanceof SelectionResult.Update update &&
                     update.getVersion().equals("3.0.0") && update.getArtifact().getSha256().equals(hash),
                     "offline candidate selected with matching digest");
-            } else if (build.equals("274")) {
+            } else if (build.equals(next)) {
                 need(result == SelectionResult.NoCompatibleBuild.INSTANCE, "future build rejected");
             } else {
                 need(result instanceof SelectionResult.Unavailable, "malformed build rejected");
             }
+        }
+        String compatible = manifest.formatted(hash, current, Runtime.version().toString());
+        var client = new GitHubReleaseClient(Map.of("paper", PaperBuildCompatibility.INSTANCE),
+            uri -> uri.getPath().contains("/assets/") ? compatible : listing);
+        var installed = new SelectionInput(input.getPlatform(), input.getMinecraftVersion(), 25, "stable", "3.0.0");
+        need(client.check(installed) instanceof SelectionResult.Current, "offline current candidate");
+        var timeoutRequests = new AtomicInteger();
+        var timeout = new GitHubReleaseClient(Map.of("paper", PaperBuildCompatibility.INSTANCE), uri -> {
+            timeoutRequests.incrementAndGet();
+            throw new IllegalArgumentException("fixture timeout");
+        });
+        need(timeout.check(input) instanceof SelectionResult.Unavailable && timeoutRequests.get() == 1,
+            "offline timeout stops after one request");
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void controlledUpdates() throws Exception {
+        Path root = Path.of("/work/messages/deferred-fixture");
+        Files.createDirectories(root.resolve("locales"));
+        Files.writeString(root.resolve("locales/es.properties"), "base.version=Versión {version}\n");
+        var domain = new MessageDomain("base", ShareControlPlugin.class,
+            Map.of("help", Set.of(), "version", Set.of("version"),
+                "usage", Set.of("branches"), "no-permission", Set.of()), Set.of());
+        var snapshot = new MessageCatalogStore(Set.of(domain)).loadInstalled(root,
+            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleMode.AUTO), false);
+        var messages = new MessageService(() -> snapshot);
+        var input = new SelectionInput(new PlatformVersion("paper", System.getenv("PAPER_BUILD")),
+            "26.3", 25, "stable", "2.9.9");
+        var environment = new AtomicReference<>(input);
+        var environmentReads = new AtomicInteger();
+        var requests = new AtomicInteger();
+        var replies = new AtomicInteger();
+        var deliveries = new LinkedBlockingQueue<Runnable>();
+        var join = new AtomicReference<Function1>();
+        var settings = new AtomicReference<Function1>();
+        var result = new SelectionResult.Update("3.0.0",
+            new Artifact("ShareControl-Paper26.3.jar", "0".repeat(64), 25, List.of()));
+        var service = new UpdateCheckService(getLogger(), Executors.newSingleThreadExecutor(), deliveries::add,
+            ignored -> { requests.incrementAndGet(); return result; });
+        var platform = (UpdatePlatform) Proxy.newProxyInstance(UpdatePlatform.class.getClassLoader(),
+            new Class<?>[] { UpdatePlatform.class }, (proxy, method, args) -> switch (method.getName()) {
+                case "getDelivery" -> (java.util.concurrent.Executor) deliveries::add;
+                case "onJoin" -> {
+                    join.set((Function1) args[0]);
+                    yield (AutoCloseable) () -> join.set(null);
+                }
+                case "observeSettings" -> {
+                    settings.set((Function1) args[0]);
+                    ((Runnable) settings.get().invoke(new UpdateSettings(false, 1, true))).run();
+                    yield (AutoCloseable) () -> settings.set(null);
+                }
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+        var lifecycle = new UpdatesLifecycle(() -> {
+            environmentReads.incrementAndGet();
+            return environment.get();
+        }, service, platform, messages, getLogger());
+        try {
+            lifecycle.start();
+            Function1<String, Boolean> allow = node -> node.equals("sharecontrol.notify.update");
+            Function1<String, Boolean> deny = node -> false;
+            need(join.get().invoke(allow) == null && requests.get() == 0, "empty cache join makes no request");
+            environmentReads.set(0);
+            need(join.get().invoke(deny) == null && environmentReads.get() == 0 && requests.get() == 0,
+                "denied join reads no environment and makes no request");
+            service.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            var notice = (Message) join.get().invoke(allow);
+            need(notice != null && notice.getCause() == MessageCause.STANDALONE_NOTICE &&
+                notice.getKey().equals("update-available") && requests.get() == 1,
+                "authorized cached join sends one notice without a request");
+            paperDelivery(notice);
+            need(join.get().invoke(deny) == null && requests.get() == 1, "denied cached join stays silent");
+            ((Runnable) settings.get().invoke(new UpdateSettings(false, 1, false))).run();
+            environmentReads.set(0);
+            need(join.get().invoke(allow) == null && environmentReads.get() == 0,
+                "disabled notice skips environment");
+            ((Runnable) settings.get().invoke(new UpdateSettings(false, 1, true))).run();
+            environment.set(new SelectionInput(input.getPlatform(), input.getMinecraftVersion(), 25,
+                "stable", "2.9.8"));
+            need(join.get().invoke(allow) == null && requests.get() == 1, "different input has no cached notice");
+            environment.set(input);
+            kotlin.jvm.functions.Function1<SelectionResult, Unit> reply = ignored -> {
+                replies.incrementAndGet();
+                return Unit.INSTANCE;
+            };
+            service.checkAndDeliver(input, reply);
+            Runnable queued = deliveries.poll(5, TimeUnit.SECONDS);
+            need(queued != null, "deferred reply queued");
+            queued.run();
+            need(replies.get() == 1, "deferred service reply delivered");
+            service.checkAndDeliver(input, reply);
+            queued = deliveries.poll(5, TimeUnit.SECONDS);
+            need(queued != null, "invalidated reply queued");
+            service.invalidate();
+            queued.run();
+            need(replies.get() == 1, "invalidated service suppresses queued reply");
+            service.checkAndDeliver(input, reply);
+            queued = deliveries.poll(5, TimeUnit.SECONDS);
+            need(queued != null, "stop reply queued");
+            lifecycle.stop();
+            queued.run();
+            need(replies.get() == 1 && join.get() == null, "stopped lifecycle suppresses reply and removes join");
+        } finally {
+            lifecycle.stop();
+        }
+    }
+
+    private void paperDelivery(Message notice) throws Exception {
+        Path root = Path.of("/work/messages/paper-delivery-fixture");
+        Files.createDirectories(root.resolve("locales"));
+        Files.writeString(root.resolve("locales/es.properties"), """
+            base.version=Versión {version}
+            updates.update-available=Actualización {version}: {file}
+            """);
+        var base = new MessageDomain("base", ShareControlPlugin.class,
+            Map.of("help", Set.of(), "version", Set.of("version"),
+                "usage", Set.of("branches"), "no-permission", Set.of()), Set.of());
+        var updates = new MessageDomain("updates", UpdateCheckCommand.class, Map.of(
+            "usage", Set.of(), "permission-denied", Set.of("permission"),
+            "environment-unavailable", Set.of(), "update-available", Set.of("version", "file"),
+            "current", Set.of("version"), "no-compatible-build", Set.of(), "source-unavailable", Set.of()),
+            Set.of());
+        var snapshot = new MessageCatalogStore(Set.of(base, updates)).loadInstalled(root,
+            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleMode.AUTO), false);
+        var messages = new MessageService(() -> snapshot);
+        var locale = new AtomicReference<>("es");
+        var connected = new AtomicBoolean(true);
+        var active = new AtomicBoolean(true);
+        var sent = new ArrayList<String>();
+        var player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[] { Player.class },
+            (proxy, method, args) -> switch (method.getName()) {
+                case "isConnected", "isOnline" -> connected.get();
+                case "getLocale" -> locale.get();
+                case "sendMessage" -> {
+                    if (args == null || args.length != 1 || !(args[0] instanceof Component component)) {
+                        throw new IllegalStateException("Unexpected message overload");
+                    }
+                    sent.add(PlainTextComponentSerializer.plainText().serialize(component));
+                    yield null;
+                }
+                case "toString", "getName" -> "QualificationPlayer";
+                case "hashCode" -> System.identityHashCode(proxy);
+                case "equals" -> proxy == args[0];
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+        var stack = (CommandSourceStack) Proxy.newProxyInstance(CommandSourceStack.class.getClassLoader(),
+            new Class<?>[] { CommandSourceStack.class }, (proxy, method, args) -> {
+                if (method.getName().equals("getSender")) return player;
+                throw new UnsupportedOperationException(method.getName());
+            });
+        var context = new AtomicReference<CommandContext>();
+        var rootCommand = new RootCommand(Map.of("probe", (ctx, args) -> {
+            context.set(ctx);
+            return true;
+        }));
+        var access = new PaperAccess((sender, node) -> sender.hasPermission(node), new PermissionRegistrar() {
+            @Override public void register(ActionPermission action) {}
+            @Override public void unregister(String node) {}
+        });
+        var command = new PaperRootCommand(this, rootCommand, access, messages, active::get);
+        command.execute(stack, new String[] { "probe" });
+        need(context.get() != null, "Paper command captured context");
+        context.get().reply(notice);
+        need(sent.equals(List.of("[ShareControl] Actualización 3.0.0: ShareControl-Paper26.3.jar")),
+            "cached notice delivered through Paper with prefix and locale");
+        var message = new Message("base", "version", Map.of("version", "3.0.0"),
+            MessageCause.COMMAND_REPLY, MessageChannel.CHAT);
+        locale.set("en");
+        queuePaperReply(context.get(), message);
+        locale.set("es");
+        laterPaperCheck(() -> {
+            need(sent.equals(List.of("[ShareControl] Actualización 3.0.0: ShareControl-Paper26.3.jar",
+                "Versión 3.0.0")), "Paper deferred reply uses current locale");
+            queuePaperReply(context.get(), message);
+            connected.set(false);
+            laterPaperCheck(() -> {
+                need(sent.size() == 2, "Paper drops reply after disconnect");
+                connected.set(true);
+                queuePaperReply(context.get(), message);
+                active.set(false);
+                laterPaperCheck(() -> need(sent.size() == 2, "Paper drops reply after session invalidation"));
+            });
+        });
+    }
+
+    private void queuePaperReply(CommandContext context, Message message) {
+        var failure = new AtomicReference<Throwable>();
+        Thread worker = Thread.ofPlatform().start(() -> {
+            try {
+                context.reply(message);
+            } catch (Throwable problem) {
+                failure.set(problem);
+            }
+        });
+        try {
+            worker.join(3000);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
+        need(!worker.isAlive() && failure.get() == null, "Paper reply queued from worker");
+    }
+
+    private void laterPaperCheck(Runnable check) {
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            try {
+                check.run();
+            } catch (Throwable failure) {
+                failure.printStackTrace();
+                getLogger().severe("FAIL messages Paper delivery");
+                Bukkit.shutdown();
+            }
+        }, 2L);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void controlledOverlap() throws Exception {
+        Path root = Path.of("/work/messages/overlap-fixture");
+        Files.createDirectories(root.resolve("locales"));
+        Files.writeString(root.resolve("locales/es.properties"), """
+            updates.update-available=Actualización {version}: {file}
+            updates.current=Actual {version}
+            updates.no-compatible-build=Sin compilación
+            updates.source-unavailable=Sin conexión
+            updates.permission-denied=Permiso {permission}
+            """);
+        var domain = new MessageDomain("updates", UpdateCheckCommand.class, Map.of(
+            "usage", Set.of(), "permission-denied", Set.of("permission"),
+            "environment-unavailable", Set.of(), "update-available", Set.of("version", "file"),
+            "current", Set.of("version"), "no-compatible-build", Set.of(), "source-unavailable", Set.of()),
+            Set.of());
+        var snapshot = new MessageCatalogStore(Set.of(domain)).loadInstalled(root,
+            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleMode.AUTO), false);
+        var messages = new MessageService(() -> snapshot);
+        var input = new SelectionInput(new PlatformVersion("paper", System.getenv("PAPER_BUILD")),
+            "26.3", 25, "stable", "2.9.9");
+        var requests = new AtomicInteger();
+        var environmentReads = new AtomicInteger();
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var deliveries = new LinkedBlockingQueue<Runnable>();
+        var timer = new AtomicReference<Function0>();
+        var outcome = new AtomicReference<SelectionResult>(new SelectionResult.Update("3.0.0",
+            new Artifact("ShareControl-Paper26.3.jar", "0".repeat(64), 25, List.of())));
+        var service = new UpdateCheckService(getLogger(), Executors.newSingleThreadExecutor(), deliveries::add,
+            ignored -> {
+                requests.incrementAndGet();
+                entered.countDown();
+                try {
+                    if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("fixture gate timeout");
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                }
+                return outcome.get();
+            });
+        var environment = (ru.h1karo.sharecontrol.updates.UpdateEnvironment) () -> {
+            environmentReads.incrementAndGet();
+            return input;
+        };
+        var platform = (UpdatePlatform) Proxy.newProxyInstance(UpdatePlatform.class.getClassLoader(),
+            new Class<?>[] { UpdatePlatform.class }, (proxy, method, args) -> switch (method.getName()) {
+                case "getDelivery" -> (java.util.concurrent.Executor) deliveries::add;
+                case "onJoin" -> (AutoCloseable) () -> {};
+                case "repeat" -> {
+                    timer.set((Function0) args[1]);
+                    yield (AutoCloseable) () -> timer.set(null);
+                }
+                case "observeSettings" -> {
+                    ((Runnable) ((Function1) args[0]).invoke(new UpdateSettings(true, 1, true))).run();
+                    yield (AutoCloseable) () -> {};
+                }
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+        var lifecycle = new UpdatesLifecycle(environment, service, platform, messages, getLogger());
+        var command = new UpdateCheckCommand(environment, service, new CommandAuthorizer());
+        var permitted = new AtomicBoolean(false);
+        var replies = new ArrayList<Message>();
+        var context = new CommandContext() {
+            @Override public boolean hasPermission(String permission) {
+                return permitted.get() && permission.equals("sharecontrol.command.update-check");
+            }
+            @Override public void reply(Message message) { replies.add(message); }
+        };
+        try {
+            need(command.execute(context, List.of("check")), "denied update command handled");
+            need(replies.size() == 1 && replies.get(0).getCause() == MessageCause.PERMISSION_DENIAL &&
+                replies.get(0).getArguments().equals(Map.of("permission", "sharecontrol.command.update-check")) &&
+                environmentReads.get() == 0 && requests.get() == 0, "denied update command reads no environment");
+            need(messages.resolve(replies.get(0), Locale.forLanguageTag("es")).plainText()
+                .equals("[ShareControl] Permiso sharecontrol.command.update-check"), "localized denial and argument");
+            replies.clear();
+            permitted.set(true);
+            lifecycle.start();
+            need(entered.await(5, TimeUnit.SECONDS), "startup request entered");
+            need(timer.get() != null, "one refresh timer registered");
+            timer.get().invoke();
+            need(command.execute(context, List.of("check")), "manual overlaps scheduled refresh");
+            need(requests.get() == 1 && replies.isEmpty(), "overlap shares one pending request");
+            release.countDown();
+            for (int i = 0; i < 3; i++) {
+                Runnable delivery = deliveries.poll(5, TimeUnit.SECONDS);
+                need(delivery != null, "overlap delivery " + i);
+                delivery.run();
+            }
+            need(replies.size() == 1 && replies.get(0).getKey().equals("update-available") &&
+                replies.get(0).getArguments().equals(Map.of("version", "3.0.0", "file", "ShareControl-Paper26.3.jar")) &&
+                requests.get() == 1, "overlap returns one compatible manual reply");
+            need(messages.resolve(replies.get(0), Locale.forLanguageTag("es")).plainText()
+                .equals("Actualización 3.0.0: ShareControl-Paper26.3.jar"), "localized update arguments");
+            var outcomes = List.<SelectionResult>of(new SelectionResult.Current("2.9.9"),
+                SelectionResult.NoCompatibleBuild.INSTANCE, new SelectionResult.Unavailable("fixture timeout"));
+            var keys = List.of("current", "no-compatible-build", "source-unavailable");
+            var texts = List.of("Actual 2.9.9", "Sin compilación", "Sin conexión");
+            for (int i = 0; i < outcomes.size(); i++) {
+                replies.clear();
+                outcome.set(outcomes.get(i));
+                command.execute(context, List.of("check"));
+                // A failed lookup queues its warning before the command reply.
+                for (int j = 0; j < (i == 2 ? 2 : 1); j++) {
+                    Runnable delivery = deliveries.poll(5, TimeUnit.SECONDS);
+                    need(delivery != null, "outcome delivery " + i + "/" + j);
+                    delivery.run();
+                }
+                need(replies.size() == 1 && replies.get(0).getKey().equals(keys.get(i)) &&
+                    requests.get() == i + 2, "one request and reply for " + keys.get(i));
+                need(messages.resolve(replies.get(0), Locale.forLanguageTag("es")).plainText().equals(texts.get(i)),
+                    "localized outcome " + keys.get(i));
+            }
+        } finally {
+            release.countDown();
+            lifecycle.stop();
         }
     }
 

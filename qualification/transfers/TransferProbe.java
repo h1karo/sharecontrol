@@ -7,6 +7,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.Container;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
+import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -69,9 +70,31 @@ public final class TransferProbe extends JavaPlugin implements Listener {
         return inv.all(material).values().stream().mapToInt(ItemStack::getAmount).sum();
     }
 
+    private boolean craftDenied, transferDenied, laterCraftAccepted;
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void cancelCraft(CrafterCraftEvent event) {
+        if (!phase.equals("machines")) return;
+        if (event.getBlock().getX() == 7) {
+            craftDenied = true;
+            event.setCancelled(true);
+        }
+        if (event.getBlock().getX() == 10) laterCraftAccepted = true;
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void cancelOutput(InventoryMoveItemEvent event) {
+        var to = event.getDestination().getLocation();
+        if (phase.equals("machines") && to != null && to.getBlockX() == 10 && to.getBlockZ() == 11
+            && event.getItem().getType() == Material.OAK_PLANKS) {
+            transferDenied = true;
+            event.setCancelled(true);
+        }
+    }
+
     private void machines() {
         // Negative Creative default, positive Survival explicit false, Creative explicit grant.
-        for (int x : List.of(-5, -2, 1, 25, 19, 22)) {
+        for (int x : List.of(-5, -2, 1, 25, 19, 22, 7, 10)) {
             var chunk = world.getChunkAt(x >> 4, 12 >> 4);
             chunk.addPluginChunkTicket(this);
             check(chunk.isLoaded(), "loaded lane " + x);
@@ -80,7 +103,7 @@ public final class TransferProbe extends JavaPlugin implements Listener {
             var crafter = block(x, 91, 12, Material.CRAFTER);
             crafter.setBlockData(Bukkit.createBlockData("minecraft:crafter[orientation=north_up]"), false);
             block(x, 91, 11, Material.BARREL);
-            boolean direct = x == -2 || x == 25 || x == 22;
+            boolean direct = x == -2 || x == 25 || x == 22 || x == 7 || x == 10;
             boolean allowed = x > 0;
             Player actor = x == 1 || x == 25 ? observer : builder;
             var bag = inventory(x, direct ? 91 : 93, 12);
@@ -111,7 +134,7 @@ public final class TransferProbe extends JavaPlugin implements Listener {
             actor.getInventory().setItem(0, null);
         }
         later(40, () -> {
-            for (int x : List.of(-5, -2, 1, 25, 19, 22)) {
+            for (int x : List.of(-5, -2, 1, 25, 19, 22, 7, 10)) {
                 int source = count(inventory(x, 93, 12), Material.OAK_LOG);
                 int hopper = count(inventory(x, 92, 12), Material.OAK_LOG);
                 int crafter = count(inventory(x, 91, 12), Material.OAK_LOG);
@@ -120,6 +143,7 @@ public final class TransferProbe extends JavaPlugin implements Listener {
                     " observer=" + observer.getLocation());
                 check(source + hopper + crafter == (x > 0 ? 1 : 0), "transit " + x);
                 check(crafter == (x > 0 ? 1 : 0), "crafter position " + x);
+                if (x == 10) continue; // Isolate late cancellation from the first collection.
                 world.getBlockAt(x, 91, 13).setType(Material.REDSTONE_BLOCK);
                 getLogger().info("TRANSFER PULSE x=" + x + " powered=" + world.getBlockAt(x, 91, 12).isBlockIndirectlyPowered());
             }
@@ -129,11 +153,15 @@ public final class TransferProbe extends JavaPlugin implements Listener {
 
     private void collect() {
         int received = 0;
-        for (int x : List.of(-5, -2, 1, 25, 19, 22)) {
+        for (int x : List.of(-5, -2, 1, 25, 19, 22, 7, 10)) {
             int input = count(inventory(x, 93, 12), Material.OAK_LOG) +
                 count(inventory(x, 92, 12), Material.OAK_LOG) + count(inventory(x, 91, 12), Material.OAK_LOG);
             var dest = inventory(x, 91, 11);
             getLogger().info("TRANSFER CRAFT x=" + x + " input=" + input + " output=" + count(dest, Material.OAK_PLANKS));
+            if (x == 7 || x == 10) {
+                check(dest.isEmpty() && input == 1, "neighbor veto balance " + x);
+                continue;
+            }
             check(input == 0 && count(dest, Material.OAK_PLANKS) == (x > 0 ? 4 : 0), "craft " + x);
             check(builder.openInventory(dest) == null, "Creative default cannot collect");
             if (x > 0) {
@@ -151,9 +179,27 @@ public final class TransferProbe extends JavaPlugin implements Listener {
                 received += 4;
             }
         }
+        getLogger().info("TRANSFER OUTCOME craft_veto=" + craftDenied + " received=" + received +
+            " world=" + world.getEntitiesByClass(Item.class).size());
+        check(craftDenied && !laterCraftAccepted && !transferDenied, "craft veto before late move control");
         check(received == 16 && count(observer.getInventory(), Material.OAK_PLANKS) == 16 &&
             count(builder.getInventory(), Material.OAK_PLANKS) == 0 &&
             world.getEntitiesByClass(Item.class).isEmpty(), "final balance");
+        world.getBlockAt(10, 91, 13).setType(Material.REDSTONE_BLOCK);
+        later(18, this::lateMove);
+    }
+
+    private void lateMove() {
+        var items = world.getEntitiesByClass(Item.class);
+        var input = inventory(10, 91, 12);
+        var output = inventory(10, 91, 11);
+        getLogger().info("TRANSFER LATE craft=" + laterCraftAccepted + " move_veto=" + transferDenied +
+            " input=" + count(input, Material.OAK_LOG) + " stored=" + count(output, Material.OAK_PLANKS) +
+            " drops=" + items.stream().map(item -> item.getItemStack() + " at " + item.getLocation()).toList());
+        check(laterCraftAccepted && transferDenied && input.isEmpty() && output.isEmpty(), "late move spent input");
+        check(items.size() == 1 && items.iterator().next().getItemStack().equals(ItemStack.of(Material.OAK_PLANKS, 4))
+            && count(observer.getInventory(), Material.OAK_PLANKS) == 16 &&
+            count(builder.getInventory(), Material.OAK_PLANKS) == 0, "late output accounted for separately");
         finish();
     }
 

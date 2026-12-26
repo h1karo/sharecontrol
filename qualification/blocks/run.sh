@@ -15,11 +15,11 @@ verify() {
 : "${EULA:?accepted test EULA file required}"
 [[ "$CANDIDATE" == /* && -x "$ACTOR" ]] || fail "invalid candidate or actor"
 [[ -f "$EULA" ]] && grep -Fxq 'eula=true' < <(tr -d '\r' <"$EULA") || fail "accepted test EULA missing"
-readonly paper_sha=2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364
+source "$(dirname "$0")/../environment.sh"
+readonly paper_sha=$PAPER_SHA256
 readonly candidate_sha=$(sha256sum -- "$CANDIDATE" | awk '{print $1}')
 verify /paper-dist/paper.jar "$paper_sha"
-version=$(java --version 2>&1)
-[[ "$version" == *"25.0.5.1"* && "$version" == *"Temurin-25.0.5.1+2"* ]] || fail "unexpected JDK"
+version=$(timeout 10s java --version 2>&1)
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 root="/work/blocks/run-$(date +%s%N)-$$"
 [[ ! -e "$root" && ! -L "$root" ]] || fail "run directory already exists"
@@ -50,6 +50,7 @@ spawn-protection=0
 view-distance=3
 simulation-distance=3
 level-type=minecraft:flat
+generator-settings={"layers":[{"height":1,"block":"minecraft:bedrock"},{"height":2,"block":"minecraft:dirt"},{"height":1,"block":"minecraft:grass_block"}],"biome":"minecraft:plains"}
 level-name=world
 EOF
 offline_uuid() {
@@ -68,9 +69,10 @@ for lib in "$server"/libraries/**/*.jar; do
     classpath="${classpath:+$classpath:}$lib"
 done
 [[ -n "$classpath" ]] || fail "Paper libraries missing"
-javac -classpath "$classpath" -d "$root/classes" "$script_dir/QualificationBlocks.java"
+javac -proc:none -classpath "$CANDIDATE:$classpath" -d "$root/classes" \
+    "$script_dir/QualificationBlocks.java" "$script_dir/InspectProbe.java"
 jar --create --file "$server/plugins/QualificationBlocks.jar" \
-    -C "$root/classes" QualificationBlocks.class -C "$script_dir" plugin.yml
+    -C "$root/classes" . -C "$script_dir" plugin.yml
 printf 'Candidate SHA-256 %s\nPaper SHA-256 %s\n%s\n' "$candidate_sha" "$paper_sha" "$version" \
     >"$root/logs/environment.txt"
 
@@ -148,7 +150,7 @@ stage() {
     (( status == 0 )) || fail "$phase exited with $status, see $log"
     ! grep -Fq 'BLOCK QUALIFICATION FAIL' "$log" || fail "$phase assertion failed, see $log"
     grep -Fq "BLOCK COMPLETE $phase" "$log" || fail "$phase completion marker missing, see $log"
-    grep -Eq 'Paper.*26\.3.*273' "$log" || fail "$phase Paper build mismatch, see $log"
+    check_server_log "$log"
     grep -F 'BLOCK METRIC ' "$log" || true
     printf 'BLOCK STAGE PASS %s\n' "$phase"
 }

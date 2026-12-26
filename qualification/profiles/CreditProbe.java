@@ -38,7 +38,7 @@ public final class CreditProbe extends JavaPlugin {
     public void onEnable() {
         Bukkit.getScheduler().runTask(this, () -> {
             try {
-                check(Bukkit.getVersion().contains("273"), Bukkit.getVersion());
+                check(Bukkit.getVersion().startsWith("26.3-" + System.getenv("PAPER_BUILD") + "-"), Bukkit.getVersion());
                 sc = (JavaPlugin) Bukkit.getPluginManager().getPlugin("ShareControl");
                 check(sc != null && sc.isEnabled(), "ShareControl enabled");
                 checkStackAdapter();

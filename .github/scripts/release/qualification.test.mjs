@@ -118,10 +118,22 @@ test('rehearses the publisher on downloaded bytes and retries without duplicatin
     await assert.rejects(run(), /Missing gameplay/);
     process.env.SHARECONTROL_QUALIFICATION = JSON.stringify({ ...qualification, results: [{ ...qualification.results[0], sha256: '0'.repeat(64) }] });
     await assert.rejects(run(), /verified bytes/);
-    const changed = structuredClone(qualification);
-    changed.results[0].testedEnvironments[0].platform.version = '999999';
-    process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(changed);
-    await assert.rejects(run(), /verified bytes/);
+    for (const change of [
+        environment => { environment.platform.version += '0'; },
+        environment => { environment.javaRuntime += '.1'; },
+        environment => { environment.minecraftVersion = 'unsupported'; },
+    ]) {
+        const changed = structuredClone(qualification);
+        change(changed.results[0].testedEnvironments[0]);
+        process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(changed);
+        await assert.rejects(run(), /verified bytes/);
+        assert.equal(releases.length, 0);
+    }
+    const incomplete = structuredClone(qualification);
+    incomplete.results[0].gates.structures.status = 'pending';
+    process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(incomplete);
+    await assert.rejects(run(), /structures/);
+    assert.equal(releases.length, 0);
     process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(qualification);
     const annotatedRef = git.getRef;
     git.getRef = async () => ({ data: { object: { type: 'commit', sha: qualification.commit } } });

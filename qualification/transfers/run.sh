@@ -8,7 +8,7 @@ test -z "$(ls -A .)"
 test -f "$CANDIDATE"
 test -x "$ACTOR"
 test -f "$EULA"
-echo '2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364  /paper-dist/paper.jar' | sha256sum -c -
+source "$src/../environment.sh"
 sha256sum "$CANDIDATE"
 mkdir classes server
 cp -R /paper-dist/{paper.jar,libraries,cache,versions} server/
@@ -32,6 +32,7 @@ enforce-whitelist=true
 force-gamemode=false
 gamemode=survival
 level-type=minecraft:flat
+generator-settings={"layers":[{"height":1,"block":"minecraft:bedrock"},{"height":2,"block":"minecraft:dirt"},{"height":1,"block":"minecraft:grass_block"}],"biome":"minecraft:plains"}
 generate-structures=false
 view-distance=2
 simulation-distance=2
@@ -66,6 +67,7 @@ for phase in machines nestedclose nestedcancel nested nestedfail; do
         [[ "$rc" != 124 ]] || { tail -80 "$log"; exit 1; }
     done
     grep -Fq "TRANSFER PASS $phase" "$log" || { tail -100 "$log"; exit 1; }
+    check_server_log "$log"
     grep -q 'Disabling ShareControl' "$log"
     grep -q 'All RegionFile I/O tasks to complete' "$log"
     grep -E 'Running Java|Paper version|TRANSFER PASS|ShareControl.*(Enabling|Disabling)' "$log"

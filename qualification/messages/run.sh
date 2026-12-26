@@ -9,7 +9,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 work=/work/messages
 test ! -e "$work" || { echo "Refusing to overwrite $work" >&2; exit 1; }
 test -f "$CANDIDATE" && test -f "$EULA"
-echo '2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364  /paper-dist/paper.jar' | sha256sum -c
+source "$here/../environment.sh"
 mkdir -p "$work/server/plugins" "$work/classes"
 server="$work/server"
 cp -R /paper-dist/{paper.jar,libraries,versions,cache} "$server/"
@@ -26,6 +26,7 @@ enforce-secure-profile=false
 view-distance=3
 simulation-distance=3
 level-type=minecraft:flat
+generator-settings={"layers":[{"height":1,"block":"minecraft:bedrock"},{"height":2,"block":"minecraft:dirt"},{"height":1,"block":"minecraft:grass_block"}],"biome":"minecraft:plains"}
 enable-rcon=false
 enable-query=false
 EOF
@@ -49,9 +50,13 @@ run_server() {
 }
 run_server "$work/server.log"
 log="$work/server.log"
-grep -F 'Loading Paper 26.3-273-main@f9a9898' "$log"
+check_server_log "$log"
 grep -F 'Running Java 25' "$log"
 grep -F 'PASS messages qualification complete' "$log"
+grep -F 'PASS messages Paper drops reply after session invalidation' "$log"
+grep -F 'PASS messages Paper drops reply after disconnect' "$log"
+grep -F 'PASS messages Paper deferred reply uses current locale' "$log"
+grep -F 'PASS messages cached notice delivered through Paper with prefix and locale' "$log"
 grep -F 'Installed ShareControl version: 3.0.0' "$log"
 grep -F 'Version de prueba 3.0.0' "$log"
 grep -F 'Ayuda de prueba' "$log"
@@ -98,6 +103,7 @@ fi
 : > "$server/plugins/ShareControl/locales/ru.properties"
 sha256sum "$server/plugins/ShareControl/locales/"{en,ru}.properties
 MESSAGES_RESTART=1 run_server "$work/restart.log"
+check_server_log "$work/restart.log"
 grep -F 'PASS messages restart complete' "$work/restart.log"
 grep -F 'Stopping server' "$work/restart.log"
 if grep -E 'FAIL messages|Error occurred while enabling|Could not pass event|Exception executing command' "$work/restart.log"; then
