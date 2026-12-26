@@ -30,29 +30,67 @@ private object PaperStackIdentity {
 internal class BedInteraction(
     val mode: GameMode,
     val hand: EquipmentSlot,
-    val mainHandSlot: Int?,
+    mainHandSlot: Int?,
     val receiver: ItemStack,
     private val context: ItemStack,
     detached: Boolean,
 ) {
     private val atInteraction = receiver.clone()
+    private var atBuild = atInteraction
+    private var buildSlot = mainHandSlot
+    private var alternate: AlternateSlot? = null
+    var mainHandSlot = mainHandSlot
+        private set
     private var candidate = context
     var detached = detached
         private set
     val beforeUse: ItemStack
-        get() = if (receiver == debitItem) debitItem else atInteraction
+        get() =
+            when (receiver) {
+                atInteraction -> atInteraction
+                debitItem -> debitItem
+                else -> atBuild
+            }
     var debitMode = mode
         private set
     var debitItem = context.clone()
         private set
 
+    fun observeBuild(player: Player) {
+        // Paper saved this receiver before any buildability callbacks. The observation
+        // alone cannot establish that the stack currently in hand will be charged.
+        atBuild = receiver.clone()
+        if (hand == EquipmentSlot.HAND) {
+            buildSlot = player.inventory.heldItemSlot
+        }
+    }
+
     fun beforeConsumption(player: Player) {
         debitMode = player.gameMode
         val inventory = player.inventory
-        val slot = if (mainHandSlot == null) inventory.itemInOffHand else inventory.getItem(mainHandSlot)
-        candidate = slot ?: ItemStack.empty()
+        val original = mainHandSlot
+        candidate = if (original == null) inventory.itemInOffHand else inventory.getItem(original) ?: ItemStack.empty()
+        alternate = buildSlot?.takeIf { it != original }?.let { AlternateSlot(it, inventory.getItem(it)) }
         detached = !PaperStackIdentity.same(receiver, candidate)
         debitItem = candidate.clone()
+    }
+
+    fun resolveSlot() {
+        val other = alternate ?: return
+        if (other.live.amount < other.before.amount) {
+            mainHandSlot = other.slot
+            candidate = other.live
+            debitItem = other.before
+            detached = true
+        }
+    }
+
+    private class AlternateSlot(
+        val slot: Int,
+        item: ItemStack?,
+    ) {
+        val live = item ?: ItemStack.empty()
+        val before = live.clone()
     }
 
     // A replacement may precede context creation (support interaction) or follow it
@@ -96,6 +134,10 @@ internal class BedItemUses(
             interactions[player.uniqueId] =
                 BedInteraction(player.gameMode, hand, slot, item, context, !identity.same(item, context))
         }
+    }
+
+    fun observeBuild(player: Player) {
+        interactions[player.uniqueId]?.observeBuild(player)
     }
 
     fun beforeConsumption(player: Player) {
@@ -176,6 +218,7 @@ internal class BedPlacementRefund private constructor(
             interaction: BedInteraction?,
         ): BedPlacementRefund? {
             val stack = event.itemInHand
+            interaction?.resolveSlot()
             val initial = interaction?.debitItem ?: stack.clone()
             val player = event.player
             // A listener can replace the hand with another material. Paper still places the white

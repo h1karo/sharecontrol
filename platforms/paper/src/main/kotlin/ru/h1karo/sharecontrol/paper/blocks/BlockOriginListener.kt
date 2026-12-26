@@ -12,6 +12,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
+import org.bukkit.event.block.BlockCanBuildEvent
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.block.BlockReceiveGameEvent
@@ -45,6 +46,14 @@ internal class BlockOriginListener(
     fun beforePlacement(event: PlayerInteractEvent) {
         if (event.action == Action.RIGHT_CLICK_BLOCK) {
             multipart.bedUses.beforePlacement(event)
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun observeBedBuild(event: BlockCanBuildEvent) {
+        if (event.material == Material.WHITE_BED) {
+            val player = event.player ?: return
+            multipart.bedUses.observeBuild(player)
         }
     }
 
@@ -116,11 +125,11 @@ internal class BlockOriginListener(
 
         return when (val decision = CreativePlacementDecision.decide(mode, rules, permission, materialKey)) {
             CreativePlacementResult.MarkCreativeBlock -> {
-                placeCreative(event, rules, onDenied)
+                place(event, rules, creative = true, onDenied)
             }
 
             CreativePlacementResult.AllowOrdinaryPlacement -> {
-                placeOrdinary(event, rules, onDenied)
+                place(event, rules, creative = false, onDenied)
             }
 
             is CreativePlacementResult.Denied -> {
@@ -142,24 +151,16 @@ internal class BlockOriginListener(
         }
     }
 
-    private fun placeCreative(
+    private fun place(
         event: BlockPlaceEvent,
         rules: BlockRules,
+        creative: Boolean,
         onDenied: (Message) -> Unit,
     ): Boolean =
         if (event is BlockMultiPlaceEvent) {
-            multipart.permits(event, rules, creative = true, onDenied)
-        } else {
+            multipart.permits(event, rules, creative, onDenied)
+        } else if (creative) {
             single.placeCreative(event, onDenied)
-        }
-
-    private fun placeOrdinary(
-        event: BlockPlaceEvent,
-        rules: BlockRules,
-        onDenied: (Message) -> Unit,
-    ): Boolean =
-        if (event is BlockMultiPlaceEvent) {
-            multipart.permits(event, rules, creative = false, onDenied)
         } else {
             single.placeOrdinary(event, onDenied)
         }

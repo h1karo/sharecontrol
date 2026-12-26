@@ -210,6 +210,10 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   the current hand with a clone there, with and without a prior substitution
   at interaction. Test both a placement veto and a late rollback. Keep the
   initial two matching items without a drop or queued refund in all four cases.
+  Start with two beds stacked to 16. Set the stack limit to 8 from the ore
+  and then to 4 from a vibration receiver. After rollback verify two beds
+  with limit 4. In a separate attempt select a slot with two diamonds from
+  the ore callback and veto placement. Verify both beds and both diamonds.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.
