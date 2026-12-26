@@ -39,6 +39,7 @@ internal class BedRefunds(
     private val evidence = BedRefundEvidence(plugin)
     private val delivery = BedRefundDelivery(plugin, evidence)
     private val delivering = mutableSetOf<UUID>()
+    private val checkpointRetries = mutableSetOf<UUID>()
     private val reported = mutableSetOf<UUID>()
     private val suspended = mutableSetOf<UUID>()
     private var closed = false
@@ -77,7 +78,10 @@ internal class BedRefunds(
             }
 
             external[refund.id] = refund
-            if (online || !evidence.hasSavedDebit(refund)) {
+            if (online) {
+                checkpointRetries.add(refund.id)
+                defer(refund)
+            } else if (!evidence.hasSavedDebit(refund)) {
                 defer(refund)
             }
         }
@@ -85,7 +89,7 @@ internal class BedRefunds(
         pending[refund.id] = refund
         if (refund.mode == null) {
             plugin.logger.warning("Bed refund ${refund.id} for ${refund.playerId} requires manual recovery.")
-        } else {
+        } else if (refund.id !in external) {
             deliver(refund)
         }
 
@@ -105,6 +109,7 @@ internal class BedRefunds(
         }
 
         for (refund in pending.values.filter { it.playerId == player.uniqueId }) {
+            checkpointRetries.remove(refund.id)
             suspended.remove(refund.id)
             reported.remove(refund.id)
 
@@ -146,9 +151,10 @@ internal class BedRefunds(
 
         try {
             val player = recipient(refund) ?: return
+            val saved = !checkpointRetries.remove(refund.id) || evidence.checkpoint(player, refund)
             val offlineRollback = refund.id in external
             val result =
-                if (store.permitsCredit(refund, offlineRollback)) {
+                if (saved && store.permitsCredit(refund, offlineRollback)) {
                     delivery.attempt(refund, player, offlineRollback)
                 } else {
                     DeliveryResult.DEFERRED

@@ -247,7 +247,8 @@ internal class ProfileModeListenerTest {
 
             assertEquals(GameMode.SPECTATOR, fixture.mode)
             assertTrue(fixture.records.quarantined)
-            assertEquals(TransitionPhase.PREPARED, fixture.records.saved?.transition?.phase)
+            val journal = checkNotNull(fixture.records.saved?.transition)
+            assertEquals(TransitionPhase.PREPARED, journal.phase)
             assertEquals(1, fixture.kicks.size)
             assertEquals(INITIAL_EXPERIENCE, fixture.experience)
             assertEquals(0, fixture.inventoryWrites)
