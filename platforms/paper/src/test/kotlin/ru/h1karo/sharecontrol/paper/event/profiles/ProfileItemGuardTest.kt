@@ -19,21 +19,26 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
+import org.bukkit.event.enchantment.EnchantItemEvent
 import org.bukkit.event.entity.EntityPickupItemEvent
+import org.bukkit.event.inventory.TradeSelectEvent
 import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerEditBookEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerPickupArrowEvent
 import org.bukkit.event.player.PlayerTakeLecternBookEvent
+import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.LecternInventory
 import org.bukkit.inventory.meta.BookMeta
+import org.bukkit.inventory.view.MerchantView
 import org.bukkit.plugin.EventExecutor
 import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.RegisteredListener
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
@@ -44,6 +49,67 @@ import java.lang.reflect.Proxy
 import java.util.UUID
 
 internal class ProfileItemGuardTest {
+    @Test
+    fun merchantSelectionUsesTheSameProfileVetoAsOtherInventoryActions() {
+        val pending = player(GameMode.SURVIVAL)
+        val restrictedCreative = player(GameMode.CREATIVE)
+        val ready = player(GameMode.SURVIVAL)
+
+        TestProfileEvents().use { events ->
+            events.register(ProfileItemGuard(ProfileActionGuard(profilesWithPending(pending), profileSettings())))
+            val cancellations =
+                listOf(pending, restrictedCreative, ready).map { player ->
+                    val view =
+                        proxy(MerchantView::class.java) { method ->
+                            check(method == "getPlayer")
+                            player
+                        }
+                    val event = TradeSelectEvent(view, 0)
+                    events.dispatch(event)
+                    event.isCancelled
+                }
+
+            assertEquals(listOf(true, true, false), cancellations)
+        }
+    }
+
+    @Test
+    fun enchantingVetoOnlyChangesCancellation() {
+        val pending = player(GameMode.SURVIVAL)
+        val restrictedCreative = player(GameMode.CREATIVE)
+        val ready = player(GameMode.SURVIVAL)
+        val item = object : ItemStack() {}
+        val cost = 1
+
+        TestProfileEvents().use { events ->
+            events.register(ProfileItemGuard(ProfileActionGuard(profilesWithPending(pending), profileSettings())))
+            val cancellations =
+                listOf(pending, restrictedCreative, ready).map { player ->
+                    val event = enchantmentRequest(player, item, cost)
+                    events.dispatch(event)
+
+                    assertSame(item, event.item)
+                    assertEquals(cost, event.expLevelCost)
+                    assertTrue(event.enchantsToAdd.isEmpty())
+                    event.isCancelled
+                }
+
+            assertEquals(listOf(true, true, false), cancellations)
+        }
+    }
+
+    @Suppress("NULL_FOR_NONNULL_TYPE")
+    private fun enchantmentRequest(
+        player: Player,
+        item: ItemStack,
+        cost: Int,
+    ): EnchantItemEvent {
+        val view = proxy(InventoryView::class.java) { error("Unexpected enchantment view call: $it") }
+        val table = proxy(Block::class.java) { error("Unexpected enchantment table call: $it") }
+        // The guard does not read the hint, which would require Paper's enchantment registry.
+        return EnchantItemEvent(player, view, table, item, cost, emptyMap(), null, cost, 0)
+    }
+
     @Test
     fun blocksPendingAndRestrictedCreativePlayersOnTheRegisteredSlotChangePath() {
         val pending = player(GameMode.SURVIVAL)

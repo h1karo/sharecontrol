@@ -5,7 +5,6 @@ package ru.h1karo.sharecontrol.paper.event.profiles
 
 import org.bukkit.GameMode
 import org.bukkit.entity.Player
-import org.bukkit.event.inventory.InventoryType
 import org.bukkit.inventory.ItemStack
 import ru.h1karo.sharecontrol.core.profiles.EffectSnapshot
 import ru.h1karo.sharecontrol.core.profiles.InventorySnapshot
@@ -56,7 +55,7 @@ internal class LiveProfile(
         }
 
         val top = view.topInventory
-        return top.contents.any { it.present() != null } && top.type in temporaryInterfaces
+        return top.contents.any { it.present() != null } && top.type.hasTemporaryProfileSlots()
     }
 
     /** Deserialize the entire snapshot before any slot changes. */
@@ -105,22 +104,4 @@ internal class LiveProfile(
     }
 
     private fun ItemStack?.present(): ItemStack? = this?.takeUnless { it.isEmpty }
-
-    private companion object {
-        val temporaryInterfaces: Set<InventoryType> by lazy {
-            setOf(
-                InventoryType.CRAFTING,
-                InventoryType.WORKBENCH,
-                InventoryType.ENCHANTING,
-                InventoryType.MERCHANT,
-                InventoryType.ANVIL,
-                InventoryType.SMITHING,
-                InventoryType.BEACON,
-                InventoryType.LOOM,
-                InventoryType.CARTOGRAPHY,
-                InventoryType.GRINDSTONE,
-                InventoryType.STONECUTTER,
-            )
-        }
-    }
 }

@@ -75,11 +75,11 @@ internal class ProfileLifecycle
         private val plugin: JavaPlugin,
         mode: ProfileModeListener,
         death: ProfileDeathListener,
-        deathItems: ProfileDeathItems,
+        temporaryItems: ProfileTemporaryItems,
         items: ProfileItemGuard,
         world: ProfileWorldGuard,
     ) : LifecycleComponent {
-        private val listeners = listOf(mode, death, deathItems, items, world)
+        private val listeners = listOf(mode, death, temporaryItems, items, world)
 
         @Suppress("TooGenericExceptionCaught")
         override fun start() {

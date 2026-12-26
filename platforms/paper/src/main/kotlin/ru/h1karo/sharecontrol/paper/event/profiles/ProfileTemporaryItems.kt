@@ -12,57 +12,68 @@ import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.inventory.InventoryCloseEvent
+import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerJoinEvent
-import org.bukkit.inventory.CraftingInventory
+import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerProfileCodec
+import java.util.UUID
 import java.util.logging.Level
 
 @Singleton
-internal class ProfileDeathItems
+internal class ProfileTemporaryItems
     @Inject
     constructor(
         private val profiles: ProfileAccess,
+        private val actions: ProfileActionGuard,
         private val plugin: JavaPlugin,
     ) : Listener {
         private val scheduled = mutableSetOf<Player>()
+        private val retaining = mutableSetOf<Player>()
         private val profileKeys = ProfileMode.entries.associateWith { mode -> recoveryKey(mode.name.lowercase()) }
         private val unassignedKey = recoveryKey("unassigned")
 
         fun retain(
             player: Player,
             owner: ProfileMode?,
+            view: InventoryView = player.openInventory,
         ): Boolean {
-            val view = player.openInventory
-            val crafting = view.topInventory as? CraftingInventory
-            val matrix = crafting?.matrix.orEmpty()
-            val temporaryItems = (listOf(view.cursor) + matrix).filterNotNull().filterNot(ItemStack::isEmpty)
-            if (temporaryItems.isEmpty()) {
+            val temporary = TemporaryProfileInventory(view)
+            if (temporary.items.isEmpty() || !retaining.add(player)) {
                 return true
             }
 
-            val key = profileKeys[owner] ?: unassignedKey
-            val saved =
-                guardRecovery(player, false) {
-                    write(player, key, read(player, key) + temporaryItems)
-                    true
+            return try {
+                val key = profileKeys[owner] ?: unassignedKey
+                val saved = buffer(player, key, temporary.items)
+                if (saved != null) {
+                    // Paper returns these items when removing the player from the menu.
+                    temporary.clear()
+                    if (saved != key || key == unassignedKey) {
+                        plugin.logger.warning("Retained unassigned temporary profile items for ${player.uniqueId}.")
+                    }
                 }
-            if (saved) {
-                // Paper returns the cursor and input matrix when it closes the interface after death.
-                // The crafting result is derived from the matrix and does not belong to the profile.
-                view.setCursor(null)
-                crafting?.setMatrix(arrayOfNulls(matrix.size))
-                if (key == unassignedKey) {
-                    plugin.logger.warning("Retained unassigned temporary profile items for ${player.uniqueId}.")
-                }
-            }
 
-            return saved
+                saved != null
+            } finally {
+                retaining.remove(player)
+            }
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onClose(event: InventoryCloseEvent) {
+            val player = event.player as? Player ?: return
+            if (actions.blocks(player)) {
+                val state = profiles.state(player.uniqueId)
+                retain(player, state.activeMode.takeIf { state.usableProfile }, event.view)
+                schedule(player)
+            }
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
@@ -72,6 +83,11 @@ internal class ProfileDeathItems
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onRespawn(event: PlayerPostRespawnEvent) {
+            schedule(event.player)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onWorldChange(event: PlayerChangedWorldEvent) {
             schedule(event.player)
         }
 
@@ -109,7 +125,12 @@ internal class ProfileDeathItems
         // Paper inventory mutations and PDC serialization can throw different runtime exceptions.
         @Suppress("TooGenericExceptionCaught")
         private fun restore(player: Player) {
-            val key = activeKey(player) ?: return
+            if (actions.blocks(player)) {
+                return
+            }
+
+            val state = profiles.state(player.uniqueId)
+            val key = profileKeys[state.activeMode].takeIf { state.usableProfile } ?: return
             guardRecovery(player, Unit) {
                 val items = read(player, key)
                 if (items.isNotEmpty()) {
@@ -128,41 +149,20 @@ internal class ProfileDeathItems
             }
         }
 
-        private fun activeKey(player: Player): NamespacedKey? {
-            val state = profiles.state(player.uniqueId)
-            return profileKeys[state.activeMode].takeIf { state.usableProfile }
-        }
-
-        private fun read(
-            player: Player,
-            key: NamespacedKey,
-        ): List<ItemStack> {
-            val data = player.persistentDataContainer
-            if (!data.has(key)) {
-                return emptyList()
-            }
-
-            val bytes = requireNotNull(data.get(key, PersistentDataType.BYTE_ARRAY))
-            require(bytes.size <= PlayerProfileCodec.MAX_RECORD_BYTES)
-            return ItemStack.deserializeItemsFromBytes(bytes).toList().also { items ->
-                require(items.isNotEmpty() && items.none(ItemStack::isEmpty))
-            }
-        }
-
-        private fun write(
+        private fun buffer(
             player: Player,
             key: NamespacedKey,
             items: List<ItemStack>,
-        ) {
-            val data = player.persistentDataContainer
-            if (items.isEmpty()) {
-                data.remove(key)
-            } else {
-                val bytes = ItemStack.serializeItemsAsBytes(items)
-                require(bytes.size <= PlayerProfileCodec.MAX_RECORD_BYTES)
-                data.set(key, PersistentDataType.BYTE_ARRAY, bytes)
+        ): NamespacedKey? =
+            guardRecovery(player, null) {
+                write(player, key, read(player, key) + items)
+                key
+            } ?: guardRecovery(player, null) {
+                // Preserve both the unreadable entry and the items leaving the non-cancellable close event.
+                val recovery = recoveryKey("unassigned/${UUID.randomUUID()}")
+                write(player, recovery, items)
+                recovery
             }
-        }
 
         @Suppress("TooGenericExceptionCaught")
         private inline fun <T> guardRecovery(
@@ -178,6 +178,37 @@ internal class ProfileDeathItems
                 fallback
             }
     }
+
+private fun read(
+    player: Player,
+    key: NamespacedKey,
+): List<ItemStack> {
+    val data = player.persistentDataContainer
+    if (!data.has(key)) {
+        return emptyList()
+    }
+
+    val bytes = requireNotNull(data.get(key, PersistentDataType.BYTE_ARRAY))
+    require(bytes.size <= PlayerProfileCodec.MAX_RECORD_BYTES)
+    return ItemStack.deserializeItemsFromBytes(bytes).toList().also { items ->
+        require(items.isNotEmpty() && items.none(ItemStack::isEmpty))
+    }
+}
+
+private fun write(
+    player: Player,
+    key: NamespacedKey,
+    items: List<ItemStack>,
+) {
+    val data = player.persistentDataContainer
+    if (items.isEmpty()) {
+        data.remove(key)
+    } else {
+        val bytes = ItemStack.serializeItemsAsBytes(items)
+        require(bytes.size <= PlayerProfileCodec.MAX_RECORD_BYTES)
+        data.set(key, PersistentDataType.BYTE_ARRAY, bytes)
+    }
+}
 
 private fun recoveryKey(profile: String): NamespacedKey =
     requireNotNull(NamespacedKey.fromString("sharecontrol:profiles_death_items_$profile"))
