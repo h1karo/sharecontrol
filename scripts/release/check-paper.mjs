@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { checkPackagedConfiguration } from './configuration.mjs';
 import { readAdapters } from './adapters.mjs';
 import { getPaperJar, minecraftVersionPattern, sha256, verifyServerJar } from './paper-server.mjs';
 import { javaRuntimeFeature } from './java-runtime-version.mjs';
@@ -52,11 +53,13 @@ function checkJavaVersion(java) {
 
 async function checkPluginJar(pluginJar, version, apiVersion, scratch) {
     const entries = new Set(execFileSync('jar', ['tf', pluginJar], { encoding: 'utf8' }).split(/\r?\n/));
-    for (const entry of ['plugin.yml', 'ru/h1karo/sharecontrol/paper/ShareControlPlugin.class', 'kotlin/jvm/internal/Intrinsics.class']) {
+    for (const entry of ['plugin.yml', 'config.yml', 'com/google/inject/Guice.class', 'ru/h1karo/sharecontrol/paper/ShareControlPlugin.class', 'kotlin/jvm/internal/Intrinsics.class']) {
         if (!entries.has(entry)) throw new Error(`Plugin JAR is missing ${entry}`);
     }
 
-    execFileSync('jar', ['xf', pluginJar, 'plugin.yml'], { cwd: scratch });
+    execFileSync('jar', ['xf', pluginJar, 'plugin.yml', 'config.yml'], { cwd: scratch });
+    const config = await readFile(join(scratch, 'config.yml'), 'utf8');
+    checkPackagedConfiguration(config);
     const descriptor = await readFile(join(scratch, 'plugin.yml'), 'utf8');
     const fields = {
         name: descriptor.match(/^name:\s*([^\s#]+)\s*$/m)?.[1],

@@ -1,0 +1,5 @@
+name: QualificationMessages
+main: MessagesProbe
+version: '1'
+api-version: '26.3'
+depend: [ShareControl]

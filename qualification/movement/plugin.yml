@@ -1,0 +1,5 @@
+name: MovementProbe
+version: 1
+main: Probe
+api-version: '26.3'
+depend: [ShareControl]

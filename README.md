@@ -8,11 +8,11 @@ ShareControl is a Minecraft plugin for servers where Creative builders and Survi
 | --- | --- | --- |
 | Paper | 26.3 | 25 |
 
-See the [roadmap](ROADMAP.md) for planned platforms and versions.
+The 3.0.0 candidate includes block protection, separate mode inventories, transfer controls, localized administration and compatible update checks. See the [Paper operating guide and tested scope](docs/release/paper.md) before installation and the [roadmap](ROADMAP.md) for planned platforms and versions.
 
 ## Installation
 
-1. Download `ShareControl-Paper26.3.jar` from [GitHub Releases](https://github.com/h1karo/sharecontrol/releases) or [build it from source](#build-from-source).
+1. Back up the worlds, player files and plugin state together on a stopped server. Download `ShareControl-Paper26.3.jar` from [GitHub Releases](https://github.com/h1karo/sharecontrol/releases) or [build it from source](#build-from-source).
 2. Run `stop` in the Paper server console. Once the server has stopped, copy the JAR into its `plugins/` directory, replacing any previous ShareControl JAR.
 3. Start the server with Java 25 and wait for `Done` in the console. Check that the `Enabling ShareControl` line shows the expected plugin version and that no ShareControl errors appeared during startup.
 

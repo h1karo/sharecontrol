@@ -31,6 +31,26 @@ See the [testing conventions](testing.md) for how CI selects module checks.
 
 ## Tagged releases
 
+### Prepare the annotation
+
+Use an annotated tag pointing directly to the qualified commit. For `v3.0.0` the complete plain-text tag message is
+
+```text
+ShareControl 3.0.0
+
+Configuration: current 1, supported 1
+```
+
+Include the configuration declaration exactly once. Check the current version in the [shipped template](../../platforms/paper/src/main/resources/config.yml) against the file extracted from the candidate. Check the entire supported set in [WorldPolicyConfigReader](../../platforms/paper/src/main/kotlin/ru/h1karo/sharecontrol/paper/config/WorldPolicyConfigReader.kt). Its integer equality check accepts only 1. Update the [declaration and validation](../../.github/scripts/release/qualification.mjs) and packaging check when that contract changes. The publisher checks the annotation against the expected line, includes it alongside the producer marker and generated notes, and validates the draft again on retry.
+
+The [operator compatibility policy](../release/paper.md#configuration-compatibility) starts at 3.0.0. Freeze the accepted keys, meaning, validation and defaults of each published schema. Introduce the next consecutive number for any extension. Keep all schemas in the same major line. At a major boundary retain exactly the preceding line's current schema and add a new one if needed. Test a previous file unchanged, rejection of new keys by the old reader, omitted and explicit settings in the new reader, and rejection of the other schema's spelling on a rename.
+
+### Require matching gameplay results
+
+Before publication follow the [server procedure](../../qualification/README.md) on the exact candidate. A maintainer records the JSON report in the `SHARECONTROL_QUALIFICATION` variable of the `release-qualification` Actions environment. Treat write access to this variable as release approval. The report is a manual attestation. Keep its referenced evidence available for independent review. The workflow compares the report with the checked-out commit and the digest and environments in every downloaded adapter manifest. A missing result, failure, empty reference, skipped gate or mismatched build stops publication before any draft changes. If a tag build differs, qualify the downloaded artifacts, update the environment variable and rerun only the failed publication job with those artifacts. Keep the report below the [48 KB variable limit](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#limits-for-configuration-variables) and store detailed logs separately.
+
+### Workflow and retries
+
 The release workflow accepts a `vX.Y.Z` tag starting at `v3.0.0` on a commit in the history of `release`. A pull request tests the development JAR and rehearses version `1.2.3` for each selected adapter in the same checkout.
 
 CI checks commit messages, documentation and development builds on pull requests and pushes to `release`. A tag run validates the tag, verifies the full adapter matrix and prepares a marked draft with one tested JAR and checksum per adapter. After checking the complete asset set, it publishes the release with one `sharecontrol-release.json` covering all verified JARs. For Paper, download the JAR and checksum to the same directory and run `sha256sum --check ShareControl-Paper26.3.jar.sha256`.

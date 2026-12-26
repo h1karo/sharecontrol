@@ -3,6 +3,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readAdapters } from '../../../scripts/release/adapters.mjs';
 import { prepareManifest, verifiedArtifact } from './manifest.mjs';
+import { configuration, verifyAnnotation, verifyConfiguration, verifyQualification } from './qualification.mjs';
 
 const manifestName = 'sharecontrol-release.json';
 const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->';
@@ -53,7 +54,7 @@ export async function prepareDownloadedArtifacts(adapters, directory, version, {
             { name, size: jar.length, digest },
             { name: checksumName, size: checksum.length, digest: sha256(checksum) },
         );
-        console.log(`Downloaded ${name} with SHA-256 ${digest}`);
+        console.error(`Downloaded ${name} with SHA-256 ${digest}`);
     }
     // Keep the manifest last so an interrupted upload leaves its draft visibly incomplete.
     const manifest = prepareManifest(version, artifacts);
@@ -75,6 +76,7 @@ function verifyReleaseMarker(release) {
     if (markers?.length !== 1 || markers[0] !== schemaMarker || release.prerelease) {
         throw new Error(`Producer marker or release channel conflict for ${release.tag_name}`);
     }
+    verifyConfiguration(release.body);
 }
 
 function isEmptyStarter(asset) {
@@ -163,8 +165,7 @@ export function githubRepository(client, context, directory) {
     const api = client.rest.repos;
     const github = {
         async verifyTag(tag, commit) {
-            const { data } = await api.getCommit({ ...repo, ref: `refs/tags/${tag}` });
-            if (data.sha !== commit) throw new Error(`Remote tag ${tag} does not point to the verified commit ${commit}`);
+            await verifyAnnotation(client, repo, tag, commit);
         },
         async findRelease(tag) {
             const releases = await client.paginate(api.listReleases, { ...repo, per_page: 100 });
@@ -179,7 +180,7 @@ export function githubRepository(client, context, directory) {
             await github.verifyTag(tag, commit);
 
             const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
-            const body = `${schemaMarker}\n\n[Server checks and JAR checksums](${runUrl})`;
+            const body = `${schemaMarker}\n\n${configuration}\n\n[Server checks and JAR checksums](${runUrl})`;
             try {
                 const { data } = await api.createRelease({
                     ...repo, tag_name: tag, target_commitish: commit, name: tag, body,
@@ -252,10 +253,11 @@ async function findDraftCandidate(client, { owner, repo }, tag) {
     return id;
 }
 
-export async function publish({ github, context }) {
-    const directory = 'verified';
+export async function publish({ github, context, directory = 'verified' }) {
     const { TAG, TESTED_COMMIT, RELEASE_VERSION } = process.env;
     if (TAG !== `v${RELEASE_VERSION}`) throw new Error('Validated release version does not match the tag');
     const expected = await prepareDownloadedArtifacts(await readAdapters(), directory, RELEASE_VERSION, { requireManifest: true });
+    const { artifacts } = JSON.parse(await readFile(join(directory, manifestName), 'utf8'));
+    verifyQualification(process.env.SHARECONTROL_QUALIFICATION, TESTED_COMMIT, RELEASE_VERSION, artifacts);
     await publishPreparedRelease(githubRepository(github, context, directory), TAG, TESTED_COMMIT, expected);
 }

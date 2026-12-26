@@ -176,6 +176,25 @@ internal class BlockMarkCommandsTest {
     }
 
     @Test
+    fun inspectingUnreadableRecordReportsBlockedBreakingWithoutEditing() {
+        val marks = RecordingMarks()
+        marks.current = BlockMarkReadResult.Unavailable
+        val root = createRoot(marks)
+        val context = Context("inspect", Locale.ENGLISH)
+
+        assertTrue(root.execute(context, listOf("inspect")))
+
+        assertEquals(
+            listOf("§7world (-2, 65, 17) §9stone§7. Mark data is unavailable. Breaking is blocked."),
+            context.replies,
+        )
+        assertEquals(1, context.lookups)
+        assertEquals(1, marks.reads)
+        assertEquals(BlockMarkReadResult.Unavailable, marks.current)
+        assertTrue(marks.edits.isEmpty())
+    }
+
+    @Test
     fun unmarkingUnreadableRecordNeverWrites() {
         val marks = RecordingMarks()
         marks.current = BlockMarkReadResult.Unavailable
