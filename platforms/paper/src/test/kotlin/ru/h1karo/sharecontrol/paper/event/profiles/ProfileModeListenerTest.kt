@@ -192,6 +192,35 @@ internal class ProfileModeListenerTest {
     }
 
     @Test
+    fun aWorldChangeInsideLoginCannotForceDeniedSurvivalBeforeAdventure() {
+        ModeFixture(
+            GameMode.CREATIVE,
+            denied = mutableSetOf(PlayerMode.CREATIVE, PlayerMode.SURVIVAL),
+            joinImmediately = false,
+        ).use { fixture ->
+            val requests = mutableListOf<GameMode>()
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.LOWEST)
+                    fun enterWorld(event: PlayerGameModeChangeEvent) {
+                        requests += event.newGameMode
+                        if (event.newGameMode == GameMode.ADVENTURE) {
+                            fixture.enterRestrictedWorld()
+                        }
+                    }
+                },
+            )
+            fixture.rejoin()
+
+            assertEquals(listOf(GameMode.ADVENTURE), requests)
+            assertEquals(GameMode.ADVENTURE, fixture.mode)
+            assertTrue(fixture.kicks.isEmpty())
+            val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
+            assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
+        }
+    }
+
+    @Test
     fun restrictedFirstJoinUsesAdventureWhenBothCreativeAndSurvivalAreDenied() {
         ModeFixture(
             GameMode.CREATIVE,

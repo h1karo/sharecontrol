@@ -112,12 +112,13 @@ internal class ProfileModeListener(
         }
 
         if (!player.isDead) {
-            val joining = awaitingAdmission.remove(player)
+            val joining = player in awaitingAdmission
             if (joining) {
                 admission.check(player, ::applyLoginMode)
             }
 
             enforceWorld(player, joining)
+            awaitingAdmission.remove(player)
         }
     }
 
@@ -131,7 +132,10 @@ internal class ProfileModeListener(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onChangedWorld(event: PlayerChangedWorldEvent) {
-        enforceWorld(event.player)
+        // A nested world change must not bypass the personal admission still being decided.
+        if (event.player !in awaitingAdmission) {
+            enforceWorld(event.player)
+        }
     }
 
     private fun evaluate(event: PlayerGameModeChangeEvent): ModeDecision {
