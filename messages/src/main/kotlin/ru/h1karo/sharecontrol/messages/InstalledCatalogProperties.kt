@@ -21,6 +21,10 @@ internal data class CatalogEntry(
     val end: Int,
 )
 
+/** A duplicate still has independently readable values and parse errors. */
+internal fun List<CatalogEntry>.translationProblems(template: ReferenceTemplate?): List<String> =
+    mapNotNull { entry -> entry.problem ?: template?.problem(checkNotNull(entry.value)) }.distinct()
+
 /** Physical source and logical entries. A byte-mapped source preserves undecodable bytes at their original offsets. */
 internal data class CatalogDocument(
     val source: String,

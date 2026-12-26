@@ -34,8 +34,9 @@ internal fun assessCatalog(
     val diagnostics =
         buildList {
             for (entry in document.entries) {
-                val problem = entry.problem ?: continue
-                add(invalidEntry(path, entry.key, problem))
+                if (entry.key == null && entry.problem != null) {
+                    add(invalidEntry(path, null, entry.problem))
+                }
             }
 
             for ((key, group) in entries.toSortedMap()) {
@@ -46,11 +47,10 @@ internal fun assessCatalog(
                 val template = english[key]
                 if (template == null) {
                     add(unknownEntry(key, path, history))
-                } else {
-                    val problem = group.singleOrNull()?.value?.let(template::problem)
-                    if (problem != null) {
-                        add(invalidEntry(path, key, problem))
-                    }
+                }
+
+                for (problem in group.translationProblems(template)) {
+                    add(invalidEntry(path, key, problem))
                 }
             }
 

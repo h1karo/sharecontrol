@@ -195,6 +195,54 @@ internal class InstalledCatalogsTest {
         assertEquals("Aide", reload.template(usage, null))
     }
 
+    @Test
+    fun duplicateTranslationsKeepDistinctProblemsAndCannotBeApproved() {
+        val store = store()
+        val path = Files.createDirectories(directory.resolve("locales")).resolve("es.properties")
+        Files.writeString(
+            path,
+            """
+            installed.coded=Hola {user}
+            installed.coded=Hola {wrong}
+            installed.coded=Otro {wrong}
+            installed.usage=Uso
+            installed.version=Uno
+            installed.version=\uZZZZ
+            installed.denied=No
+            """.trimIndent(),
+        )
+        val spanish = Locale.forLanguageTag("es")
+        val settings = LocaleSettings(console = spanish, default = spanish)
+        val snapshot = store.loadInstalled(directory, settings, exportShipped = false)
+        val problems = snapshot.diagnostics.map { it.reason }
+        assertEquals(4, problems.size)
+        assertEquals(2, problems.count { it == "Duplicate full key" })
+        assertEquals(1, problems.count { it.contains("missing=[user], extra=[wrong]") })
+        assertEquals(1, problems.count { it.contains("Malformed") })
+        val coded = Message("installed", "coded", mapOf("user" to "Alex"))
+        assertEquals("Packaged Alex", MessageService { snapshot }.render(coded, null).text)
+        assertEquals("Uso", snapshot.template(Message("installed", "usage"), null))
+
+        val service = LocaleMaintenance(directory, store.reference())
+        service.recordStartedReference()
+        val history = directory.resolve("locale-history.properties")
+        val before = Files.readAllBytes(history)
+        val findings = service.check("es").filter { it.key == "duplicate" || it.key == "invalid-entry" }
+        assertEquals(4, findings.size)
+        assertTrue(findings.all { it.arguments["path"] == path.toString() })
+        val single = service.approve("es", LocaleApprovalScope.Key("installed.coded"))
+        assertEquals("0", single.last().arguments["count"])
+        assertEquals("2", single.last().arguments["diagnostics"])
+        for (scope in listOf(LocaleApprovalScope.Domain("installed"), LocaleApprovalScope.All)) {
+            val result = service.approve("es", scope)
+            assertEquals(findings, result.dropLast(1))
+            assertEquals("0", result.last().arguments["count"])
+            assertEquals("4", result.last().arguments["diagnostics"])
+        }
+
+        assertArrayEquals(before, Files.readAllBytes(history))
+    }
+
     private fun store(
         vararg additionalDomains: MessageDomain,
         regional: Boolean = false,

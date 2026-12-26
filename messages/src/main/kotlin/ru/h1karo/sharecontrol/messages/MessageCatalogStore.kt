@@ -190,18 +190,21 @@ private fun loadInstalledFile(
             }
 
             val expected = reference[key]
-            val entry = matches.first()
-            val problem =
-                when {
-                    matches.size > 1 -> "Duplicate full key"
-                    expected == null -> "This message does not exist in this version."
-                    entry.problem != null -> entry.problem
-                    else -> expected.problem(checkNotNull(entry.value))
-                }
-            if (problem == null) {
-                put(key, checkNotNull(entry.value))
-            } else {
-                diagnostics.add(CatalogDiagnostic(locale, path, key, problem))
+            val problems = matches.translationProblems(expected)
+            if (matches.size > 1) {
+                diagnostics.add(CatalogDiagnostic(locale, path, key, "Duplicate full key"))
+            }
+
+            if (expected == null) {
+                diagnostics.add(CatalogDiagnostic(locale, path, key, "This message does not exist in this version."))
+            }
+
+            for (reason in problems) {
+                diagnostics.add(CatalogDiagnostic(locale, path, key, reason))
+            }
+
+            if (matches.size == 1 && expected != null && problems.isEmpty()) {
+                put(key, checkNotNull(matches.single().value))
             }
         }
 
