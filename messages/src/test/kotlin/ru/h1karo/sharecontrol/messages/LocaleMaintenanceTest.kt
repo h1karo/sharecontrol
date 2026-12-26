@@ -305,6 +305,25 @@ internal class LocaleMaintenanceTest {
         assertFalse(next.check("es").containsLine("awaiting-changed", "base.help"))
     }
 
+    @Test
+    fun domainApprovalExcludesBareKeysButKeepsUnknownNestedKeys() {
+        val service = start("updates.usage" to "Usage")
+        val entries = listOf("updates.usage=Uso", "updates=typo", "updates.old.key=Retired")
+        install("es", entries.joinToString("\n"))
+        assertTrue(service.check("es").containsLine("unknown", "updates"))
+
+        val domain = service.approve("es", LocaleApprovalScope.Domain("updates"))
+        assertFalse(domain.containsLine("unknown", "updates"))
+        assertTrue(domain.containsLine("unknown", "updates.old.key"))
+        val nested = service.approve("es", LocaleApprovalScope.Domain("updates.old"))
+        assertEquals("0", nested.last().arguments["diagnostics"])
+        assertEquals("1", domain.last().arguments["diagnostics"])
+
+        val all = service.approve("es", LocaleApprovalScope.All)
+        assertTrue(all.containsLine("unknown", "updates"))
+        assertEquals("2", all.last().arguments["diagnostics"])
+    }
+
     private fun start(vararg references: Pair<String, String>): LocaleMaintenance {
         val templates = references.toMap().mapValues { (_, text) -> ReferenceTemplate(text, argumentNames(text)) }
         return LocaleMaintenance(root, templates).also(LocaleMaintenance::recordStartedReference)

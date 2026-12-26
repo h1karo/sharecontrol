@@ -277,7 +277,7 @@ class LocaleMaintenance internal constructor(
 private fun LocaleApprovalScope.includes(key: String?): Boolean =
     when (this) {
         is LocaleApprovalScope.Key -> key == this.key
-        is LocaleApprovalScope.Domain -> key?.substringBefore('.') == domain
+        is LocaleApprovalScope.Domain -> key != null && '.' in key && key.substringBefore('.') == domain
         LocaleApprovalScope.All -> true
     }
 
