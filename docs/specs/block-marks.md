@@ -45,7 +45,8 @@ when the chunk loads, including after a saved restart.
 
 If a bed placement fails after Paper accepts it, restore the previous blocks at positions
 that still contain the expected bed parts. Preserve any newer world edit. If Paper consumed
-a Survival player's bed for that placement, return one matching item to the player.
+an item from a Survival player for that placement, return one matching item to the player.
+This includes an item another plugin substituted in the hand during the interaction.
 If the inventory has no room and the item cannot drop, release the block positions and
 keep the refund on disk. Deliver it when the player next has inventory space, including
 after a saved server restart.

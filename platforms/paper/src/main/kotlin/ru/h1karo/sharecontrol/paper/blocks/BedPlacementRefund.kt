@@ -140,7 +140,9 @@ internal class BedPlacementRefund private constructor(
             val stack = event.itemInHand
             val initial = interaction?.initial ?: stack.clone()
             val player = event.player
-            if (initial.type != Material.WHITE_BED || initial.isEmpty) {
+            // A listener can replace the hand with another material. Paper still places the white
+            // bed from the receiver but consumes the item from the detached context.
+            if (initial.isEmpty || (interaction?.detached != true && initial.type != Material.WHITE_BED)) {
                 return null
             }
 

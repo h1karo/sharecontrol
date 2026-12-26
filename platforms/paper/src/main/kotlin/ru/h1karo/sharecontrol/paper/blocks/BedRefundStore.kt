@@ -55,7 +55,7 @@ internal class BedRefundStore(
             val staged = directory.resolve("${refund.id}.tmp")
             FileOutputStream(staged.toFile()).use { file ->
                 val data = DataOutputStream(file)
-                data.writeInt(FORMAT_VERSION)
+                data.writeInt(if (refund.item.type == Material.WHITE_BED) WHITE_BED_VERSION else CONTEXT_ITEM_VERSION)
                 data.writeLong(refund.playerId.mostSignificantBits)
                 data.writeLong(refund.playerId.leastSignificantBits)
                 data.writeByte(refund.mainHandSlot ?: OFF_HAND)
@@ -84,14 +84,18 @@ internal class BedRefundStore(
         try {
             val id = UUID.fromString(path.nameWithoutExtension)
             DataInputStream(Files.newInputStream(path)).use { data ->
-                require(data.readInt() == FORMAT_VERSION) { "Unsupported bed refund format" }
+                val version = data.readInt()
+                require(version == WHITE_BED_VERSION || version == CONTEXT_ITEM_VERSION) {
+                    "Unsupported bed refund format"
+                }
                 val playerId = UUID(data.readLong(), data.readLong())
                 val slot = data.readByte().toInt()
                 require(slot in OFF_HAND..LAST_HOTBAR_SLOT) { "Invalid hand slot $slot" }
                 val encoded = data.readNBytes(MAX_ITEM_BYTES + 1)
                 require(encoded.size <= MAX_ITEM_BYTES) { "Bed refund exceeds the item record size limit" }
                 val item = ItemStack.deserializeBytes(encoded)
-                require(item.type == Material.WHITE_BED && item.amount == 1) { "Expected one white bed" }
+                require(!item.isEmpty && item.amount == 1) { "Expected one consumed item" }
+                require(version == CONTEXT_ITEM_VERSION || item.type == Material.WHITE_BED) { "Expected a white bed" }
                 PendingBedRefund(id, playerId, slot.takeUnless { it == OFF_HAND }, item)
             }
         } catch (failure: IOException) {
@@ -105,7 +109,8 @@ internal class BedRefundStore(
     private fun path(id: UUID): Path = directory.resolve("$id.bin")
 
     private companion object {
-        const val FORMAT_VERSION = 1
+        const val WHITE_BED_VERSION = 1
+        const val CONTEXT_ITEM_VERSION = 2
         const val MAX_ITEM_BYTES = 2_097_152
         const val OFF_HAND = -1
         const val LAST_HOTBAR_SLOT = 8
