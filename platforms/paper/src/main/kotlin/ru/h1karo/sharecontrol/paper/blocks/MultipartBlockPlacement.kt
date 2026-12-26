@@ -27,6 +27,7 @@ internal class MultipartBlockPlacement(
     private val pending: PendingBlockChanges,
     private val restore: RestoreBlockStates,
     private val refunds: BedRefunds,
+    private val messages: BlockEventMessages,
 ) {
     private val commit = CommitBlockMarkBatch(batches)
     private val captures = mutableMapOf<BlockMultiPlaceEvent, BedPlacementRefund>()
@@ -124,16 +125,22 @@ internal class MultipartBlockPlacement(
         val placed = previous.map { BlockStateRestore(it, it.block.blockData) }
         val remaining = placed.toMutableList()
         val refund = if (mark == null) captures[event] else null
-        var rollbackReason: String? = null
+        var rollbackReason: BlockMarkBatchRejection? = null
         return pending.add(previous.map(BlockState::getBlock)) {
             if (event.isCancelled || !event.canBuild()) {
                 return@add true
             }
 
             val reason = rollbackReason ?: rejection(placed, snapshot, rules, mark) ?: return@add true
-            rollbackReason = reason
+            if (rollbackReason == null) {
+                rollbackReason = reason
+                if (reason == BlockMarkBatchRejection.UNAVAILABLE && event.player.isConnected) {
+                    messages.sendNotice(event.player, RulesMessages.markUnavailable())
+                }
+            }
+
             remaining.removeAll { it.hasNewerMark(batches, snapshot) }
-            restore(remaining, reason) && (refund?.enqueueIfConsumed(refunds) ?: true)
+            restore(remaining, reason.name) && (refund?.enqueueIfConsumed(refunds) ?: true)
         }
     }
 
@@ -142,9 +149,9 @@ internal class MultipartBlockPlacement(
         snapshot: BlockMarkBatchSnapshot,
         rules: BlockRules,
         mark: BlockMark?,
-    ): String? {
+    ): BlockMarkBatchRejection? {
         if (!placed.all(BlockStateRestore::matches)) {
-            return "the final placement did not contain both expected bed parts"
+            return BlockMarkBatchRejection.MATERIAL_CHANGED
         }
 
         val changes =
@@ -153,7 +160,7 @@ internal class MultipartBlockPlacement(
             }
         return when (val result = commit(snapshot, changes, rules)) {
             BlockMarkBatchWriteResult.Applied, BlockMarkBatchWriteResult.Unchanged -> null
-            is BlockMarkBatchWriteResult.Rejected -> result.reason.name
+            is BlockMarkBatchWriteResult.Rejected -> result.reason
         }
     }
 }

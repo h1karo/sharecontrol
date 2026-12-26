@@ -40,7 +40,7 @@ internal class BlockOriginLifecycle
                 val restore = RestoreBlockStates(plugin.logger)
                 val refunds = BedRefunds(plugin)
                 val single = SingleBlockPlacement(plugin.logger, marks, pending, markCleanup)
-                val multipart = MultipartBlockPlacement(marks, pending, restore, refunds)
+                val multipart = MultipartBlockPlacement(marks, pending, restore, refunds, eventMessages)
                 val mining = BedBlockMining(marks, pending, restore, plugin.logger)
                 listeners += BlockOriginListener(settings, access, pending, single, multipart, eventMessages)
                 listeners += refunds

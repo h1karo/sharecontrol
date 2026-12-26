@@ -146,6 +146,9 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   in Creative and Survival, switching the unreadable half and the player locale. Check
   for one localized refusal, unchanged blocks and mark bytes, and no item consumption.
   Repeat with a listener reopening the event. A readable control should emit no refusal.
+  Also make the counterpart unreadable after placement is accepted. Verify both
+  positions roll back and each connected player receives one localized notice, even
+  after waiting for retries. A Survival player gets the consumed bed back.
 - Set both the item-drop flag and a positive XP amount on a permitted marked break. Check
   the final block, stored mark, item entities, XP orbs and miner inventory. Repeat with a
   late cancellation. Mine adjacent ordinary stone and ore with the same tool.
