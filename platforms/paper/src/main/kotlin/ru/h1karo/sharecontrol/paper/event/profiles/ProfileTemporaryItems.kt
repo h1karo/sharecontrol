@@ -71,7 +71,15 @@ internal class ProfileTemporaryItems
                 return guardRecovery(player, false) {
                     val inputs = ItemStack.serializeItemsAsBytes(temporary.items)
                     // Clearing the view can synchronously close it. Append after any nested retention.
-                    temporary.clearAnd(canRestore = { player.openInventory === view }) {
+                    temporary.clearAnd(
+                        canRestore = { player.openInventory === view },
+                        preserve = { removed ->
+                            val archive = recoveryKey("unassigned/${UUID.randomUUID()}")
+                            val bytes = ItemStack.serializeItemsAsBytes(removed)
+                            player.persistentDataContainer.set(archive, PersistentDataType.BYTE_ARRAY, bytes)
+                            plugin.logger.warning("Interrupted retention for ${player.uniqueId} from $key at $archive.")
+                        },
+                    ) {
                         val saved = buffer(player, key, temporary.items, inputs)
                         player.persistentDataContainer.set(saved.key, PersistentDataType.BYTE_ARRAY, saved.bytes)
                         if (saved.key != key || key == unassignedKey) {

@@ -35,6 +35,7 @@ internal class TemporaryProfileInventory(
     @Suppress("TooGenericExceptionCaught")
     fun clearAnd(
         canRestore: () -> Boolean = { true },
+        preserve: (List<ItemStack>) -> Unit = {},
         store: () -> Unit,
     ) {
         try {
@@ -43,6 +44,9 @@ internal class TemporaryProfileInventory(
         } catch (failure: RuntimeException) {
             if (canRestore()) {
                 runCatching { restore() }.exceptionOrNull()?.let(failure::addSuppressed)
+            } else if (nextInput > 0) {
+                // The old view no longer owns these slots. Never grant an ambiguous removal automatically.
+                runCatching { preserve(items.take(nextInput)) }.exceptionOrNull()?.let(failure::addSuppressed)
             }
 
             throw failure

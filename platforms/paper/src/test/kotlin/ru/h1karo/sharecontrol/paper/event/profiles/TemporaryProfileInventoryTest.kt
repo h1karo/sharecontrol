@@ -124,6 +124,44 @@ internal class TemporaryProfileInventoryTest {
         assertNull(contents[2])
     }
 
+    @Test
+    fun interruptedCloseArchivesOnlyTheClearedPrefixWhenTheViewIsGone() {
+        val first = occupiedStack()
+        val contents = arrayOf<ItemStack?>(null, first, occupiedStack())
+        var archived = emptyList<ItemStack>()
+        lateinit var temporary: TemporaryProfileInventory
+        val top =
+            proxy(CraftingInventory::class.java) { method, arguments ->
+                when (method) {
+                    "getMatrix" -> {
+                        contents.copyOfRange(1, contents.size)
+                    }
+
+                    "getItem" -> {
+                        contents[arguments[0] as Int]
+                    }
+
+                    "setItem" -> {
+                        contents[arguments[0] as Int] = arguments[1] as ItemStack?
+                        contents[2] = null
+                        temporary.clearRemaining()
+                    }
+
+                    else -> {
+                        error("Unexpected crafting operation: $method")
+                    }
+                }
+            }
+        temporary = TemporaryProfileInventory(view(top, null) { })
+        assertThrows(IllegalStateException::class.java) {
+            temporary.clearAnd(canRestore = { false }, preserve = { archived = it }) {
+                error("Unexpected automatic transfer")
+            }
+        }
+        assertSame(first, archived.single())
+        assertNull(contents[1])
+    }
+
     private fun occupiedStack(): ItemStack =
         object : ItemStack() {
             override fun clone(): ItemStack = this
