@@ -34,6 +34,19 @@ The actors only log in. A server test plugin initiates each action. An accepted 
 
 For each of `sharecontrol.production.item`, `bucket`, `fertilize`, `spawn`, `fish`, `shear`, `projectile`, `feed`, `frame`, `interact`, `damage` and `equipment`, verify the Survival default, then attach an explicit false and true for that node. Set the other relevant node to the opposite value when testing precedence. Use right-click-air `PlayerInteractEvent` with apple, water bucket, bone meal, cow spawn egg, fishing rod, shears and bow for the first seven. Use the matching public entity event for feed, frame, interact, damage and equipment. Assert the event verdict and unchanged input on denial. Remove the attachment after each case.
 
+For a decision matrix, use a fresh Creative player, a Survival player and a third actor denied all four mode permissions on login. Cancel the third actor’s kick in the test plugin and confirm that the refused player stays connected with the original seven diamonds. For each of the twelve nodes above record these six separate cases.
+
+| Actor and setting | Expected result |
+| --- | --- |
+| Creative with defaults | Denied |
+| Survival with defaults | Allowed |
+| Survival with only this node explicitly false | Denied |
+| Refused session with this node true | Denied |
+| Survival with a neighboring listener cancelling this event at LOWEST | Denied, verify the listener ran |
+| Survival with the node true and no neighbor veto | Allowed |
+
+Use the seven air interactions above and read `useItemInHand()`. For feed and interact use `PlayerInteractEntityEvent` on an adult cow with wheat and apple respectively. Use the same event with an apple on an empty frame and an armor stand for frame and equipment. For damage dispatch `PrePlayerAttackEntityEvent` with the cow as target and `willAttack` true. Check the cancellation result for these five events. Place five torches in the offhand before testing. Compare all actors’ full inventories, cursors and XP, entity identities, frame contents, stand equipment, target health and love mode before and after each dispatch. Do not apply any accepted effects in this matrix. Remove each permission attachment after checking. Record the separate game or fixture outcomes below.
+
 For a real item-frame extraction, put one nether star in a frame with drop chance 1. Attack it once for each combination of `production.damage` and `production.frame` false/true. Only both true may remove the star and create one matching item; the frame must remain. Remove the test drop between cases. Compare Creative, permitted Survival and a denied player. Check equipment, feed, shear, bucket, crop and spawn outcomes against the event decision. If the test plugin applies an effect after a dispatched event, label it as a fixture-applied effect. Separately test native damage and verify health and drops or XP.
 
 ## Hopper and crafter
@@ -43,6 +56,25 @@ Place each source barrel at `(x,93,12)`, a downward hopper at `(x,92,12)`, a nor
 At -5 and -2 use Creative with `sharecontrol.creative.container` unassigned. Verify opening is denied and the log remains with the player. At 1 and 25 use Survival with that node explicitly false. At 19 and 22 give Creative an explicit true. Open the target, dispatch a shift-click and apply the one-log transfer only if accepted. Close the view and remove the attachment. Wait 40 ticks. Record source, hopper and crafter counts. Power each crafter by placing a redstone block at `(x,91,13)` with normal physics. After 18 ticks require zero output at -5 and -2 and four planks at each positive lane. Creative with no container grant must be unable to open the destinations. Have the Survival receiver break the four output barrels in order at x=1, 25, 19 and 22. Wait 30 ticks for pickup at each barrel. Require the plank count to progress from 0 to 4, 8, 12 and 16 with no ground items after each pickup. Require 16 planks in the receiver, zero in Creative and no source, hopper, crafter or world leftovers.
 
 The automated probe adds two directly supplied lanes with an explicit Creative grant. At x=7 cancel `CrafterCraftEvent` at HIGHEST. Require the log to remain in the crafter and the destination to stay empty. Keep x=10 unpowered until the receiver holds 16 and the ground is clear. Then pulse only that lane and cancel `InventoryMoveItemEvent` for the plank output. On build 273 the log was spent, the destination remained empty and one stack of four planks appeared in the world. Check the observer still has 16 and Creative has none. This neighbor veto happens after crafting and does not protect the ingredient. Empty-slot configuration without movement has no separate cancellable event on this build. Record that limit.
+
+## Protected machines and automated pickup
+
+Use a fresh world and the same four-block layout as the hopper and crafter test. Keep all chunks ticking. These lanes reuse coordinates from the previous test. Seed one oak log in the source barrel at each x. Use the chunk mark format above with the actual material key of the marked block. Wait 35 ticks, record every inventory, pulse each crafter at z=13, then check again 15 ticks later.
+
+| x | Initial condition | Expected result |
+| --- | --- | --- |
+| 1 | No marks | Log reaches the crafter and becomes four planks in the output |
+| 4 | Mark the source barrel | Log stays in source |
+| 7 | Write an unreadable mark on the hopper | Log stays in source |
+| 10 | Mark the crafter | Log stays in hopper. Before the pulse add a second log directly to the crafter. Both must remain |
+| 13 | Write an unreadable mark on the output barrel | Log reaches the crafter and stays there |
+| 16 | Cancel `CrafterCraftEvent` at HIGH | Log stays in the crafter |
+
+All blocked lanes must have zero output. Count the two supplied logs separately at x=10. A direct fixture deposit tests crafting independently of automated insertion.
+
+At (x,91,17) face each machine north and power it with a redstone block immediately south. Use a single item in slot zero. At x=1, 4 and 19 use dispensers with water buckets. Enclose the target at z=16 on both sides and at z=15 with stone and keep a solid floor. Leave 1 unmarked, mark 4 and cancel `BlockPreDispenseEvent` at HIGH for 19. Only 1 should leave an empty bucket and a water source. At 7 and 10 use droppers facing empty barrels with one gold ingot in each dropper. Leave 7 ordinary and write an unreadable mark on 10. Only 7 transfers its ingot.
+
+Finally place downward hoppers at (1,91,21) and (4,91,21) with solid blocks beneath. Mark only the second. Drop one emerald centered 1.1 blocks above each hopper with zero velocity. Keep players away from the drops. After 50 ticks require one emerald in the first hopper, none in the second and exactly one emerald on the ground. Record the machine, destination and ground balances before resetting the world.
 
 ## Containers, lecterns and stale views
 
