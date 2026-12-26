@@ -27,6 +27,7 @@ private object PaperStackIdentity {
 
 /** Paper calls useOn on the receiver, but UseOnContext takes the slot after interaction. */
 internal class BedInteraction(
+    val mode: GameMode,
     val hand: EquipmentSlot,
     val mainHandSlot: Int?,
     val receiver: ItemStack,
@@ -40,12 +41,22 @@ internal class BedItemUses(
 ) {
     // Resolve the Paper bridge during listener setup, before accepting any placement.
     private val identity = PaperStackIdentity
-    private val captures = mutableMapOf<BlockMultiPlaceEvent, BedPlacementRefund>()
+    private val captures = mutableMapOf<BlockMultiPlaceEvent, Capture>()
     private val interactions = mutableMapOf<UUID, BedInteraction>()
     private val itemUses = mutableMapOf<UUID, BedPlacementRefund>()
     private val cancelled = mutableSetOf<BedPlacementRefund>()
 
-    fun refund(event: BlockMultiPlaceEvent): BedPlacementRefund? = captures[event]
+    private class Capture(
+        val mode: GameMode,
+        val refund: BedPlacementRefund?,
+    )
+
+    fun refund(event: BlockMultiPlaceEvent): BedPlacementRefund? = captures[event]?.refund
+
+    fun modeChanged(event: BlockMultiPlaceEvent): Boolean {
+        val capture = captures[event] ?: return false
+        return capture.mode != event.player.gameMode
+    }
 
     fun beforePlacement(event: PlayerInteractEvent) {
         val player = event.player
@@ -56,19 +67,22 @@ internal class BedItemUses(
             val context = player.inventory.getItem(hand)
             val slot = player.inventory.heldItemSlot.takeIf { hand == EquipmentSlot.HAND }
             interactions[player.uniqueId] =
-                BedInteraction(hand, slot, item, context.clone(), !identity.same(item, context))
+                BedInteraction(player.gameMode, hand, slot, item, context.clone(), !identity.same(item, context))
         }
     }
 
     fun captureItem(event: BlockMultiPlaceEvent) {
-        val interaction = interactions.remove(event.player.uniqueId)
+        val interaction = interactions.remove(event.player.uniqueId)?.takeIf { it.hand == event.hand }
         if (event.blockPlaced.type == Material.WHITE_BED) {
-            BedPlacementRefund.capture(event, interaction)?.let { captures[event] = it }
+            // Paper computes consumption before dispatching BlockMultiPlaceEvent.
+            val mode = interaction?.mode ?: event.player.gameMode
+            val refund = if (mode == GameMode.CREATIVE) null else BedPlacementRefund.capture(event, interaction)
+            captures[event] = Capture(mode, refund)
         }
     }
 
     fun finishDispatch(event: BlockMultiPlaceEvent) {
-        val refund = captures.remove(event) ?: return
+        val refund = captures.remove(event)?.refund ?: return
         if (event.isCancelled || !event.canBuild()) {
             // A veto rolls back the receiver, but cannot undo consumption from a detached context stack.
             if (!refund.enqueueIfConsumed(refunds)) {
@@ -124,15 +138,21 @@ internal class BedPlacementRefund private constructor(
             interaction: BedInteraction?,
         ): BedPlacementRefund? {
             val stack = event.itemInHand
-            val use = interaction?.takeIf { it.hand == event.hand }
-            val initial = use?.initial ?: stack.clone()
-            if (initial.type != Material.WHITE_BED || initial.isEmpty || event.player.gameMode == GameMode.CREATIVE) {
+            val initial = interaction?.initial ?: stack.clone()
+            val player = event.player
+            if (initial.type != Material.WHITE_BED || initial.isEmpty) {
                 return null
             }
 
-            val player = event.player
-            val slot = use?.mainHandSlot ?: player.inventory.heldItemSlot.takeIf { event.hand == EquipmentSlot.HAND }
-            return BedPlacementRefund(player.uniqueId, slot, use?.receiver ?: stack, initial, use?.detached == true)
+            val slot =
+                interaction?.mainHandSlot ?: player.inventory.heldItemSlot.takeIf { event.hand == EquipmentSlot.HAND }
+            return BedPlacementRefund(
+                player.uniqueId,
+                slot,
+                interaction?.receiver ?: stack,
+                initial,
+                interaction?.detached == true,
+            )
         }
     }
 }
