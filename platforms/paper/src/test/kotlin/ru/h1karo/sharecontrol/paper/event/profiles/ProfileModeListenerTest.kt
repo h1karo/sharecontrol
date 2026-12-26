@@ -160,7 +160,7 @@ internal class ProfileModeListenerTest {
     }
 
     @Test
-    fun restrictedFirstJoinRefusesDeniedCreativeWhenPolicySurvivalIsVetoed() {
+    fun restrictedFirstJoinRefusesDeniedCreativeWhenSelectedSurvivalIsVetoed() {
         ModeFixture(
             GameMode.CREATIVE,
             deniedMode = PlayerMode.CREATIVE,
@@ -192,10 +192,40 @@ internal class ProfileModeListenerTest {
     }
 
     @Test
-    fun restrictedFirstJoinKeepsTheWorldSurvivalException() {
+    fun restrictedFirstJoinUsesAdventureWhenBothCreativeAndSurvivalAreDenied() {
+        ModeFixture(
+            GameMode.CREATIVE,
+            denied = mutableSetOf(PlayerMode.CREATIVE, PlayerMode.SURVIVAL),
+            initialWorld = "restricted",
+        ).use { fixture ->
+            assertEquals(GameMode.ADVENTURE, fixture.mode)
+            assertTrue(fixture.kicks.isEmpty())
+            val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
+            assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
+        }
+    }
+
+    @Test
+    fun restrictedFirstJoinWithNoPermittedAlternativePreservesCreativeAndRefusesEntry() {
         ModeFixture(
             GameMode.CREATIVE,
             denied = PlayerMode.entries.toMutableSet(),
+            initialWorld = "restricted",
+        ).use { fixture ->
+            assertEquals(1, fixture.kicks.size)
+            assertTrue(fixture.state().pendingOrQuarantined)
+            assertEquals(PlayerMode.CREATIVE, fixture.records.saved?.activeMode)
+            assertNull(fixture.records.saved?.transition)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(0, fixture.inventoryWrites)
+        }
+    }
+
+    @Test
+    fun restrictedFirstJoinKeepsTheWorldSurvivalException() {
+        ModeFixture(
+            GameMode.CREATIVE,
+            deniedMode = PlayerMode.SURVIVAL,
             initialWorld = "restricted",
         ).use { fixture ->
             assertEquals(GameMode.SURVIVAL, fixture.mode)

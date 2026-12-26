@@ -113,7 +113,7 @@ internal class ProfileModeListener(
 
         if (!player.isDead) {
             val joining = awaitingAdmission.remove(player)
-            if (joining && !settings.restrictsCreative(player)) {
+            if (joining) {
                 admission.check(player, ::applyLoginMode)
             }
 
@@ -222,10 +222,9 @@ internal class ProfileModeListener(
         player.clearActiveItem()
 
         forcedSurvival += player
-        var vetoed = false
         try {
             if (joining) {
-                vetoed = !applyLoginMode(player, GameMode.SURVIVAL)
+                applyLoginMode(player, GameMode.SURVIVAL)
             } else {
                 player.gameMode = GameMode.SURVIVAL
             }
@@ -233,8 +232,7 @@ internal class ProfileModeListener(
             forcedSurvival.remove(player)
         }
 
-        val refused = vetoed && admission.refuseDeniedCreative(player)
-        if (!refused && settings.restrictsCreative(player)) {
+        if (settings.restrictsCreative(player)) {
             notify(player, ProfileMessages.worldRestricted())
         }
     }
@@ -287,15 +285,6 @@ private class LoginAdmission(
         if (fallback == null || !applyLoginMode(player, fallback)) {
             refuse(player)
         }
-    }
-
-    fun refuseDeniedCreative(player: Player): Boolean {
-        val denied = !allowed(player, GameMode.CREATIVE)
-        if (denied) {
-            refuse(player)
-        }
-
-        return denied
     }
 
     private fun refuse(player: Player) {
