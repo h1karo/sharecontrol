@@ -98,6 +98,10 @@ internal class ProfileModeListener(
 
     internal fun onRespawnReady(player: Player) {
         val loginMode = deferredLoginModes.remove(player)
+        if (admission.finishRefusal(player)) {
+            return
+        }
+
         if (profiles.state(player.uniqueId).pendingOrQuarantined) {
             notify(player, ProfileMessages.unavailable())
             return
@@ -107,16 +111,14 @@ internal class ProfileModeListener(
             applyLoginMode(player, loginMode)
         }
 
-        if (player.isDead || admission.finishRefusal(player)) {
-            return
-        }
+        if (!player.isDead) {
+            val joining = awaitingAdmission.remove(player)
+            if (joining && !settings.restrictsCreative(player)) {
+                admission.check(player, ::applyLoginMode)
+            }
 
-        val joining = awaitingAdmission.remove(player)
-        if (joining && !settings.restrictsCreative(player)) {
-            admission.check(player, ::applyLoginMode)
+            enforceWorld(player, joining)
         }
-
-        enforceWorld(player, joining)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

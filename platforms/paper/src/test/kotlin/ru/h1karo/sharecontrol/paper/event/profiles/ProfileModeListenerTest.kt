@@ -231,13 +231,24 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun vetoedFirstLoginFallbackRefusesEntryAfterDeathDuringDispatch() {
+        verifyRefusalAfterDeath(failReconciliation = false)
+    }
+
+    @Test
+    fun vetoedFirstLoginStillRefusesEntryWhenRespawnCannotClearTheJournal() {
+        verifyRefusalAfterDeath(failReconciliation = true)
+    }
+
+    private fun verifyRefusalAfterDeath(failReconciliation: Boolean) {
         ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE, joinImmediately = false).use { fixture ->
             fixture.events.register(
                 object : Listener {
                     @EventHandler(priority = EventPriority.MONITOR)
                     fun veto(event: PlayerGameModeChangeEvent) {
-                        event.isCancelled = true
-                        fixture.dead = true
+                        if (event.newGameMode == GameMode.SURVIVAL) {
+                            event.isCancelled = true
+                            fixture.dead = true
+                        }
                     }
                 },
             )
@@ -246,12 +257,14 @@ internal class ProfileModeListenerTest {
             val journal = checkNotNull(fixture.records.saved?.transition)
             assertEquals(TransitionPhase.PREPARED, journal.phase)
             assertTrue(fixture.kicks.isEmpty())
+            fixture.records.failWrites = failReconciliation
             fixture.dead = false
             fixture.completeRespawn()
 
             assertEquals(1, fixture.kicks.size)
             assertTrue(fixture.state().pendingOrQuarantined)
-            assertNull(fixture.records.saved?.transition)
+            assertEquals(failReconciliation, fixture.records.quarantined)
+            assertEquals(if (failReconciliation) journal else null, fixture.records.saved?.transition)
             assertEquals(INITIAL_EXPERIENCE, fixture.experience)
             assertEquals(0, fixture.inventoryWrites)
         }
@@ -915,6 +928,7 @@ internal class ProfileModeListenerTest {
     }
 
     private class MemoryProfiles : PlayerProfiles {
+        var failWrites = false
         var saved: ProfileRecord? = null
             private set
         var writes = 0
@@ -929,6 +943,10 @@ internal class ProfileModeListenerTest {
             playerId: UUID,
             record: ProfileRecord,
         ): ProfileWrite {
+            if (failWrites) {
+                return ProfileWrite.UNAVAILABLE
+            }
+
             saved = record
             writes++
             return ProfileWrite.WRITTEN
