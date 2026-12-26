@@ -33,8 +33,13 @@ internal class TemporaryProfileInventory(
     val items: List<ItemStack> = inputs.map(Input::item)
 
     // A preparation callback can populate a slot that was empty in the original snapshot.
-    fun hasLiveInputs(): Boolean =
-        view.cursor.present() != null || top.temporaryInputSlots().any { read(it).present() != null }
+    fun hasLiveInputs(): Boolean {
+        if (view.cursor.present() != null) {
+            return true
+        }
+
+        return top.temporaryInputSlots().any { read(it).present() != null }
+    }
 
     @Suppress("TooGenericExceptionCaught")
     fun clearAnd(
