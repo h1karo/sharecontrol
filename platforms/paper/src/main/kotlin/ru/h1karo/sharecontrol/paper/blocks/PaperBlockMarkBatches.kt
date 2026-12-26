@@ -115,7 +115,7 @@ internal class PaperBlockMarkBatches(
                 BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.CONFLICTING_MARK)
             }
 
-            !finalMaterialsMatch(changes) -> {
+            !finalMaterialsMatch(current, changes) -> {
                 BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.MATERIAL_CHANGED)
             }
 
@@ -149,12 +149,18 @@ internal class PaperBlockMarkBatches(
         return writeChunkMarkBatch(container, byKey)
     }
 
-    private fun finalMaterialsMatch(changes: Map<BlockPosition, BlockMarkBatchChange>): Boolean =
+    private fun finalMaterialsMatch(
+        current: BlockMarkBatchSnapshot,
+        changes: Map<BlockPosition, BlockMarkBatchChange>,
+    ): Boolean =
         changes.all { (position, change) ->
             val world = server.getWorld(position.world.value) ?: return@all false
             val block = world.getBlockAt(position.x, position.y, position.z)
             val actualMaterial = block.type.key.key
             val mark = change.mark
-            actualMaterial == change.expectedMaterialKey && (mark == null || mark.materialKey == actualMaterial)
+            // An unchanged record may be stale. Retain its bytes without endorsing it as a new mark.
+            val preserved = mark == current.marks[position]
+            actualMaterial == change.expectedMaterialKey &&
+                (preserved || mark == null || mark.materialKey == actualMaterial)
         }
 }

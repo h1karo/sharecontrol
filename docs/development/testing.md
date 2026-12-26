@@ -179,3 +179,6 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   replacements and any newer record survive, neither original mark remains and no bed
   half, item or XP returns. Cancel destruction of the counterpart in a separate trial
   and verify that both original halves and their marks remain.
+  Repeat the refill with an unreadable record for one tick, then supply a valid stone
+  record. Also replace marked stone with glass while retaining its stone record. In both
+  cases the newer record must survive and the empty position must lose its bed mark.

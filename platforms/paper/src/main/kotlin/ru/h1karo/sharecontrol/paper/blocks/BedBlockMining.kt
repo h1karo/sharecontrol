@@ -11,11 +11,13 @@ import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchSnapshot
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
+import java.util.logging.Logger
 
 internal class BedBlockMining(
     private val batches: BlockMarkBatches,
     private val pending: PendingBlockChanges,
     private val restore: RestoreBlockStates,
+    private val logger: Logger,
 ) {
     fun inspect(block: Block): BedRead {
         val structure = BedStructure.discover(block) ?: return BedRead.Unavailable
@@ -90,8 +92,22 @@ internal class BedBlockMining(
         bed: BedRead.Marked,
         reason: String,
     ): Boolean {
-        // A partial restore would attach an orphan half to a newer edit.
-        return bed.structure.parts.any { !it.type.isAir } || restore(bed.remaining, reason)
+        if (bed.structure.parts.all { it.type.isAir } && bed.cleanupFailures == 0) {
+            return restore(bed.remaining, reason)
+        }
+
+        // A refill rules out world rollback, even if the replacement disappears during retry.
+        bed.cleanupFailures++
+        val exhausted = bed.cleanupFailures > CLEAR_RETRIES
+        if (exhausted) {
+            val positions = bed.structure.parts.map(Block::position)
+            logger.severe("Cannot clear bed revision ${bed.mark.revision} at $positions after retries ($reason).")
+        }
+        return exhausted
+    }
+
+    private companion object {
+        const val CLEAR_RETRIES = 3
     }
 }
 
@@ -104,5 +120,6 @@ internal sealed interface BedRead {
         val mark: BlockMark,
         val structure: BedStructure,
         val remaining: MutableList<BlockStateRestore>,
+        var cleanupFailures: Int = 0,
     ) : BedRead
 }
