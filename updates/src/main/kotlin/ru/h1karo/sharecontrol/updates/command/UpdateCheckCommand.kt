@@ -51,11 +51,9 @@ internal class UpdateCheckCommand
                 return
             }
 
-            service
-                .check(input)
-                .thenAccept { result ->
-                    context.reply(updateResultMessage(input, result))
-                }
+            service.checkAndDeliver(input) { result ->
+                context.reply(updateResultMessage(input, result))
+            }
         }
 
         private fun isCheckCommand(arguments: List<String>): Boolean =

@@ -6,6 +6,7 @@ package ru.h1karo.sharecontrol.paper.config
 import ru.h1karo.sharecontrol.messages.MessageCatalogSnapshot
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
+import ru.h1karo.sharecontrol.updates.UpdateSettings
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -21,6 +22,15 @@ internal class PaperConfiguration(
     MessageSnapshotProvider {
     private val reader = WorldPolicyConfigReader()
     private val configFile = dataDirectory.resolve("config.yml")
+
+    private var updateObserver: ((UpdateSettings) -> Runnable)? = null
+
+    fun onUpdates(prepare: (UpdateSettings) -> Runnable): AutoCloseable {
+        check(updateObserver == null)
+        prepare(current.updates).run()
+        updateObserver = prepare
+        return AutoCloseable { updateObserver = null }
+    }
 
     @Volatile
     private var active: Snapshot? = null
@@ -57,8 +67,13 @@ internal class PaperConfiguration(
             requireSnapshot()
             val settings = readSettings()
             val messages = catalogs.loadInstalled(dataDirectory, settings.locales, exportShipped = false)
+            val activateUpdates = updateObserver?.invoke(settings.updates)
+
             activate(Snapshot(settings, messages))
+            activateUpdates?.run()
             ReloadResult.Applied(messages.diagnostics.size)
+        } catch (failure: UpdateScheduleException) {
+            reject(failure)
         } catch (failure: WorldPolicyConfigException) {
             reject(failure)
         } catch (failure: IOException) {
@@ -112,3 +127,7 @@ internal sealed interface ReloadResult {
 internal fun interface ConfigurationReloadListener {
     fun onConfigurationReload()
 }
+
+internal class UpdateScheduleException(
+    cause: RuntimeException,
+) : IllegalStateException("Cannot schedule update checks: ${cause.message}", cause)

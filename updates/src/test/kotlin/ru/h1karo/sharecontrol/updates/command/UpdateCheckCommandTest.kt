@@ -24,6 +24,7 @@ import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Logger
@@ -170,6 +171,33 @@ internal class UpdateCheckCommandTest {
         for ((result, english, russian) in outcomes) {
             assertEquals(english, commandReply(result, Locale.ENGLISH))
             assertEquals(russian, commandReply(result, Locale.forLanguageTag("ru")))
+        }
+    }
+
+    @Test
+    fun replacingRefreshDiscardsAnAlreadyQueuedReplyButAllowsTheNextCommand() {
+        val queue = LinkedBlockingQueue<Runnable>()
+        val context = TestCommandContext()
+        val service =
+            UpdateCheckService(Logger.getAnonymousLogger(), delivery = { queue.add(it) }) {
+                SelectionResult.NoCompatibleBuild
+            }
+        service.use {
+            val command =
+                UpdateCheckCommand(
+                    environment = UpdateEnvironment { INPUT },
+                    service = service,
+                    authorizer = CommandAuthorizer(),
+                )
+            command.execute(context, listOf("check"))
+            val queued = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            service.invalidate()
+            queued.run()
+            assertTrue(context.replies.isEmpty())
+
+            command.execute(context, listOf("check"))
+            checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
+            assertEquals(listOf("No compatible ShareControl update was found for this server."), context.replies)
         }
     }
 

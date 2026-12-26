@@ -15,7 +15,7 @@ Players and the server console can use either `/sc` or `/sharecontrol` with thes
 | `unmark` | Remove the target's origin record | `sharecontrol.command.unmark` | Operators |
 | `update check` | Outcome of a compatible release check | `sharecontrol.command.update-check` | Operators |
 
-Each permission can be granted or denied independently. A known command remains available for parsing when permission is denied. Its handler sends one localized denial before looking up protected state or starting a check. Startup also runs an update check and records its result in the plugin log. [Update selection](update-selection.md)
+Each permission can be granted or denied independently. A known command remains available for parsing when permission is denied. Its handler sends one localized denial before looking up protected state or starting a check. When background checks are enabled, startup also runs an update check and records its result in the plugin log. [Update selection](update-selection.md)
 
 ## Selecting a language
 

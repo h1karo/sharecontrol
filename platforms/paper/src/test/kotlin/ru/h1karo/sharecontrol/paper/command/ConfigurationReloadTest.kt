@@ -96,6 +96,43 @@ internal class ConfigurationReloadTest {
         assertSame(previousMessages, active.snapshot())
     }
 
+    @Test
+    fun profileReloadListenerRunsOnlyAfterTheUpdateIntervalHasBeenApplied(
+        @TempDir dataDirectory: Path,
+    ) {
+        val yaml = dataDirectory.resolve("config.yml")
+        Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect", creativeAdmission = false))
+        var activeInterval = 0
+        val notifications = mutableListOf<Pair<Boolean, Int>>()
+        lateinit var active: PaperConfiguration
+        val injector =
+            createInjector(dataDirectory) {
+                notifications += active.current.admitsCreative("world") to activeInterval
+            }
+        active = injector.getInstance(PaperConfiguration::class.java)
+        active.initialize()
+        val root = injector.getInstance(RootCommand::class.java)
+        val allowed = RecordingContext(injector.getInstance(MessageService::class.java), RELOAD_PERMISSION)
+
+        active.onUpdates { updates -> Runnable { activeInterval = updates.intervalMinutes } }.use {
+            assertEquals(360, activeInterval)
+            Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
+            assertTrue(root.execute(allowed, listOf("reload")))
+            assertEquals(listOf(true to 5), notifications)
+            val retainedSettings = active.current
+
+            Files.writeString(
+                yaml,
+                settings(mode = "auto", breakPolicy = "protect", creativeAdmission = false, updateInterval = 0),
+            )
+            assertTrue(root.execute(allowed, listOf("reload")))
+            assertTrue(allowed.replies.last().contains("updates.interval-minutes"))
+            assertSame(retainedSettings, active.current)
+            assertEquals(5, activeInterval)
+            assertEquals(listOf(true to 5), notifications)
+        }
+    }
+
     private fun createInjector(
         dataDirectory: Path,
         listener: ConfigurationReloadListener,
@@ -134,6 +171,7 @@ internal class ConfigurationReloadTest {
         breakPolicy: String,
         default: String = "en",
         creativeAdmission: Boolean = true,
+        updateInterval: Int = 360,
     ): String =
         """
         config-version: 1
@@ -145,6 +183,8 @@ internal class ConfigurationReloadTest {
           marked-block-break: $breakPolicy
           creative-admission: $creativeAdmission
         worlds: {}
+        updates:
+          interval-minutes: $updateInterval
         """.trimIndent()
 
     private class RecordingContext(
