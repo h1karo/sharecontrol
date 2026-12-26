@@ -119,7 +119,13 @@ internal class MultipartBlockPlacement(
                 }
             }
 
-            remaining.removeAll { it.hasNewerMark(batches, snapshot) }
+            // A readable newer bed revision owns the intact pair even if the other record is unavailable.
+            if (placed.all(BlockStateRestore::matches) && placed.any { it.hasNewerMark(batches, snapshot) }) {
+                remaining.clear()
+            } else {
+                remaining.removeAll { it.hasNewerMark(batches, snapshot) }
+            }
+
             restore(remaining, reason.name) && (refund?.enqueueIfConsumed(refunds) ?: true)
         }
     }
