@@ -30,7 +30,7 @@ internal class MultipartBlockPlacement(
     private val messages: BlockEventMessages,
 ) {
     private val commit = CommitBlockMarkBatch(batches)
-    val bedUses = BedItemUses()
+    val bedUses = BedItemUses(refunds)
 
     fun permits(
         event: BlockMultiPlaceEvent,

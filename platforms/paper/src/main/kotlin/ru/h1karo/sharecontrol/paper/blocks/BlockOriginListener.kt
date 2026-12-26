@@ -147,7 +147,7 @@ internal class BlockOriginListener(
     @EventHandler
     @Suppress("UNUSED_PARAMETER")
     fun onTickEnd(event: ServerTickEndEvent) {
-        multipart.bedUses.forgetIncompleteItemUses()
+        multipart.bedUses.finishTick()
         pending.settle()
     }
 }
