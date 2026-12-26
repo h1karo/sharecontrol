@@ -196,6 +196,11 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   Force a late rollback and check that both items carry the updated components.
   Repeat in the synchronous `GenericGameEvent` for `BLOCK_PLACE`, including a
   second hand replacement that leaves the consumed stack outside the inventory.
+  Repeat with one and two sculk sensors in range. Make the same changes in the
+  last `BlockReceiveGameEvent` and cancel vibration delivery. Verify that every
+  receiver ran. The final inventory plus drops and outstanding refunds must
+  equal the starting items adjusted only for independent additions and removals.
+  Check components as well as counts.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.

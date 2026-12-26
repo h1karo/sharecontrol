@@ -14,6 +14,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPlaceEvent
+import org.bukkit.event.block.BlockReceiveGameEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerStatisticIncrementEvent
 import org.bukkit.event.world.GenericGameEvent
@@ -50,6 +51,14 @@ internal class BlockOriginListener(
     @EventHandler(priority = EventPriority.MONITOR)
     fun beforeConsumption(event: GenericGameEvent) {
         if (!event.isAsynchronous && event.event == GameEvent.BLOCK_PLACE) {
+            val player = event.entity as? Player ?: return
+            multipart.bedUses.beforeConsumption(player)
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onVibration(event: BlockReceiveGameEvent) {
+        if (event.event == GameEvent.BLOCK_PLACE) {
             val player = event.entity as? Player ?: return
             multipart.bedUses.beforeConsumption(player)
         }

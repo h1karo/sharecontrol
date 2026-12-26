@@ -93,7 +93,7 @@ internal class BedItemUses(
     }
 
     fun beforeConsumption(player: Player) {
-        // Paper 273 fires BLOCK_PLACE synchronously after the buildability check, just before consume.
+        // Paper 273 dispatches BLOCK_PLACE and then each vibration receiver before consuming the item.
         interactions[player.uniqueId]?.beforeConsumption(player)
     }
 
