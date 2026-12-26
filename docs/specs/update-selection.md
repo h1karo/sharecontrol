@@ -1,10 +1,26 @@
 # Compatible release checks
 
-ShareControl checks once each time the plugin starts. It uses the running Minecraft version, Paper build, Java feature version, installed plugin version and stable release channel. The check runs in the background and writes its outcome to the plugin log. World protection can start while the source is unavailable.
+By default ShareControl checks at startup and every six hours. It uses the running Minecraft version, Paper build, Java feature version, installed plugin version and stable release channel. The check runs in the background and writes its outcome to the plugin log. World protection can start while the source is unavailable.
 
 Run `/sc update check` to check again. The permission is `sharecontrol.command.update-check`, granted to operators by default. A denied sender receives one denial before the plugin looks up compatibility inputs or contacts the source. An authorized sender receives the result in their command context. An unknown Paper build prevents a lookup and produces a diagnostic. Build numbers from forks cannot identify an upstream Paper build.
 
-Overlapping startup and manual checks for identical inputs share one request. A manual check after completion refreshes the result. Disabling the plugin cancels pending work. A player who disconnects before completion receives no delayed reply.
+Overlapping startup, scheduled and manual checks for identical inputs share one request. A manual check after completion refreshes the result. Disabling the plugin cancels pending work. A player who disconnects before completion receives no delayed reply.
+
+## Background checks and join notices
+
+Existing version 1 configurations can omit the entire `updates` section or individual keys.
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `updates.background-checks` | `true` | Start a check on enable and repeat it. Turning this off leaves manual checks available. |
+| `updates.interval-minutes` | `360` | Repeat after this positive whole number of minutes, measured in server ticks at 1,200 ticks per minute. |
+| `updates.notify-on-join` | `true` | Allow join notices from the most recent completed check, including a manual check. |
+
+A joining player needs `sharecontrol.notify.update`, granted to operators by default and independent of command access. ShareControl checks permission before reading the in-memory cache. Only a compatible newer release produces a notice. The player receives one localized chat message with one ShareControl prefix. A missing, failed, current or incompatible result stays silent. Joining never waits for a check or requests one. A pending refresh leaves the previous completed result available.
+
+Run `/sc reload` to apply changes. Changing the interval or switching background checks on or off clears previous results and discards pending requests and queued command replies from the previous schedule. When enabled the new schedule checks immediately. Editing only notices or translations preserves the schedule and pending checks. A rejected reload preserves the active configuration, schedule and cache. Startup recovery disables background checks and notices until a valid configuration is loaded.
+
+## Compatibility
 
 A check takes the installed ShareControl version, release channel, Minecraft version,
 platform type and version, and Java feature version. Paper supplies its upstream

@@ -17,6 +17,7 @@ import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
 import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
 import ru.h1karo.sharecontrol.updates.UPDATE_MESSAGE_DOMAIN
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
+import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand
 import ru.h1karo.sharecontrol.updates.lifecycle.UpdatesLifecycle
 import java.util.logging.Logger
@@ -50,6 +51,7 @@ class UpdatesModule : AbstractModule() {
     @Singleton
     internal fun checkService(
         client: GitHubReleaseClient,
+        platform: UpdatePlatform,
         @Named("sharecontrol.updates") logger: Logger,
-    ): UpdateCheckService = UpdateCheckService(logger, client::check)
+    ): UpdateCheckService = UpdateCheckService(logger, delivery = platform.delivery, lookup = client::check)
 }

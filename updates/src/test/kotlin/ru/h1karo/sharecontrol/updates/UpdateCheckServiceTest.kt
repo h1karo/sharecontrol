@@ -6,6 +6,7 @@ package ru.h1karo.sharecontrol.updates
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotSame
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -14,10 +15,13 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.logging.Handler
+import java.util.logging.LogRecord
 import java.util.logging.Logger
 
 internal class UpdateCheckServiceTest {
@@ -60,6 +64,57 @@ internal class UpdateCheckServiceTest {
             assertEquals(selected, startup.get(5, TimeUnit.SECONDS))
             assertEquals(selected, command.get(5, TimeUnit.SECONDS))
             assertEquals(1, calls.get())
+        }
+    }
+
+    @Test
+    fun completedResultsAreIsolatedByEverySelectionField() {
+        val changes =
+            listOf(
+                input.copy(platform = input.platform.copy(version = "274")),
+                input.copy(platform = input.platform.copy(type = "fabric")),
+                input.copy(minecraftVersion = "26.4"),
+                input.copy(javaFeature = 26),
+                input.copy(installedVersion = "4.0.0"),
+                input.copy(channel = "preview"),
+            )
+        val selected = SelectionResult.Current("3.0.0")
+        UpdateCheckService(Logger.getAnonymousLogger()) { selected }.use { service ->
+            service.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS)
+            assertEquals(selected, service.cached(input.copy()))
+            changes.forEach { assertNull(service.cached(it)) }
+
+            service.invalidate()
+            assertNull(service.cached(input))
+        }
+    }
+
+    @Test
+    fun obsoleteCompletionCannotReplaceANewerResultForTheSameInput() {
+        val first = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val executor = Executors.newFixedThreadPool(2)
+        UpdateCheckService(Logger.getAnonymousLogger(), executor) {
+            if (calls.incrementAndGet() == 1) {
+                first.countDown()
+                assertTrue(finish.await(5, TimeUnit.SECONDS))
+                SelectionResult.NoCompatibleBuild
+            } else {
+                SelectionResult.Current("3.0.0")
+            }
+        }.use { service ->
+            val old = service.check(input).toCompletableFuture()
+            assertTrue(first.await(5, TimeUnit.SECONDS))
+            service.invalidate()
+            assertTrue(old.isCompletedExceptionally)
+
+            val current = service.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS)
+            finish.countDown()
+            executor.shutdown()
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS))
+            assertEquals(SelectionResult.Current("3.0.0"), current)
+            assertEquals(current, service.cached(input))
         }
     }
 
@@ -108,6 +163,41 @@ internal class UpdateCheckServiceTest {
             val retry = service.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS)
             assertEquals(selected, retry)
             assertEquals(2, calls.get())
+        }
+    }
+
+    @Test
+    fun invalidationCancelsAReplyWhileItsFailureIsBeingLogged() {
+        val logging = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val logger = Logger.getAnonymousLogger()
+        logger.addHandler(
+            object : Handler() {
+                override fun publish(record: LogRecord) {
+                    logging.countDown()
+                    assertTrue(finish.await(5, TimeUnit.SECONDS))
+                }
+
+                override fun flush() = Unit
+
+                override fun close() = Unit
+            },
+        )
+
+        val executor = Executors.newSingleThreadExecutor()
+        UpdateCheckService(logger, executor) { SelectionResult.Unavailable("offline") }.use { service ->
+            val pending = service.check(input).toCompletableFuture()
+            try {
+                assertTrue(logging.await(5, TimeUnit.SECONDS))
+                service.invalidate()
+                assertTrue(pending.isCompletedExceptionally)
+                assertNull(service.cached(input))
+            } finally {
+                finish.countDown()
+            }
+
+            executor.shutdown()
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS))
         }
     }
 

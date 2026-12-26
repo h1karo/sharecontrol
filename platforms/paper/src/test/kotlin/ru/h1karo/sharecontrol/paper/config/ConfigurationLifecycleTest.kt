@@ -21,6 +21,7 @@ import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
+import ru.h1karo.sharecontrol.updates.UpdateSettings
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
@@ -136,6 +137,72 @@ internal class ConfigurationLifecycleTest {
         assertTrue(active.reload() is ReloadResult.Rejected)
         assertSame(settings, active.current)
         assertSame(messages, active.snapshot())
+    }
+
+    @Test
+    fun updateSettingsReachTheObserverOnlyAfterValidation(
+        @TempDir directory: Path,
+    ) {
+        val active = configuration(directory)
+        val file = directory.resolve("config.yml")
+        val yaml =
+            """
+            config-version: 1
+            defaults: {}
+            worlds: {}
+
+            """.trimIndent()
+        Files.writeString(file, yaml)
+        active.initialize()
+        val original = active.current
+        val received = mutableListOf<UpdateSettings>()
+        val observer =
+            active.onUpdates { candidate ->
+                Runnable {
+                    assertSame(candidate, active.current.updates)
+                    received.add(candidate)
+                }
+            }
+        observer.use {
+            val invalid =
+                listOf(
+                    "interval-minutes: 0",
+                    "interval-minutes: 1.5",
+                    "background-checks: 'true'",
+                    "notify-on-join: null",
+                    "extra: true",
+                )
+            for (bad in invalid) {
+                Files.writeString(file, yaml + "updates: {$bad}")
+                assertTrue(active.reload() is ReloadResult.Rejected)
+                assertSame(original, active.current)
+            }
+
+            assertEquals(listOf(UpdateSettings()), received)
+            val section = "updates: {background-checks: false, interval-minutes: 1, notify-on-join: false}"
+            Files.writeString(file, yaml + section)
+            assertTrue(active.reload() is ReloadResult.Applied)
+            val expected = UpdateSettings(backgroundChecks = false, intervalMinutes = 1, notifyOnJoin = false)
+            assertEquals(expected, received.last())
+            assertEquals(received.last(), active.current.updates)
+        }
+
+        val previous = active.current
+        val messages = active.snapshot()
+        val rejecting =
+            active.onUpdates { candidate ->
+                if (candidate.backgroundChecks) {
+                    throw UpdateScheduleException(IllegalStateException("scheduler unavailable"))
+                }
+
+                Runnable {}
+            }
+        rejecting.use {
+            Files.writeString(file, yaml)
+            assertTrue(active.reload() is ReloadResult.Rejected)
+            assertSame(previous, active.current)
+            assertSame(messages, active.snapshot())
+        }
     }
 
     private fun configuration(directory: Path): PaperConfiguration {
