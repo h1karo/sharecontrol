@@ -6,6 +6,7 @@ package ru.h1karo.sharecontrol.updates
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
+import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.logging.Logger
@@ -33,6 +34,9 @@ internal class UpdateCheckService private constructor(
 
     private var closed = false
 
+    @Volatile
+    private var generation = 0L
+
     fun check(input: SelectionInput): CompletionStage<SelectionResult> {
         val result =
             synchronized(lock) {
@@ -46,6 +50,20 @@ internal class UpdateCheckService private constructor(
         return result.minimalCompletionStage()
     }
 
+    /** Check validity on the server thread, including replies queued just before a reload. */
+    fun checkAndDeliver(
+        input: SelectionInput,
+        delivery: Executor,
+        reply: (SelectionResult) -> Unit,
+    ) {
+        val requested = generation
+        check(input).thenAcceptAsync({ result ->
+            if (generation == requested) {
+                reply(result)
+            }
+        }, delivery)
+    }
+
     fun cached(input: SelectionInput): SelectionResult? = synchronized(lock) { completed[input] }
 
     fun invalidate() {
@@ -54,6 +72,7 @@ internal class UpdateCheckService private constructor(
     }
 
     private fun discardResults(): List<CompletableFuture<SelectionResult>> {
+        generation++
         completed.clear()
         val requests = inFlight.values.toList()
         inFlight.clear()

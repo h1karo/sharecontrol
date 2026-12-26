@@ -18,7 +18,7 @@ Existing version 1 configurations can omit the entire `updates` section or indiv
 
 A joining player needs `sharecontrol.notify.update`, granted to operators by default and independent of command access. ShareControl checks permission before reading the in-memory cache. Only a compatible newer release produces a notice. The player receives one localized chat message with one ShareControl prefix. A missing, failed, current or incompatible result stays silent. Joining never waits for a check or requests one. A pending refresh leaves the previous completed result available.
 
-Run `/sc reload` to apply changes. Changing the interval or switching background checks on or off clears previous results and discards pending requests, including overlapping commands. When enabled the new schedule checks immediately. Editing only notices or translations preserves the schedule and pending checks. A rejected reload preserves the active configuration, schedule and cache. Startup recovery disables background checks and notices until a valid configuration is loaded.
+Run `/sc reload` to apply changes. Changing the interval or switching background checks on or off clears previous results and discards pending requests and queued command replies from the previous schedule. When enabled the new schedule checks immediately. Editing only notices or translations preserves the schedule and pending checks. A rejected reload preserves the active configuration, schedule and cache. Startup recovery disables background checks and notices until a valid configuration is loaded.
 
 ## Compatibility
 

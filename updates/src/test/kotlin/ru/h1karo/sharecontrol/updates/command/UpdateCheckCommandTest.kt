@@ -20,10 +20,12 @@ import ru.h1karo.sharecontrol.updates.TestedEnvironment
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import ru.h1karo.sharecontrol.updates.UpdateMessageTestModule
+import ru.h1karo.sharecontrol.updates.guice.TestUpdatePlatform
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Logger
@@ -174,6 +176,30 @@ internal class UpdateCheckCommandTest {
     }
 
     @Test
+    fun replacingRefreshDiscardsAnAlreadyQueuedReplyButAllowsTheNextCommand() {
+        val queue = LinkedBlockingQueue<Runnable>()
+        val context = TestCommandContext()
+        UpdateCheckService(Logger.getAnonymousLogger()) { SelectionResult.NoCompatibleBuild }.use { service ->
+            val command =
+                UpdateCheckCommand(
+                    environment = UpdateEnvironment { INPUT },
+                    service = service,
+                    authorizer = CommandAuthorizer(),
+                    platform = TestUpdatePlatform { queue.add(it) },
+                )
+            command.execute(context, listOf("check"))
+            val queued = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            service.invalidate()
+            queued.run()
+            assertTrue(context.replies.isEmpty())
+
+            command.execute(context, listOf("check"))
+            checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
+            assertEquals(listOf("No compatible ShareControl update was found for this server."), context.replies)
+        }
+    }
+
+    @Test
     fun acceptsCaseInsensitiveCheckSubcommand() {
         val service = UpdateCheckService(Logger.getAnonymousLogger()) { SelectionResult.NoCompatibleBuild }
 
@@ -216,6 +242,7 @@ internal class UpdateCheckCommandTest {
             environment = environment,
             service = service,
             authorizer = CommandAuthorizer(),
+            platform = TestUpdatePlatform(),
         )
 
     private class RecordingExecutor : AbstractExecutorService() {

@@ -9,6 +9,7 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
@@ -19,6 +20,7 @@ import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.UpdateSettings
+import java.util.concurrent.Executor
 
 internal class PaperUpdatePlatform
     @Inject
@@ -28,6 +30,15 @@ internal class PaperUpdatePlatform
         private val access: PaperAccess,
         private val messages: MessageService,
     ) : UpdatePlatform {
+        override val delivery =
+            Executor { task ->
+                try {
+                    plugin.server.scheduler.runTask(plugin, task)
+                } catch (_: IllegalPluginAccessException) {
+                    // Paper stopped accepting tasks during shutdown.
+                }
+            }
+
         override fun observeSettings(prepare: (UpdateSettings) -> Runnable): AutoCloseable = config.onUpdates(prepare)
 
         @Suppress("TooGenericExceptionCaught")

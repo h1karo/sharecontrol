@@ -6,8 +6,11 @@ package ru.h1karo.sharecontrol.updates.guice
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.UpdateSettings
+import java.util.concurrent.Executor
 
-internal class TestUpdatePlatform : UpdatePlatform {
+internal class TestUpdatePlatform(
+    override val delivery: Executor = Executor(Runnable::run),
+) : UpdatePlatform {
     var configure: ((UpdateSettings) -> Unit)? = null
     var join: (((String) -> Boolean) -> Message?)? = null
     val timers = mutableListOf<() -> Unit>()
