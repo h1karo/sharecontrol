@@ -9,6 +9,7 @@ import io.papermc.paper.event.player.PlayerItemFrameChangeEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import org.bukkit.Material
 import org.bukkit.entity.AbstractHorse
+import org.bukkit.entity.AbstractNautilus
 import org.bukkit.entity.AbstractVillager
 import org.bukkit.entity.Animals
 import org.bukkit.entity.ArmorStand
@@ -31,6 +32,7 @@ import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerShearEntityEvent
 import org.bukkit.event.vehicle.VehicleDamageEvent
 import org.bukkit.inventory.InventoryHolder
+import org.bukkit.inventory.ItemStack
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
 import ru.h1karo.sharecontrol.paper.event.restrictions.ProductionGuard
 
@@ -45,7 +47,7 @@ internal class EntityActions
             val target = event.rightClicked
             val player = event.player
             val item = player.inventory.getItem(event.hand)
-            if (opensView(target, player, item.type)) {
+            if (opensView(target, player, item)) {
                 return
             }
 
@@ -53,6 +55,7 @@ internal class EntityActions
                 when {
                     target is ItemFrame -> ProductionAction.FRAME
                     target is ArmorStand || target is Mannequin -> ProductionAction.EQUIPMENT
+                    target is Boat -> target.boatAction(item.type)
                     item.type == Material.SHEARS -> ProductionAction.SHEAR
                     item.type.name.endsWith("BUCKET") -> ProductionAction.BUCKET
                     item.type.name.endsWith("_SPAWN_EGG") -> ProductionAction.SPAWN
@@ -66,20 +69,19 @@ internal class EntityActions
         private fun opensView(
             target: Entity,
             player: Player,
-            item: Material,
-        ): Boolean {
-            // Entity.interact runs before chest boat boarding and before the animal menu.
-            val direct = item.name.endsWith("_SPAWN_EGG") || target.hasDirectAction(player, item)
-            return when {
+            item: ItemStack,
+        ): Boolean =
+            when {
                 target is Minecart -> target is InventoryHolder
-                direct -> false
+                target.hasLeashAction(player, item.type) -> false
+                target is Boat -> target.opensStorage(player)
+                item.hasMobAction() -> false
                 target is AbstractVillager -> target.isAdult
                 target is Player -> true
-                target is Boat -> target.opensStorage(player)
                 target is AbstractHorse -> target.opensMenu(player.isSneaking)
+                target is AbstractNautilus -> target.isAdult && target.isTamed && player.isSneaking
                 else -> false
             }
-        }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun stand(event: PlayerArmorStandManipulateEvent) = guard.check(event.player, ProductionAction.EQUIPMENT, event)
@@ -130,7 +132,14 @@ private fun AbstractHorse.opensMenu(sneaking: Boolean): Boolean = isAdult && isT
 private fun Boat.opensStorage(player: Player): Boolean =
     this is InventoryHolder && (player.isSneaking || passengers.isNotEmpty() || isUnderWater)
 
-private fun Entity.hasDirectAction(
+// A bucket or idle shears cannot replace the permission for boarding.
+private fun Boat.boatAction(item: Material): ProductionAction =
+    if (item == Material.SHEARS && isLeashed) ProductionAction.SHEAR else ProductionAction.INTERACT
+
+private fun ItemStack.hasMobAction(): Boolean =
+    type.name.endsWith("_SPAWN_EGG") || (type == Material.NAME_TAG && itemMeta.hasCustomName())
+
+private fun Entity.hasLeashAction(
     player: Player,
     item: Material,
 ): Boolean {
@@ -138,5 +147,12 @@ private fun Entity.hasDirectAction(
         return false
     }
 
-    return item == Material.LEAD || item == Material.SHEARS || (isLeashed && leashHolder == player)
+    // Incoming connections are checked individually by PlayerUnleashEntityEvent.
+    val holder = if (isLeashed) leashHolder else null
+    return when {
+        holder == player -> true
+        item == Material.LEAD -> holder !is Player
+        item == Material.SHEARS -> holder != null
+        else -> false
+    }
 }
