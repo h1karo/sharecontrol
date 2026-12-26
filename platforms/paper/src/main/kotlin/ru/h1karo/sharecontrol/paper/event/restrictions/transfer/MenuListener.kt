@@ -86,6 +86,7 @@ internal class MenuListener
         @EventHandler(priority = EventPriority.MONITOR)
         fun onClose(event: InventoryCloseEvent) {
             recipes.values.removeIf { it.view === event.view }
+            buttons.values.removeIf { it === event.view }
             crafters.remove(event.view)
             closing.remove(event.view)?.cancel()
         }
