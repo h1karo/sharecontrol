@@ -24,8 +24,8 @@ internal class LeashActions
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun detach(event: PlayerUnleashEntityEvent) {
-            val item = event.hand?.let { event.player.inventory.getItem(it) }
-            val action = if (item?.type == Material.SHEARS) ProductionAction.SHEAR else ProductionAction.INTERACT
+            val item = event.player.inventory.getItem(event.hand)
+            val action = if (item.type == Material.SHEARS) ProductionAction.SHEAR else ProductionAction.INTERACT
             guard.check(event.player, action, event)
         }
     }

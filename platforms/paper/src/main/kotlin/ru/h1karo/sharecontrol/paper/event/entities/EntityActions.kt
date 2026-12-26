@@ -68,20 +68,15 @@ internal class EntityActions
             player: Player,
             item: Material,
         ): Boolean {
-            if (target is Minecart && target is InventoryHolder) {
-                return true
-            }
-
             // Entity.interact runs before chest boat boarding and before the animal menu.
-            if (item.name.endsWith("_SPAWN_EGG") || target.hasDirectAction(player, item)) {
-                return false
-            }
-
-            return when (target) {
-                is AbstractVillager -> target.isAdult
-                is Player -> true
-                is Boat -> target is InventoryHolder && (player.isSneaking || target.passengers.isNotEmpty() || target.isUnderWater)
-                is AbstractHorse -> target.isAdult && target.isTamed && target.passengers.isEmpty() && player.isSneaking
+            val direct = item.name.endsWith("_SPAWN_EGG") || target.hasDirectAction(player, item)
+            return when {
+                target is Minecart -> target is InventoryHolder
+                direct -> false
+                target is AbstractVillager -> target.isAdult
+                target is Player -> true
+                target is Boat -> target.opensStorage(player)
+                target is AbstractHorse -> target.opensStorage(player)
                 else -> false
             }
         }
@@ -129,6 +124,12 @@ internal class EntityActions
             }
         }
     }
+
+private fun AbstractHorse.opensStorage(player: Player): Boolean =
+    isAdult && isTamed && passengers.isEmpty() && player.isSneaking
+
+private fun Boat.opensStorage(player: Player): Boolean =
+    this is InventoryHolder && (player.isSneaking || passengers.isNotEmpty() || isUnderWater)
 
 private fun Entity.hasDirectAction(
     player: Player,
