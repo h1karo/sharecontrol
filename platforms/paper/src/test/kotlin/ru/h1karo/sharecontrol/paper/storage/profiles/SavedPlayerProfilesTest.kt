@@ -59,6 +59,34 @@ internal class SavedPlayerProfilesTest {
         assertFalse(saved.contains(player, key, byteArrayOf(1, 3, 4)))
     }
 
+    @Test
+    fun requiresDebitAndRollbackTogetherInTheSamePrimarySave(
+        @TempDir level: Path,
+    ) {
+        val saved = SavedPlayerProfiles(level)
+        val directory = Files.createDirectories(level.resolve("players/data"))
+        val primary = directory.resolve("$player.dat")
+        val debit = requireNotNull(NamespacedKey.fromString("sharecontrol:bed_refund_debit_test"))
+        val due = requireNotNull(NamespacedKey.fromString("sharecontrol:bed_refund_due_test"))
+        val item = byteArrayOf(1, 2, 3)
+        val expected = mapOf(debit to item, due to item)
+        val values = CompoundBinaryTag.builder().putByteArray(debit.toString(), item)
+        writePlayer(primary, values.build())
+        assertFalse(saved.containsAll(player, expected))
+
+        writePlayer(directory.resolve("$player.dat_old"), values.putByteArray(due.toString(), item).build())
+        writePlayer(primary, CompoundBinaryTag.builder().putByteArray(due.toString(), item).build())
+        assertFalse(saved.containsAll(player, expected))
+
+        writePlayer(primary, values.putByteArray(debit.toString(), byteArrayOf(4)).build())
+        assertFalse(saved.containsAll(player, expected))
+        writePlayer(primary, values.putByteArray(debit.toString(), item).build())
+        assertTrue(saved.containsAll(player, expected))
+
+        Files.writeString(primary, "truncated")
+        assertFalse(saved.containsAll(player, expected))
+    }
+
     private fun writePlayer(
         path: Path,
         values: CompoundBinaryTag,

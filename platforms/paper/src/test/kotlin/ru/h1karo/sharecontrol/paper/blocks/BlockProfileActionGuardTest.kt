@@ -188,7 +188,7 @@ internal class BlockProfileActionGuardTest {
         val inventoryUses = ProfileInventoryUses()
         val itemUses =
             PlacementItemUses(
-                SaveBedRefund { _, _, _, _, _ -> error("No bed refund expected") },
+                SaveBedRefund { error("No bed refund expected") },
                 actions,
                 inventoryUses,
                 sameStack = { left, right -> left === right },
@@ -215,10 +215,11 @@ internal class BlockProfileActionGuardTest {
         actions: ProfileActionGuard,
         itemUses: PlacementItemUses =
             PlacementItemUses(
-                SaveBedRefund { _, _, _, _, _ -> error("No bed refund expected") },
+                SaveBedRefund { error("No bed refund expected") },
                 actions,
                 ProfileInventoryUses(),
                 sameStack = { left, right -> left === right },
+                isBlockItem = { error("No interaction expected") },
             ),
     ): BlockOriginListener {
         val single = SingleBlockPlacement(logger, marks, pending, cleanup)
@@ -300,7 +301,10 @@ internal class BlockProfileActionGuardTest {
         held: ItemStack? = null,
     ): Player {
         val world = proxy(World::class.java) { method -> if (method == "getName") "restricted" else error(method) }
-        val inventory = proxy(PlayerInventory::class.java) { method -> if (method == "getItem") held else error(method) }
+        val inventory =
+            proxy(PlayerInventory::class.java) { method ->
+                if (method == "getItem") held else error(method)
+            }
         val id = UUID.randomUUID()
         return proxy(Player::class.java) {
             when (it) {

@@ -115,7 +115,12 @@ internal class MultipartBlockPlacement(
                 return@add true
             }
 
-            val reason = rollbackReason ?: rejection(placed, snapshot, rules, mark) ?: return@add true
+            val reason = rollbackReason ?: rejection(placed, snapshot, rules, mark)
+            if (reason == null) {
+                refund?.committed(itemUses.refunds)
+                return@add true
+            }
+
             if (rollbackReason == null) {
                 rollbackReason = reason
                 if (reason == BlockMarkBatchRejection.UNAVAILABLE && event.player.isConnected) {

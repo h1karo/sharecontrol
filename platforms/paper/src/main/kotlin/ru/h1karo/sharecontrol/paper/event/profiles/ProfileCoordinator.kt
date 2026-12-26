@@ -22,6 +22,7 @@ import java.util.logging.Level
 import java.util.logging.Logger
 
 /** Owns each online transition on the player event thread. Durable state lives in PlayerProfiles. */
+@Suppress("TooManyFunctions")
 internal class ProfileCoordinator(
     private val records: PlayerProfiles,
     private val logger: Logger,
@@ -67,6 +68,11 @@ internal class ProfileCoordinator(
                 else -> session.quarantine("read result ${read.javaClass.simpleName}")
             }
         }
+    }
+
+    /** A cancelled disconnect must not expose the denied mode. Retry admission on the next join. */
+    fun denyAdmission(player: Player) {
+        sessionFor(player)?.restrict(markerSaved = false)
     }
 
     fun quit(player: Player) {

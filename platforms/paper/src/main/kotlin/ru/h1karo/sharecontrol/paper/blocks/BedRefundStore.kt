@@ -3,26 +3,17 @@
 
 package ru.h1karo.sharecontrol.paper.blocks
 
+import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataContainer
+import org.bukkit.persistence.PersistentDataType
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ItemData
-import java.io.IOException
 import java.nio.ByteBuffer
-import java.nio.channels.Channels
-import java.nio.channels.FileChannel
-import java.nio.file.FileAlreadyExistsException
-import java.nio.file.Files
-import java.nio.file.LinkOption
-import java.nio.file.OpenOption
-import java.nio.file.Path
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardOpenOption.CREATE_NEW
-import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
-import kotlin.io.path.nameWithoutExtension
 
 internal data class PendingBedRefund(
     val id: UUID,
@@ -37,145 +28,89 @@ internal data class PendingBedRefund(
         }
 }
 
-/** Publishes immutable records on the server thread without replacing existing recovery data. */
+/** A rollback after logout belongs to the primary world. A player debit is still required for delivery. */
 internal class BedRefundStore(
-    private val directory: Path,
+    private val data: PersistentDataContainer,
     private val logger: Logger,
 ) {
-    fun load(): List<PendingBedRefund> {
-        if (Files.notExists(directory)) {
-            return emptyList()
+    fun load(): List<PendingBedRefund> =
+        data.keys
+            .filter { it.namespace == prefix.namespace && it.key.startsWith(prefix.key) }
+            .mapNotNull(::read)
+
+    fun write(refund: PendingBedRefund): Boolean {
+        val key = key(refund.id)
+        if (data.has(key)) {
+            return read(key) == refund
         }
 
-        return try {
-            Files.newDirectoryStream(directory, "*.bin").use { files ->
-                files.mapNotNull(::read)
-            }
-        } catch (failure: IOException) {
-            logger.log(Level.SEVERE, "Cannot list bed refunds in $directory.", failure)
-            emptyList()
-        }
+        data.set(key, PersistentDataType.BYTE_ARRAY, BedRefundRecordCodec.encode(refund))
+        return true
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    fun write(refund: PendingBedRefund): Boolean =
-        try {
-            publish(refund.id, BedRefundRecordCodec.encode(refund))
-            true
-        } catch (failure: IOException) {
-            logger.log(Level.SEVERE, "Cannot save bed refund ${refund.id}.", failure)
-            false
-        } catch (failure: RuntimeException) {
-            logger.log(Level.SEVERE, "Cannot publish bed refund ${refund.id}.", failure)
-            false
-        }
+    fun hasRollback(id: UUID): Boolean = data.has(key(id))
 
-    fun remove(refund: PendingBedRefund): Boolean =
-        try {
-            val path = path(refund.id)
-            when {
-                Files.notExists(path, LinkOption.NOFOLLOW_LINKS) -> {
-                    true
-                }
-
-                read(path) != refund -> {
-                    false
-                }
-
-                else -> {
-                    Files.deleteIfExists(path)
-                    true
-                }
-            }
-        } catch (failure: IOException) {
-            logger.log(Level.SEVERE, "Cannot clear the completed bed refund ${refund.id}.", failure)
-            false
-        }
-
-    private fun publish(
-        id: UUID,
-        encoded: ByteArray,
-    ) {
-        val target = path(id)
-        if (matches(target, encoded)) {
-            return
-        }
-
-        Files.createDirectories(directory)
-        val staged = directory.resolve("$id.staged")
-        stage(staged, encoded)
-        // ATOMIC_MOVE can replace a target. The server thread is this directory's sole writer while running.
-        if (!Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) {
-            throw FileAlreadyExistsException(target.toString(), staged.toString(), "Staged refund was preserved")
-        }
-
-        Files.move(staged, target, ATOMIC_MOVE)
-    }
-
-    private fun stage(
-        path: Path,
-        encoded: ByteArray,
-    ) {
-        val create = Files.notExists(path, LinkOption.NOFOLLOW_LINKS)
-        if (!create && !matches(path, encoded)) {
-            throw FileAlreadyExistsException(path.toString())
-        }
-
-        val options: Set<OpenOption> =
-            if (create) setOf(CREATE_NEW, WRITE, LinkOption.NOFOLLOW_LINKS) else setOf(WRITE, LinkOption.NOFOLLOW_LINKS)
-        FileChannel.open(path, options).use { file ->
-            if (create) {
-                Channels.newOutputStream(file).write(encoded)
-            }
-
-            file.force(true)
-        }
-    }
-
-    private fun matches(
-        path: Path,
-        encoded: ByteArray,
+    fun permitsCredit(
+        refund: PendingBedRefund,
+        external: Boolean,
     ): Boolean {
-        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+        val key = key(refund.id)
+        val matching = if (external) read(key) == refund else !data.has(key)
+        return matching && !data.has(placedKey(refund.id))
+    }
+
+    fun recordPlacement(refund: PendingBedRefund) {
+        val key = placedKey(refund.id)
+        if (!data.has(key)) {
+            data.set(key, PersistentDataType.BYTE_ARRAY, BedRefundRecordCodec.encode(refund))
+        }
+    }
+
+    fun confirmsPlacement(
+        id: UUID,
+        bytes: ByteArray,
+    ): Boolean {
+        val placed = placedKey(id)
+        val committed = !data.has(key(id)) && data.has(placed, PersistentDataType.BYTE_ARRAY)
+        return committed && data.get(placed, PersistentDataType.BYTE_ARRAY)?.contentEquals(bytes) == true
+    }
+
+    fun retirePlacement(id: UUID) {
+        data.remove(placedKey(id))
+    }
+
+    private fun placedKey(id: UUID): NamespacedKey {
+        val name = "sharecontrol:bed_refund_placed_$id"
+        return requireNotNull(NamespacedKey.fromString(name))
+    }
+
+    fun remove(refund: PendingBedRefund): Boolean {
+        val key = key(refund.id)
+        if (read(key) != refund) {
             return false
         }
 
-        return Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { input ->
-            input.readNBytes(encoded.size + 1).contentEquals(encoded)
-        }
+        data.remove(key)
+        return true
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun read(path: Path): PendingBedRefund? =
+    private fun read(key: NamespacedKey): PendingBedRefund? =
         try {
-            val id = UUID.fromString(path.nameWithoutExtension)
-            require(id.toString() == path.nameWithoutExtension && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
-            val encoded =
-                Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { input ->
-                    input.readNBytes(BedRefundRecordCodec.MAX_RECORD_BYTES + 1)
-                }
-            val version = ByteBuffer.wrap(encoded).int
-            if (version == BedRefundRecordCodec.VERSION) {
-                val refund = BedRefundRecordCodec.decode(id, encoded)
-                refund.decodeItem()
-                if (refund.mode == null) {
-                    logger.warning("Bed refund $path has no confirmed debit profile and requires manual recovery.")
-                }
-
-                refund
-            } else {
-                logger.warning("Bed refund $path has format $version and requires manual recovery.")
-                null
-            }
-        } catch (failure: IOException) {
-            logger.log(Level.SEVERE, "Cannot read bed refund $path.", failure)
-            null
+            val id = UUID.fromString(key.key.removePrefix(prefix.key))
+            require(key == key(id))
+            val encoded = requireNotNull(data.get(key, PersistentDataType.BYTE_ARRAY))
+            BedRefundRecordCodec.decode(id, encoded)
         } catch (failure: RuntimeException) {
-            logger.log(Level.SEVERE, "Cannot decode bed refund $path.", failure)
+            logger.log(Level.WARNING, "Cannot read bed rollback $key. Preserve the world for recovery.", failure)
             null
         }
 
-    private fun path(id: UUID): Path = directory.resolve("$id.bin")
+    private fun key(id: UUID): NamespacedKey = requireNotNull(NamespacedKey.fromString("$prefix$id"))
+
+    private companion object {
+        val prefix = requireNotNull(NamespacedKey.fromString("sharecontrol:bed_refund_rollback_"))
+    }
 }
 
 internal object BedRefundRecordCodec {

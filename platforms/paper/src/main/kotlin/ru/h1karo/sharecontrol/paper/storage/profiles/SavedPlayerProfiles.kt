@@ -26,14 +26,35 @@ internal class SavedPlayerProfiles(
         return actual?.bytes?.contentEquals(expected) == true
     }
 
+    fun containsAll(
+        id: UUID,
+        expected: Map<NamespacedKey, ByteArray>,
+    ): Boolean =
+        try {
+            val values = readPlayer(id).get("BukkitValues") as? CompoundBinaryTag
+            values != null &&
+                expected.all { (key, bytes) ->
+                    val marker = values.get(key.toString()) as? ByteArrayBinaryTag
+                    marker != null && marker.value().contentEquals(bytes)
+                }
+        } catch (_: IOException) {
+            false
+        } catch (_: RuntimeException) {
+            false
+        }
+
+    private fun readPlayer(id: UUID): CompoundBinaryTag {
+        val file = playerDirectory.resolve("$id.dat")
+        return reader.read(file, BinaryTagIO.Compression.GZIP)
+    }
+
     /** A missing marker is authoritative only when the primary player file could be read. */
     fun readMarker(
         id: UUID,
         key: NamespacedKey,
     ): SavedMarker =
         try {
-            val file = playerDirectory.resolve("$id.dat")
-            val player = reader.read(file, BinaryTagIO.Compression.GZIP)
+            val player = readPlayer(id)
             when (val values = player.get("BukkitValues")) {
                 null -> {
                     SavedMarker.Missing

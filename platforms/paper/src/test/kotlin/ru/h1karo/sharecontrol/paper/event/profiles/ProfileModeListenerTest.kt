@@ -66,6 +66,89 @@ import java.util.logging.Logger
 
 internal class ProfileModeListenerTest {
     @Test
+    fun firstJoinWithoutAModeEventMovesDeniedCreativeThroughTheJournal() {
+        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE).use { fixture ->
+            val saved = checkNotNull(fixture.records.saved)
+            assertEquals(PlayerMode.SURVIVAL, saved.activeMode)
+            assertNull(saved.transition)
+            assertEquals(INITIAL_EXPERIENCE, saved.inactive.getValue(PlayerMode.CREATIVE).totalExperience)
+            assertEquals(0, fixture.experience)
+            assertEquals(1, fixture.inventoryWrites)
+
+            fixture.denied.clear()
+            assertTrue(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
+            fixture.runNextTick()
+            assertEquals(INITIAL_LEVEL, fixture.level)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(INITIAL_SLOT, fixture.slot)
+        }
+    }
+
+    @Test
+    fun choosesAdventureThenSpectatorAndNeverGrantsCreativeAsFallback() {
+        val denied = mutableSetOf(PlayerMode.SURVIVAL)
+        ModeFixture(GameMode.SURVIVAL, denied = denied).use { fixture ->
+            assertEquals(GameMode.ADVENTURE, fixture.mode)
+            fixture.disconnect()
+            denied += PlayerMode.ADVENTURE
+            fixture.rejoin()
+            assertEquals(GameMode.SPECTATOR, fixture.mode)
+            assertFalse(fixture.state().pendingOrQuarantined)
+
+            fixture.disconnect()
+            denied += PlayerMode.SPECTATOR
+            fixture.rejoin()
+            assertEquals(1, fixture.kicks.size)
+            assertTrue(fixture.state().pendingOrQuarantined)
+            assertFalse(fixture.records.quarantined)
+
+            fixture.disconnect()
+            denied -= PlayerMode.SURVIVAL
+            fixture.rejoin()
+            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+        }
+    }
+
+    @Test
+    fun cancelledLoginFallbackKeepsTheDeniedSourceAndRefusesAdmission() {
+        ModeFixture(GameMode.CREATIVE).use { fixture ->
+            fixture.disconnect()
+            val original = fixture.records.saved
+            fixture.denied += PlayerMode.CREATIVE
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.HIGHEST)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        event.isCancelled = true
+                    }
+                },
+            )
+            fixture.rejoin()
+
+            assertEquals(original, fixture.records.saved)
+            assertEquals(GameMode.CREATIVE, fixture.mode)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(0, fixture.inventoryWrites)
+            assertEquals(1, fixture.kicks.size)
+            assertTrue(fixture.state().pendingOrQuarantined)
+        }
+    }
+
+    @Test
+    fun firstSpectatorWithResourcesIsQuarantinedBeforePermissionFallback() {
+        ModeFixture(GameMode.SPECTATOR, deniedMode = PlayerMode.SPECTATOR).use { fixture ->
+            val saved = checkNotNull(fixture.records.saved)
+            assertTrue(fixture.records.quarantined)
+            assertEquals(INITIAL_EXPERIENCE, saved.quarantine?.totalExperience)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(0, fixture.inventoryWrites)
+            assertTrue(fixture.kicks.isEmpty())
+            assertEquals(GameMode.SPECTATOR, fixture.mode)
+        }
+    }
+
+    @Test
     fun forcedLoginFollowsTheJournalAndRestoresTheSavedSurvivalProfile() {
         ModeFixture(GameMode.SURVIVAL, deniedMode = null).use { fixture ->
             assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
@@ -350,7 +433,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun worldFallbackUsesRegularProfileTransitionWithoutTheSurvivalGrant() {
-        ModeFixture(GameMode.CREATIVE).use { fixture ->
+        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.SURVIVAL).use { fixture ->
             assertFalse(fixture.changeMode(GameMode.SURVIVAL, Cause.COMMAND))
             assertEquals(GameMode.CREATIVE, fixture.mode)
             assertEquals(1, fixture.records.writes)
@@ -474,11 +557,13 @@ internal class ProfileModeListenerTest {
 
     private class ModeFixture(
         initialMode: GameMode,
-        deniedMode: PlayerMode? = PlayerMode.SURVIVAL,
+        deniedMode: PlayerMode? = null,
+        val denied: MutableSet<PlayerMode> = mutableSetOf<PlayerMode>().apply { deniedMode?.let(::add) },
     ) : AutoCloseable {
         val records = MemoryProfiles()
         val events = TestProfileEvents()
         val replies = mutableListOf<Component>()
+        val kicks = mutableListOf<Component>()
         var locale = "en"
         private val logger = Logger.getAnonymousLogger()
         private val playerId: UUID = UUID.randomUUID()
@@ -556,6 +641,7 @@ internal class ProfileModeListenerTest {
                     "getTotalExperience" -> experience
                     "setTotalExperience" -> experience = args.single() as Int
                     "getActivePotionEffects" -> readEffects()
+                    "kick" -> kicks.add(args.first() as Component)
                     "getLocale" -> locale
                     "closeInventory" -> Unit
                     "sendMessage" -> replies.add(args.single() as Component)
@@ -584,7 +670,7 @@ internal class ProfileModeListenerTest {
                 }
             val access =
                 PaperAccess(
-                    PermissionProvider { _, node -> node != deniedMode?.let(ProfilePermissions::forMode)?.node },
+                    PermissionProvider { _, node -> denied.none { ProfilePermissions.forMode(it).node == node } },
                     object : PermissionRegistrar {
                         override fun register(action: ActionPermission) = Unit
 

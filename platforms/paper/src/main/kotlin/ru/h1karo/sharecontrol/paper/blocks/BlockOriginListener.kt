@@ -103,6 +103,7 @@ internal class BlockOriginListener(
         if (!event.isCancelled && event.canBuild()) {
             multipart.itemUses.reserve(event.player)
         }
+
         if (event is BlockMultiPlaceEvent) {
             multipart.itemUses.finishBedDispatch(event)
         }

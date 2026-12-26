@@ -53,10 +53,10 @@ profile. The debt keeps its original owner through mode changes, disconnects and
 This includes an item another plugin substituted in the hand during the interaction.
 Release the block positions independently of delivery. The refund stays on disk until
 the owning profile is active and usable and the credited inventory has been saved.
-With a full inventory, an accepted overflow spawn is a temporary representation of
-the same debt. Only the owning active profile can collect it. A cancelled spawn, an
-expired or removed entity, or a server stop leaves the debt on disk. Older or ambiguous
-records without a verified owner profile require [operator recovery](../operations/profile-recovery.md).
+With a full inventory the item waits for space in that profile. No item appears in
+the world. The player save must confirm the debit and the rollback must be known
+before delivery. An older debt file or a missing credit receipt alone cannot establish
+a debit. Ambiguous records require [operator recovery](../operations/profile-recovery.md).
 
 If both records become unreadable and the complete bed still looks identical,
 Paper cannot distinguish the placement from a replacement. ShareControl waits

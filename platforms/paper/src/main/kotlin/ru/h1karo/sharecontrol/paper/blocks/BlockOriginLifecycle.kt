@@ -49,7 +49,7 @@ internal class BlockOriginLifecycle
                 val restore = RestoreBlockStates(plugin.logger)
                 val refunds = BedRefunds(plugin, profiles, actions)
                 this.refunds = refunds
-                val itemUses = PlacementItemUses(refunds::enqueue, actions, inventoryUses)
+                val itemUses = PlacementItemUses(refunds, actions, inventoryUses)
                 this.itemUses = itemUses
                 val single = SingleBlockPlacement(plugin.logger, marks, pending, markCleanup)
                 val multipart = MultipartBlockPlacement(marks, pending, restore, itemUses, eventMessages)

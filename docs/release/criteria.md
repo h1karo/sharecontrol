@@ -36,12 +36,14 @@ Place eligible stone in Creative next to natural stone and diamond ore. Inspect 
 
 ## Profile and transfer gate
 
+- Join without a mode event and deny the assigned mode. Check Survival, Adventure and Spectator fallback in order, then deny all three or cancel the transition. Verify refusal, restore permission and reconnect with the original inventory and experience. A populated first Spectator must remain quarantined even when its permission is denied.
+
 - Change between the supported game modes with two players. Each player retains independent sets, including empty slots, armor, offhand, selected slot, experience, and item data.
 - A cancelled mode change leaves the original inventory in place. A change with an unreadable target profile or occupied temporary interface slots is rejected before inventory mutation.
 - Exercise logout and rejoin during a transition, death, and repeated application of the same transition. Reconciliation restores one consistent profile without duplicating or losing items. Ambiguous data stays available for recovery, and transfer remains blocked until it is resolved.
 - Check every implemented transfer path, including drop, pickup, shared containers, and supported entity or mechanism interactions. A denied transfer leaves both source and destination in the expected state. Ordinary Survival-to-Survival transfers continue to work.
 - On Paper, exercise the final profile veto for single and multi-block placement and dismantling. A late cancellation reversal must preserve the blocks, marks, inventory, drops and experience while the profile is pending or quarantined.
-- Roll back a debited bed placement. Switch profiles before settlement, reconnect in the other mode, fill the owning inventory, cancel an overflow spawn and restart twice. Return to the owning profile and verify exactly one saved credit. Retry old, damaged and unknown debt formats and compare the preserved source bytes.
+- Roll back a debited bed placement. Switch profiles before settlement, reconnect in the other mode, fill the owning inventory and restart twice. Check that no item spawns. Return to the owning profile, make room and verify exactly one saved credit. Repeat with an unavailable queue directory and a normal stop. Check a rollback after quit against a matching saved debit and against an older save without that debit. Only the matching save can receive the credit. Retry old, damaged and unknown debt formats and compare the preserved source bytes.
 - Exercise [chest access](../specs/container-access.md) with a Creative player with and without the relevant bypass and a Survival player. Observe whether the inventory opens in each case.
 
 ## Configuration, administration, messages, and updates gate

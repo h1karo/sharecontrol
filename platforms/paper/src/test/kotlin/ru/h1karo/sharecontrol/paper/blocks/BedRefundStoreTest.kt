@@ -3,17 +3,17 @@
 
 package ru.h1karo.sharecontrol.paper.blocks
 
+import org.bukkit.NamespacedKey
+import org.bukkit.persistence.PersistentDataContainer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ItemData
-import java.nio.file.Files
-import java.nio.file.Path
+import java.lang.reflect.Proxy
 import java.util.HexFormat
 import java.util.UUID
 import java.util.logging.Logger
@@ -47,46 +47,49 @@ internal class BedRefundStoreTest {
     }
 
     @Test
-    fun keepsAnOccupiedPathAndPublishesItsStagedRefundOnlyOnce(
-        @TempDir directory: Path,
-    ) {
-        val store = storeIn(directory)
-        val target = directory.resolve("${refund.id}.bin")
-        val staged = directory.resolve("${refund.id}.staged")
-        val legacy = byteArrayOf(0, 0, 0, 2, 81)
-        Files.write(target, legacy)
-
-        assertFalse(store.write(refund))
-        val encoded = BedRefundRecordCodec.encode(refund)
-        assertArrayEquals(legacy, Files.readAllBytes(target))
-        assertArrayEquals(encoded, Files.readAllBytes(staged))
-
-        val archive = Files.move(target, directory.resolve("legacy.keep"))
-        val reopened = storeIn(directory)
-        assertTrue(reopened.load().isEmpty())
-        assertTrue(reopened.write(refund))
-        assertTrue(reopened.write(refund))
-        assertArrayEquals(legacy, Files.readAllBytes(archive))
-        assertArrayEquals(encoded, Files.readAllBytes(target))
-        assertFalse(Files.exists(staged))
-    }
-
-    @Test
-    fun refusesToReplaceIncompleteStaging(
-        @TempDir directory: Path,
-    ) {
-        val store = storeIn(directory)
-        val staged = directory.resolve("${refund.id}.staged")
-        val incomplete = byteArrayOf(0, 0, 0, 3)
-        Files.write(staged, incomplete)
-
-        assertFalse(store.write(refund))
-        assertArrayEquals(incomplete, Files.readAllBytes(staged))
-        assertFalse(Files.exists(directory.resolve("${refund.id}.bin")))
-    }
-
-    private fun storeIn(directory: Path): BedRefundStore {
+    fun reopensTheWorldRollbackAndPreservesMismatchedData() {
+        val entries = mutableMapOf<NamespacedKey, ByteArray>()
+        val data =
+            Proxy.newProxyInstance(
+                javaClass.classLoader,
+                arrayOf(PersistentDataContainer::class.java),
+            ) { _, method, args ->
+                when (method.name) {
+                    "getKeys" -> entries.keys
+                    "has" -> entries.containsKey(args[0])
+                    "get" -> entries[args[0]]
+                    "set" -> entries.put(args[0] as NamespacedKey, args[2] as ByteArray)
+                    "remove" -> entries.remove(args[0])
+                    else -> error(method.name)
+                }
+            } as PersistentDataContainer
         val logger = Logger.getAnonymousLogger().apply { useParentHandlers = false }
-        return BedRefundStore(directory, logger)
+        val store = BedRefundStore(data, logger)
+        assertTrue(store.write(refund))
+        assertTrue(store.write(refund))
+        val reopened = BedRefundStore(data, logger)
+        assertEquals(listOf(refund), reopened.load())
+        val another = refund.copy(mode = PlayerMode.SURVIVAL)
+        assertFalse(reopened.write(another))
+        assertFalse(reopened.remove(another))
+        assertTrue(reopened.permitsCredit(refund, external = true))
+        assertFalse(reopened.permitsCredit(another, external = true))
+        assertFalse(reopened.permitsCredit(refund, external = false))
+
+        val key = entries.keys.single()
+        val corrupt = byteArrayOf(0, 0, 0, 2)
+        entries[key] = corrupt
+        assertTrue(reopened.load().isEmpty())
+        assertFalse(reopened.write(refund))
+        assertFalse(reopened.remove(refund))
+        assertArrayEquals(corrupt, entries[key])
+
+        entries.clear()
+        reopened.recordPlacement(refund)
+        val bytes = BedRefundRecordCodec.encode(refund)
+        assertTrue(reopened.confirmsPlacement(refund.id, bytes))
+        assertFalse(reopened.permitsCredit(refund, external = false))
+        reopened.retirePlacement(refund.id)
+        assertTrue(entries.isEmpty())
     }
 }

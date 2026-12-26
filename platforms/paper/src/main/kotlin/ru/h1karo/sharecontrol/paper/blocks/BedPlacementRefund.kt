@@ -12,19 +12,21 @@ import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
+import ru.h1karo.sharecontrol.core.profiles.ItemData
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
 import java.util.UUID
 
 internal fun interface SaveBedRefund {
-    fun enqueue(
-        id: UUID,
-        playerId: UUID,
-        slot: Int?,
-        item: ItemStack,
-        mode: ProfileMode?,
-    ): Boolean
+    fun enqueue(refund: PendingBedRefund): Boolean
+
+    fun record(
+        player: Player,
+        refund: PendingBedRefund,
+    ) = Unit
+
+    fun committed(refund: PendingBedRefund) = Unit
 }
 
 /** Paper creates distinct Bukkit mirrors even for the same stack. Compare the backing objects by identity. */
@@ -41,7 +43,8 @@ private object PaperStackIdentity {
         second: ItemStack,
     ): Boolean = unwrap.invoke(null, first) === unwrap.invoke(null, second)
 
-    fun isBlockItem(stack: ItemStack): Boolean = blockItem.isInstance(item.invoke(unwrap.invoke(null, stack)))
+    fun isBlockItem(stack: ItemStack?): Boolean =
+        stack != null && !stack.isEmpty && blockItem.isInstance(item.invoke(unwrap.invoke(null, stack)))
 }
 
 /** Paper calls useOn on the receiver, but UseOnContext takes the slot after interaction. */
@@ -86,12 +89,12 @@ internal class BedInteraction(
 
 /** Protect the source profile through native placement and attribute confirmed bed debits. */
 internal class PlacementItemUses(
-    private val refunds: SaveBedRefund,
+    val refunds: SaveBedRefund,
     private val actions: ProfileActionGuard,
     private val inventoryUses: ProfileInventoryUses,
     // Resolve the Paper bridge during listener setup, before accepting any placement.
     private val sameStack: (ItemStack, ItemStack) -> Boolean = PaperStackIdentity::same,
-    private val isBlockItem: (ItemStack?) -> Boolean = { it != null && !it.isEmpty && PaperStackIdentity.isBlockItem(it) },
+    private val isBlockItem: (ItemStack?) -> Boolean = PaperStackIdentity::isBlockItem,
 ) {
     private val captures = mutableMapOf<BlockMultiPlaceEvent, Capture>()
     private val interactions = mutableMapOf<UUID, BedInteraction>()
@@ -179,6 +182,7 @@ internal class PlacementItemUses(
             val receiver = interaction?.beforeUse ?: event.itemInHand
             val hasRemainder =
                 debitMode != GameMode.CREATIVE && receiver.hasItemMeta() && receiver.itemMeta.hasUseRemainder()
+            refund?.recordEarlyDebit(event.player, refunds)
             captures[event] = Capture(mode, debitMode, hasRemainder, refund)
         }
     }
@@ -201,7 +205,7 @@ internal class PlacementItemUses(
     }
 
     fun confirmBedDebit(player: Player) {
-        itemUses.remove(player.uniqueId)?.observeItemUse()
+        itemUses.remove(player.uniqueId)?.observeItemUse(player, refunds)
     }
 
     fun finishTick() {
@@ -221,7 +225,7 @@ internal class BedPlacementRefund private constructor(
     private val earlyDebit: Boolean,
 ) {
     private val id = UUID.randomUUID()
-    private var consumed = earlyDebit
+    private var debit: PendingBedRefund? = null
     private var queued = false
     private var owner: ProfileMode? = null
 
@@ -232,9 +236,32 @@ internal class BedPlacementRefund private constructor(
         return earlyDebit || (liveStack == beforeUse && stack != null && PaperStackIdentity.same(liveStack, stack))
     }
 
-    fun observeItemUse() {
+    fun recordEarlyDebit(
+        player: Player,
+        refunds: SaveBedRefund,
+    ) {
+        if (earlyDebit) {
+            observeItemUse(player, refunds)
+        }
+    }
+
+    fun observeItemUse(
+        player: Player,
+        refunds: SaveBedRefund,
+    ) {
+        if (debit != null) {
+            return
+        }
+
         // Physics can change the count again between the debit and USE_ITEM.
-        consumed = true
+        val item = ItemData(debitItem.asOne().serializeAsBytes())
+        val refund = PendingBedRefund(id, playerId, mainHandSlot, owner, item)
+        debit = refund
+        refunds.record(player, refund)
+    }
+
+    fun committed(refunds: SaveBedRefund) {
+        debit?.let(refunds::committed)
     }
 
     fun bindStagedProfile(profile: ProfileMode?) {
@@ -244,8 +271,8 @@ internal class BedPlacementRefund private constructor(
     }
 
     fun enqueueIfConsumed(refunds: SaveBedRefund): Boolean {
-        val item = debitItem.asOne()
-        return !consumed || queued || refunds.enqueue(id, playerId, mainHandSlot, item, owner).also { queued = it }
+        val refund = debit ?: return true
+        return queued || refunds.enqueue(refund).also { queued = it }
     }
 
     companion object {

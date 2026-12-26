@@ -12,6 +12,7 @@ import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.ModeAdmission
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
@@ -20,6 +21,7 @@ import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.delivery.component
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import java.util.WeakHashMap
@@ -35,7 +37,9 @@ internal class ProfileModeListener(
     private val inventoryUses: ProfileInventoryUses,
     private val nextTick: (Player, () -> Unit) -> Unit,
 ) : Listener {
+    private val admission = LoginAdmission(profiles, access, messages)
     private val forcedSurvival = mutableSetOf<Player>()
+    private val awaitingAdmission = mutableSetOf<Player>()
     private val deferredLoginModes = WeakHashMap<Player, GameMode>()
     private val loginModeRequests = mutableMapOf<Player, GameMode>()
     private val decisions = WeakHashMap<PlayerGameModeChangeEvent, ModeDecision>()
@@ -80,6 +84,7 @@ internal class ProfileModeListener(
     @EventHandler(priority = EventPriority.LOWEST)
     fun onJoin(event: PlayerJoinEvent) {
         val player = event.player
+        awaitingAdmission += player
         profiles.join(player)
         if (!player.isDead) {
             onRespawnReady(player)
@@ -87,6 +92,7 @@ internal class ProfileModeListener(
     }
 
     internal fun onRespawnReady(player: Player) {
+        val joining = awaitingAdmission.remove(player)
         val loginMode = deferredLoginModes.remove(player)
         if (profiles.state(player.uniqueId).pendingOrQuarantined) {
             notify(player, ProfileMessages.unavailable())
@@ -94,12 +100,18 @@ internal class ProfileModeListener(
             if (loginMode != null && loginMode != player.gameMode) {
                 applyLoginMode(player, loginMode)
             }
+
+            if (joining && !settings.restrictsCreative(player)) {
+                admission.check(player, ::applyLoginMode)
+            }
+
             enforceWorld(player)
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
+        awaitingAdmission.remove(event.player)
         deferredLoginModes.remove(event.player)
         profiles.quit(event.player)
     }
@@ -214,6 +226,41 @@ internal class ProfileModeListener(
         val loginAssignment: Boolean = false,
     )
 }
+
+private class LoginAdmission(
+    private val profiles: ProfileCoordinator,
+    private val access: PaperAccess,
+    private val messages: MessageService,
+) {
+    fun check(
+        player: Player,
+        applyLoginMode: (Player, GameMode) -> Unit,
+    ) {
+        val current = player.gameMode
+        val unavailable = player.isDead || profiles.state(player.uniqueId).pendingOrQuarantined
+        if (unavailable || allowed(player, current)) {
+            return
+        }
+
+        val fallback = loginFallbacks.firstOrNull { it != current && allowed(player, it) }
+        if (fallback != null) {
+            applyLoginMode(player, fallback)
+        }
+
+        if (player.gameMode == current && !profiles.state(player.uniqueId).pendingOrQuarantined) {
+            profiles.denyAdmission(player)
+            val denial = ProfileMessages.modeDenied(TransitionOutcome.DENIED)
+            player.kick(messages.resolve(denial, player.messageLocale()).component())
+        }
+    }
+
+    private fun allowed(
+        player: Player,
+        mode: GameMode,
+    ): Boolean = access.check(player, ProfilePermissions.forMode(mode.profileMode())) == ActionAccessResult.Allowed
+}
+
+private val loginFallbacks = listOf(GameMode.SURVIVAL, GameMode.ADVENTURE, GameMode.SPECTATOR)
 
 private fun PlayerGameModeChangeEvent.isInitialModeAssignment(): Boolean =
     cause == PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE && !player.isOnline
