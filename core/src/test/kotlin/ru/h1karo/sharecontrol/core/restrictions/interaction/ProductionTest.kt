@@ -1,0 +1,95 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.core.restrictions.interaction
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.core.access.AccessDenialReason
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult
+import ru.h1karo.sharecontrol.core.access.PermissionDefault
+import ru.h1karo.sharecontrol.core.access.PermissionSender
+import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
+import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.core.context.PlayerMode
+import ru.h1karo.sharecontrol.core.context.WorldId
+import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import java.util.UUID
+
+internal class ProductionTest {
+    private val grant = ActionAccessResult.Allowed
+
+    @Test
+    fun pendingAndQuarantinedActorsNeverReachPermissionLookup() {
+        val world = WorldId(UUID(0, 1))
+        val actor = Producer(PlayerMode.SURVIVAL, world)
+        val ready = ProfileState(PlayerMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false)
+        assertTrue(actor.ready(ready, admitsCreative = false))
+        assertFalse(actor.ready(ready.copy(pendingOrQuarantined = true), admitsCreative = true))
+        assertFalse(actor.ready(ready.copy(usableProfile = false), admitsCreative = true))
+        assertFalse(actor.ready(ready.copy(activeMode = PlayerMode.CREATIVE), admitsCreative = true))
+
+        val builder = Producer(PlayerMode.CREATIVE, world)
+        val creative = ready.copy(activeMode = PlayerMode.CREATIVE)
+        assertFalse(builder.ready(creative, admitsCreative = false))
+        assertTrue(builder.ready(creative, admitsCreative = true))
+    }
+
+    @Test
+    fun onlyReadyOrdinaryProfilesCanProduce() {
+        for (mode in listOf(PlayerMode.SURVIVAL, PlayerMode.ADVENTURE)) {
+            for (admission in listOf(true, false)) {
+                assertEquals(ProductionDecision.ALLOW, directProduction(mode, admission, grant))
+
+                for (reason in AccessDenialReason.entries) {
+                    val denied = ActionAccessResult.Denied(reason)
+                    assertEquals(ProductionDecision.NO_PERMISSION, directProduction(mode, admission, denied))
+                }
+            }
+        }
+
+        assertEquals(ProductionDecision.UNAVAILABLE, directProduction(null, true, grant))
+        assertEquals(ProductionDecision.UNAVAILABLE, directProduction(PlayerMode.SPECTATOR, true, grant))
+        assertEquals(ProductionDecision.UNAVAILABLE, directProduction(PlayerMode.CREATIVE, false, grant))
+        assertEquals(ProductionDecision.UNSAFE_SOURCE, directProduction(PlayerMode.CREATIVE, true, grant))
+    }
+
+    @Test
+    fun actionsHaveIndependentOrdinaryGrants() {
+        val permissions = ProductionAction.entries.map { it.permission }
+        assertEquals(permissions.size, permissions.distinctBy { it.node }.size)
+
+        for (permission in permissions) {
+            assertEquals(PermissionDefault.EVERYONE, permission.default)
+            assertEquals(setOf(PermissionSender.PLAYER), permission.allowedSenders)
+        }
+    }
+
+    @Test
+    fun neitherMiningPolicyAllowsMachineRewardsFromMarkedOrAmbiguousInputs() {
+        val mark = BlockMark("stone", BlockAttribution(UUID(1, 2)))
+        for (policy in MarkedBlockBreakPolicy.entries) {
+            val rules = BlockRules.of(policy, setOf(CreativeBlockMaterial.STONE))
+            assertTrue(rules.reviewedPlacement("stone"))
+            assertFalse(rules.reviewedPlacement("white_bed"))
+            assertFalse(rules.reviewedPlacement("dispenser"))
+            assertEquals(ProductionDecision.ALLOW, rules.machineProduction(BlockMarkReadResult.Unmarked))
+            assertEquals(ProductionDecision.UNAVAILABLE, rules.machineProduction(BlockMarkReadResult.Unavailable))
+
+            val mismatch = BlockMarkReadResult.MaterialMismatch(mark)
+            assertEquals(ProductionDecision.UNAVAILABLE, rules.machineProduction(mismatch))
+            val expected =
+                when (policy) {
+                    MarkedBlockBreakPolicy.PROTECT -> ProductionDecision.PROTECTED
+                    MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS -> ProductionDecision.NO_REWARDS
+                }
+            assertEquals(expected, rules.machineProduction(BlockMarkReadResult.Marked(mark)))
+        }
+    }
+}
