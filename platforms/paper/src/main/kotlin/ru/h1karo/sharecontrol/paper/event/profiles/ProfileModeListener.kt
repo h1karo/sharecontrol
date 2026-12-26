@@ -164,7 +164,7 @@ internal class ProfileModeListener(
     }
 
     internal fun enforceWorld(player: Player) {
-        if (!settings.restrictsCreative(player)) {
+        if (!settings.restrictsCreative(player) || player.hasProtectedProfileDeath()) {
             return
         }
 

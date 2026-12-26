@@ -24,6 +24,7 @@ import org.bukkit.event.player.PlayerQuitEvent.QuitReason
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.plugin.EventExecutor
 import org.bukkit.plugin.Plugin
@@ -232,6 +233,20 @@ internal class ProfileModeListenerTest {
     }
 
     @Test
+    fun delaysWorldFallbackWhileProtectedRespawnIsRestoringExperience() {
+        ModeFixture(GameMode.CREATIVE).use { fixture ->
+            val saved = fixture.records.saved
+            fixture.protectedDeath = true
+
+            fixture.enterRestrictedWorld()
+
+            assertEquals(GameMode.CREATIVE, fixture.mode)
+            assertEquals(saved, fixture.records.saved)
+            assertFalse(fixture.hasScheduledTransition())
+        }
+    }
+
+    @Test
     fun worldFallbackUsesRegularProfileTransitionWithoutTheSurvivalGrant() {
         ModeFixture(GameMode.CREATIVE).use { fixture ->
             assertFalse(fixture.changeMode(GameMode.SURVIVAL, Cause.COMMAND))
@@ -381,6 +396,14 @@ internal class ProfileModeListenerTest {
         private var world = world("ordinary")
         var activeItem = false
         var dead = false
+        var protectedDeath = false
+        private val data =
+            proxy(PersistentDataContainer::class.java) { method, _ ->
+                when (method) {
+                    "has" -> protectedDeath
+                    else -> error("Unexpected PDC call: $method")
+                }
+            }
         var reportEffectsAfterRemoval = false
         private var effectReads = 0
         private val inventory =
@@ -411,6 +434,7 @@ internal class ProfileModeListenerTest {
             proxy(Player::class.java) { method, args ->
                 when (method) {
                     "getUniqueId" -> playerId
+                    "getPersistentDataContainer" -> data
                     "isOnline" -> online
                     "getGameMode" -> mode
                     "setGameMode" -> changeMode(args.single() as GameMode, Cause.PLUGIN)
