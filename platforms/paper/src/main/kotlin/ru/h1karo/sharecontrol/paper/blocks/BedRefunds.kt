@@ -57,7 +57,7 @@ internal class BedRefunds(
             evidence.recordDebit(player, refund)
             true
         } catch (failure: RuntimeException) {
-            val message = "Cannot record bed debit ${refund.id} for ${refund.playerId}. Check placement before recovery."
+            val message = "Cannot record bed debit ${refund.id} for ${refund.playerId}. Check placement."
             plugin.logger.log(Level.SEVERE, message, failure)
             false
         }
@@ -389,11 +389,12 @@ private fun findCredit(
         return SlotCredit(preferred, held?.clone(), item.clone())
     }
 
-    if (held.amount < minOf(item.maxStackSize, inventory.maxStackSize) && held.isSimilar(item)) {
-        return SlotCredit(preferred, held.clone(), held.clone().also { it.amount += 1 })
+    val limit = minOf(item.maxStackSize, inventory.maxStackSize)
+    return if (held.amount < limit && held.isSimilar(item)) {
+        SlotCredit(preferred, held.clone(), held.clone().also { it.amount += 1 })
+    } else {
+        findStorageCredit(inventory, item)
     }
-
-    return findStorageCredit(inventory, item)
 }
 
 private fun findStorageCredit(
