@@ -46,6 +46,14 @@ internal class BedMarkCleanup(
         mark: BlockMark,
     ): Boolean {
         val current = snapshot(blocks) ?: return false
+        // A veto can leave one original half after the other position has already been refilled.
+        // Restoring that pair would overwrite the refill. Retire only a surviving, still-owned orphan.
+        for (block in blocks) {
+            if (current.marks[block.position()] == mark && block.isOrphanOf(blocks)) {
+                block.setType(Material.AIR, false)
+            }
+        }
+
         // A refill may already have its own revision. Clear only the dismantled pair's records.
         val changes =
             blocks.associate { block ->
@@ -144,4 +152,9 @@ internal class BedMarkCleanup(
         const val COORDINATES = 5
         const val RETRY_INTERVAL = 20
     }
+}
+
+private fun Block.isOrphanOf(blocks: List<Block>): Boolean {
+    val structure = BedStructure.discover(this) ?: return false
+    return structure.counterpart in blocks && !structure.isComplete()
 }

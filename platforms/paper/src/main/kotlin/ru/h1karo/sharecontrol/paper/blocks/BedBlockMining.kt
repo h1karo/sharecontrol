@@ -63,8 +63,9 @@ internal class BedBlockMining(
         removalConfirmed: Boolean,
     ): Boolean {
         val blocks = bed.structure.parts
+        val canRestore = bed.remaining.all { it.matches() || it.previous.block.blockData == it.previous.blockData }
         return when {
-            !removalConfirmed -> restore(bed.remaining, "removal of both bed parts could not be confirmed")
+            !removalConfirmed && canRestore -> restore(bed.remaining, "bed removal was not confirmed")
             cleanup.clear(blocks, bed.mark) -> true
             blocks.all { it.type.isAir } -> restore(bed.remaining, "cannot clear bed marks")
             else -> cleanup.defer(bed)
