@@ -52,13 +52,18 @@ internal class TemporaryProfileInventoryTest {
         val top =
             proxy(AnvilInventory::class.java) { method, arguments ->
                 when (method) {
-                    "getItem" -> contents[arguments[0] as Int]
+                    "getItem" -> {
+                        contents[arguments[0] as Int]
+                    }
+
                     "setItem" -> {
                         contents[arguments[0] as Int] = arguments[1] as ItemStack?
                         contents[1] = added
                     }
 
-                    else -> error("Unexpected anvil operation: $method")
+                    else -> {
+                        error("Unexpected anvil operation: $method")
+                    }
                 }
             }
         val temporary = TemporaryProfileInventory(view(top, null) { })

@@ -43,6 +43,6 @@ Paper 26.3 exposes an inventory action for moving items into a crafter. Switchin
 
 ## Death
 
-With a usable Creative profile, death releases no inventory items or experience orbs even with the drop grant. The world's `keepInventory` setting still determines whether the player keeps the inventory, cursor and temporary inputs. With the setting enabled, temporary items return through the Creative profile queue. Ordinary Survival and Adventure deaths follow server rules. [Protected death and profile recovery](player-profiles.md) take precedence while a profile is blocked.
+With a usable Creative profile, death releases no inventory items or experience orbs even with the drop grant. The world's `keepInventory` setting still determines whether the player keeps the inventory, cursor and temporary inputs. With the setting enabled, temporary items return through the Creative profile queue. If an input changes while ShareControl is discarding items, it cancels the death and restores the original inputs where possible. Displaced items require operator recovery. Ordinary Survival and Adventure deaths follow server rules. [Protected death and profile recovery](player-profiles.md) take precedence while a profile is blocked.
 
 See the [profile and transfer gate](../release/criteria.md#profile-and-transfer-gate) for verification.

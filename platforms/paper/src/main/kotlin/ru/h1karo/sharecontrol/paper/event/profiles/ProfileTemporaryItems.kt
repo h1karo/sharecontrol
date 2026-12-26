@@ -93,6 +93,8 @@ internal class ProfileTemporaryItems
                         },
                     ) {
                         if (discard) {
+                            // A newly populated slot would otherwise survive death via the close queue.
+                            check(!temporary.hasLiveInputs()) { "A temporary input was added during Creative death" }
                             return@clearAnd
                         }
 
