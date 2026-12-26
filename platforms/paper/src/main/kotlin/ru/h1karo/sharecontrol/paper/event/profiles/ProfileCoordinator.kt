@@ -139,7 +139,13 @@ internal class ProfileCoordinator(
 
             else -> {
                 session.status = Status.PENDING
-                if (session.write(pending)) TransitionOutcome.STARTED else TransitionOutcome.QUARANTINED
+                if (session.write(pending)) {
+                    // Releasing an item already in use can spend resources without a new interaction event.
+                    session.player.clearActiveItem()
+                    TransitionOutcome.STARTED
+                } else {
+                    TransitionOutcome.QUARANTINED
+                }
             }
         }
     }
@@ -385,6 +391,7 @@ private class ProfileSession(
 
     fun restrict(markerSaved: Boolean) {
         status = Status.QUARANTINED
+        player.clearActiveItem()
         if (markerSaved && actualMode != ProfileMode.SPECTATOR) {
             requestSpectator(player)
         }

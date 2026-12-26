@@ -61,7 +61,14 @@ internal class LiveProfile(
     /** Deserialize the entire snapshot before any slot changes. */
     fun decode(snapshot: InventorySnapshot): Array<ItemStack?> {
         require(snapshot.slots.size == size) { "Profile size does not match the player inventory" }
-        return snapshot.slots.map { it?.let { item -> ItemStack.deserializeBytes(item.bytes()) } }.toTypedArray()
+        return snapshot.slots
+            .map { item ->
+                item?.let {
+                    val decoded = ItemStack.deserializeBytes(it.bytes())
+                    require(!decoded.isEmpty) { "Occupied profile slot decoded to an empty item" }
+                    decoded
+                }
+            }.toTypedArray()
     }
 
     fun matches(

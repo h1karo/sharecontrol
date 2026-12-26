@@ -10,6 +10,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.entity.EntityDamageByEntityEvent
+import org.bukkit.event.entity.EntityShootBowEvent
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent
 import org.bukkit.event.player.PlayerBucketEmptyEvent
 import org.bukkit.event.player.PlayerBucketFillEvent
@@ -23,47 +24,53 @@ internal class ProfileWorldGuard
     constructor(
         private val actions: ProfileActionGuard,
     ) : Listener {
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.MONITOR)
         fun onInteract(event: PlayerInteractEvent) {
+            // Paper can deny the block interaction and still allow the held item action.
             actions.veto(event.player, event)
         }
 
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.MONITOR)
         fun onInteractEntity(event: PlayerInteractEntityEvent) {
             actions.veto(event.player, event)
         }
 
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.MONITOR)
         fun onInteractAtEntity(event: PlayerInteractAtEntityEvent) {
             actions.veto(event.player, event)
         }
 
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.MONITOR)
         fun onArmorStand(event: PlayerArmorStandManipulateEvent) {
             actions.veto(event.player, event)
         }
 
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.MONITOR)
         fun onAttack(event: EntityDamageByEntityEvent) {
             actions.veto(event.damager as? Player, event)
         }
 
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.MONITOR)
         fun onBucketFill(event: PlayerBucketFillEvent) {
             actions.veto(event.player, event)
         }
 
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.MONITOR)
         fun onBucketEmpty(event: PlayerBucketEmptyEvent) {
             actions.veto(event.player, event)
         }
 
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.MONITOR)
         fun onFish(event: PlayerFishEvent) {
             actions.veto(event.player, event)
         }
 
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onShootBow(event: EntityShootBowEvent) {
+            actions.veto(event.entity as? Player, event)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
         fun onProjectile(event: PlayerLaunchProjectileEvent) {
             actions.veto(event.player, event)
         }

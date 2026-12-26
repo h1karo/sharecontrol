@@ -63,7 +63,7 @@ import java.util.logging.Logger
 internal class ProfileModeListenerTest {
     @Test
     fun forcedLoginFollowsTheJournalAndRestoresTheSavedSurvivalProfile() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL, deniedMode = null).use { fixture ->
             assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             fixture.runNextTick()
             val adventure = fixture.records.saved
@@ -86,6 +86,37 @@ internal class ProfileModeListenerTest {
             assertEquals(0, fixture.level)
             assertEquals(0, fixture.experience)
             assertEquals(0, fixture.slot)
+        }
+    }
+
+    @Test
+    fun rejectsForcedCreativeLoginWhenItsPermissionIsDenied() {
+        ModeFixture(GameMode.ADVENTURE, deniedMode = PlayerMode.CREATIVE).use { fixture ->
+            val saved = fixture.records.saved
+
+            fixture.disconnect()
+            assertFalse(fixture.changeMode(GameMode.CREATIVE, Cause.DEFAULT_GAMEMODE))
+            fixture.rejoin()
+
+            assertEquals(ProfileState(PlayerMode.ADVENTURE, true, false), fixture.state())
+            assertEquals(saved, fixture.records.saved)
+            assertEquals(INITIAL_LEVEL, fixture.level)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertFalse(fixture.records.quarantined)
+        }
+    }
+
+    @Test
+    fun clearsAnAlreadyUsedItemWhenATransitionBecomesPending() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            fixture.activeItem = true
+
+            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertTrue(fixture.state().pendingOrQuarantined)
+            assertFalse(fixture.activeItem)
+
+            fixture.runNextTick()
+            assertEquals(ProfileState(PlayerMode.ADVENTURE, true, false), fixture.state())
         }
     }
 
@@ -296,6 +327,7 @@ internal class ProfileModeListenerTest {
 
     private class ModeFixture(
         initialMode: GameMode,
+        deniedMode: PlayerMode? = PlayerMode.SURVIVAL,
     ) : AutoCloseable {
         val records = MemoryProfiles()
         val events = TestProfileEvents()
@@ -317,6 +349,7 @@ internal class ProfileModeListenerTest {
         var experience = INITIAL_EXPERIENCE
             private set
         private var world = world("ordinary")
+        var activeItem = false
         var reportEffectsAfterRemoval = false
         private var effectReads = 0
         private val inventory =
@@ -362,6 +395,7 @@ internal class ProfileModeListenerTest {
                     "getActivePotionEffects" -> readEffects()
                     "locale" -> Locale.ENGLISH
                     "closeInventory", "sendMessage" -> Unit
+                    "clearActiveItem" -> activeItem = false
                     else -> error("Unexpected player call: $method")
                 }
             }
@@ -381,7 +415,7 @@ internal class ProfileModeListenerTest {
             )
             val access =
                 PaperAccess(
-                    PermissionProvider { _, node -> node != ProfilePermissions.forMode(PlayerMode.SURVIVAL).node },
+                    PermissionProvider { _, node -> node != deniedMode?.let(ProfilePermissions::forMode)?.node },
                     object : PermissionRegistrar {
                         override fun register(action: ActionPermission) = Unit
 

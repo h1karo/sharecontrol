@@ -12,7 +12,6 @@ import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
-import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.ModeAdmission
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
@@ -118,12 +117,7 @@ internal class ProfileModeListener(
             ModeAdmission(
                 world = WorldId(world.uid),
                 requested = requested,
-                permission =
-                    if (loginAssignment) {
-                        ActionAccessResult.Allowed
-                    } else {
-                        access.check(player, ProfilePermissions.forMode(requested))
-                    },
+                permission = access.check(player, ProfilePermissions.forMode(requested)),
                 creativeAllowed = creativeAllowed,
                 forceSurvival = forceSurvival,
             )
@@ -167,7 +161,12 @@ internal class ProfileModeListener(
     }
 
     internal fun enforceWorld(player: Player) {
-        if (!settings.restrictsCreative(player) || profiles.state(player.uniqueId).pendingOrQuarantined) {
+        if (!settings.restrictsCreative(player)) {
+            return
+        }
+
+        player.clearActiveItem()
+        if (profiles.state(player.uniqueId).pendingOrQuarantined) {
             return
         }
 
