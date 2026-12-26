@@ -112,8 +112,7 @@ internal class ProfileDeathListener
 private val protectedProfileDeath = requireNotNull(NamespacedKey.fromString("sharecontrol:profiles_protected_death"))
 private const val PROTECTED_EXPERIENCE_FIELDS = 3
 
-internal fun Player.hasProtectedProfileDeath(): Boolean =
-    persistentDataContainer.has(protectedProfileDeath)
+internal fun Player.hasProtectedProfileDeath(): Boolean = persistentDataContainer.has(protectedProfileDeath)
 
 private fun Player.retainProtectedProfileExperience() {
     persistentDataContainer.set(
