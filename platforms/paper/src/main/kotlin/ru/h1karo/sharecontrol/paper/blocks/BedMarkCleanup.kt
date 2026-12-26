@@ -44,14 +44,13 @@ internal class BedMarkCleanup(
     fun clear(
         blocks: List<Block>,
         mark: BlockMark,
+        retireCounterpart: Boolean,
     ): Boolean {
         val current = snapshot(blocks) ?: return false
-        // A veto can leave one original half after the other position has already been refilled.
-        // Restoring that pair would overwrite the refill. Retire only a surviving, still-owned orphan.
-        for (block in blocks) {
-            if (current.marks[block.position()] == mark && block.isOrphanOf(blocks)) {
-                block.setType(Material.AIR, false)
-            }
+        // Only a vetoed counterpart can survive the break. A confirmed removal makes any refill a new edit.
+        val counterpart = blocks.last()
+        if (retireCounterpart && current.marks[counterpart.position()] == mark && counterpart.isOrphanOf(blocks)) {
+            counterpart.setType(Material.AIR, false)
         }
 
         // A refill may already have its own revision. Clear only the dismantled pair's records.
@@ -67,9 +66,13 @@ internal class BedMarkCleanup(
         }
     }
 
-    fun defer(bed: BedRead.Marked): Boolean {
+    fun defer(
+        bed: BedRead.Marked,
+        retireCounterpart: Boolean,
+    ): Boolean {
         val (first, second) = bed.structure.parts
-        val suffix = "${first.x}_${first.y}_${first.z}_${second.x}_${second.z}"
+        val action = if (retireCounterpart) RETIRE_COUNTERPART else ""
+        val suffix = "${first.x}_${first.y}_${first.z}_${second.x}_${second.z}$action"
         val key = NamespacedKey(plugin, "${prefix.key}${bed.mark.revision}_$suffix")
         val storage = first.chunk.persistentDataContainer
         if (storage.has(key)) {
@@ -117,7 +120,8 @@ internal class BedMarkCleanup(
                 continue
             }
 
-            if (blocks.none { pending.contains(it.position()) } && clear(blocks, mark)) {
+            val retireCounterpart = key.key.endsWith(RETIRE_COUNTERPART)
+            if (blocks.none { pending.contains(it.position()) } && clear(blocks, mark, retireCounterpart)) {
                 storage.remove(key)
             } else {
                 complete = false
@@ -131,7 +135,8 @@ internal class BedMarkCleanup(
         key: NamespacedKey,
         mark: BlockMark?,
     ): List<Block>? {
-        val fields = key.key.removePrefix("${prefix.key}${mark?.revision}_").split('_')
+        val coordinates = key.key.removePrefix("${prefix.key}${mark?.revision}_").removeSuffix(RETIRE_COUNTERPART)
+        val fields = coordinates.split('_')
         val numbers = fields.mapNotNull(String::toIntOrNull)
         if (fields.size != COORDINATES || numbers.size != COORDINATES) {
             return null
@@ -148,6 +153,7 @@ internal class BedMarkCleanup(
     }
 
     private companion object {
+        const val RETIRE_COUNTERPART = "_orphan"
         const val SHIFT = 4
         const val COORDINATES = 5
         const val RETRY_INTERVAL = 20
