@@ -35,6 +35,8 @@ Recipe book requests in furnaces, blast furnaces and smokers require the same co
 
 A denied transaction leaves the slots and cursor untouched. A denied shared transaction schedules the same view to close on the next tick. Changing worlds also invalidates a shared view. If the cursor and temporary inputs might overflow Creative storage on close, ShareControl queues them for the owning profile. They return when that profile has room. A replacement menu stays open. While a profile is unavailable, even an explicit grant cannot move items.
 
+If another plugin changes a crafting slot while ShareControl saves overflow, displaced items may require [operator recovery](../operations/profile-recovery.md). ShareControl retries once with the remaining items in the same Creative menu. Repeated interference or a persistent storage failure can prevent recovery because Paper cannot cancel the close.
+
 ## Crafter slot settings
 
 Paper 26.3 exposes an inventory action for moving items into a crafter. Switching an empty slot on or off is a separate setting that affects hopper routing. Paper provides no cancellable event for that switch. ShareControl rechecks open crafter menus at tick start and closes a view that lost access. A slot setting can still change after revocation before this check. Item transfers continue to require permission at the action itself.

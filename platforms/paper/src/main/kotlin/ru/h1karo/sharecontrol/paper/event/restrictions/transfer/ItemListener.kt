@@ -102,7 +102,22 @@ internal class ItemListener
                     1 + (item.amount - 1) / limit
                 }
             val space = inventory.storageContents.count { it == null || it.isEmpty }
-            return slots > space && temporary.retain(player, ProfileMode.CREATIVE, view)
+            return slots > space && retainClosingView(player, view, personal)
+        }
+
+        private fun retainClosingView(
+            player: Player,
+            view: InventoryView,
+            personal: Transfer,
+        ): Boolean {
+            if (temporary.retain(player, ProfileMode.CREATIVE, view)) {
+                return true
+            }
+
+            // Close cannot be cancelled. A crafting callback may have replaced an input during clearing.
+            // Retry once from the remaining live slots, excluding anything already archived.
+            val usable = player.gameMode == GameMode.CREATIVE && access.decide(player, personal) == TransferDecision.ALLOW
+            return usable && player.openInventory === view && temporary.retain(player, ProfileMode.CREATIVE, view)
         }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
