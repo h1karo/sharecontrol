@@ -23,7 +23,7 @@ Each suffix below names a separate player permission under `sharecontrol.product
 | `projectile` | Projectile item use (including white, brown and blue thrown eggs), bow shot and launch | Spend the input and launch the projectile |
 | `item` | Other held item use (including placeable eggs), consumption and direct block inputs | Apply the item or replace its stack, including pots, hotbar shelves, campfires, jukeboxes, candle cakes, composters and activating explosive beds or charged respawn anchors |
 
-A later step can require its own permission. For example, a projectile hit checks damage separately from launch. A projectile with an unresolved shooter cannot supply a damage reward. An identified non-player shooter does not borrow a player's grant. Breeding checks the player at feeding time. A later birth has no new player input.
+Removing an item by attacking a filled frame requires both `damage` for the attack and `frame` for the removal. Insertion and rotation use `frame` alone. A projectile hit checks `damage` separately from launch. A projectile with an unresolved shooter cannot supply a damage reward. An identified non-player shooter does not borrow a player's grant. Breeding checks the player at feeding time. A later birth has no new player input.
 
 ### Choosing the action
 
