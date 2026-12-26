@@ -201,6 +201,15 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   receiver ran. The final inventory plus drops and outstanding refunds must
   equal the starting items adjusted only for independent additions and removals.
   Check components as well as counts.
+  Click unlit redstone ore and add a diamond use remainder to a single white
+  bed in the ore's `EntityChangeBlockEvent`. Verify that the player retains
+  that modified bed and receives no diamond. Both positions and their original
+  marks must survive. Also repeat a late rollback with an ordinary component
+  edit and with a replacement stack during the ore interaction.
+  Register a `LOWEST` buildability listener before ShareControl. Replace
+  the current hand with a clone there, with and without a prior substitution
+  at interaction. Test both a placement veto and a late rollback. Keep the
+  initial two matching items without a drop or queued refund in all four cases.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.
