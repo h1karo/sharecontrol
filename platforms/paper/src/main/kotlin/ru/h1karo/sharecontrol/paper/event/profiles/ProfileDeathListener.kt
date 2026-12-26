@@ -25,6 +25,7 @@ internal class ProfileDeathListener
         private val profiles: ProfileCoordinator,
         private val modeListener: ProfileModeListener,
         private val actions: ProfileActionGuard,
+        private val deathItems: ProfileDeathItems,
     ) : Listener {
         private val retainedEffects = IdentityHashMap<Player, List<PotionEffect>>()
 
@@ -43,7 +44,20 @@ internal class ProfileDeathListener
             val player = event.entity
             if (!event.isCancelled && actions.blocks(player)) {
                 preserveProfile(event)
-                if (!player.hasProtectedProfileDeath()) player.retainProtectedProfileExperience()
+                val state = profiles.state(player.uniqueId)
+                val alreadyProtected = player.hasProtectedProfileDeath()
+                if (!alreadyProtected) {
+                    player.retainProtectedProfileExperience()
+                }
+
+                if (!deathItems.retain(player, state.activeMode.takeIf { state.usableProfile })) {
+                    if (!alreadyProtected) {
+                        player.persistentDataContainer.remove(protectedProfileDeath)
+                    }
+                    event.isCancelled = true
+                    return
+                }
+
                 retainedEffects[player] = player.activePotionEffects.toList()
             } else {
                 if (!event.isCancelled) player.persistentDataContainer.remove(protectedProfileDeath)
