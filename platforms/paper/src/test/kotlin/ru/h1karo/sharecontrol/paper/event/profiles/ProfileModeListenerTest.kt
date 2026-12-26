@@ -230,6 +230,31 @@ internal class ProfileModeListenerTest {
     }
 
     @Test
+    fun vetoedLiveFallbackStillRefusesEntryWhenJournalCleanupForcesSpectator() {
+        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE, joinImmediately = false).use { fixture ->
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.MONITOR)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        if (event.newGameMode == GameMode.SURVIVAL) {
+                            event.isCancelled = true
+                            fixture.records.failWrites = true
+                        }
+                    }
+                },
+            )
+            fixture.rejoin()
+
+            assertEquals(GameMode.SPECTATOR, fixture.mode)
+            assertTrue(fixture.records.quarantined)
+            assertEquals(TransitionPhase.PREPARED, fixture.records.saved?.transition?.phase)
+            assertEquals(1, fixture.kicks.size)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(0, fixture.inventoryWrites)
+        }
+    }
+
+    @Test
     fun vetoedFirstLoginFallbackRefusesEntryAfterDeathDuringDispatch() {
         verifyRefusalAfterDeath(failReconciliation = false)
     }

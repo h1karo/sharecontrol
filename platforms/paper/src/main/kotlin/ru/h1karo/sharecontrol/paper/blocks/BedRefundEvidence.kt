@@ -49,6 +49,9 @@ internal class BedRefundEvidence(
         return saved.containsAll(player.uniqueId, expected)
     }
 
+    fun hasSavedDebit(refund: PendingBedRefund): Boolean =
+        saved.contains(refund.playerId, debitKey(refund.id), BedRefundRecordCodec.encode(refund))
+
     fun confirmsDebit(
         player: Player,
         refund: PendingBedRefund,

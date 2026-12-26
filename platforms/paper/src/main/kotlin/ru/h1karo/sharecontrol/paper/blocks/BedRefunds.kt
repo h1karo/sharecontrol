@@ -43,6 +43,10 @@ internal class BedRefunds(
     private val suspended = mutableSetOf<UUID>()
     private var closed = false
 
+    init {
+        external.values.filterNot(evidence::hasSavedDebit).forEach { defer(it) }
+    }
+
     override fun record(
         player: Player,
         refund: PendingBedRefund,
@@ -73,7 +77,7 @@ internal class BedRefunds(
             }
 
             external[refund.id] = refund
-            if (online) {
+            if (online || !evidence.hasSavedDebit(refund)) {
                 defer(refund)
             }
         }

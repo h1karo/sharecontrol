@@ -173,7 +173,7 @@ internal class ProfileModeListener(
     private fun applyLoginMode(
         player: Player,
         mode: GameMode,
-    ) {
+    ): Boolean {
         loginModeRequests[player] = mode
         try {
             player.gameMode = mode
@@ -181,10 +181,14 @@ internal class ProfileModeListener(
             loginModeRequests.remove(player)
         }
 
+        // Reconciliation can switch to quarantine Spectator after a veto.
+        val applied = player.gameMode == mode
         // Respawn restores protected effects before reconciliation clears them for the target.
         if (!player.isDead) {
             profiles.finish(player)
         }
+
+        return applied
     }
 
     private fun finishNextTick(
@@ -218,17 +222,18 @@ internal class ProfileModeListener(
         player.clearActiveItem()
 
         forcedSurvival += player
-        try {
-            if (joining) {
-                applyLoginMode(player, GameMode.SURVIVAL)
-            } else {
-                player.gameMode = GameMode.SURVIVAL
+        val vetoed =
+            try {
+                if (joining) {
+                    !applyLoginMode(player, GameMode.SURVIVAL)
+                } else {
+                    player.gameMode = GameMode.SURVIVAL
+                    false
+                }
+            } finally {
+                forcedSurvival.remove(player)
             }
-        } finally {
-            forcedSurvival.remove(player)
-        }
 
-        val vetoed = joining && player.gameMode == GameMode.CREATIVE
         val refused = vetoed && admission.refuseDeniedCreative(player)
         if (!refused && settings.restrictsCreative(player)) {
             notify(player, ProfileMessages.worldRestricted())
@@ -271,7 +276,7 @@ private class LoginAdmission(
 
     fun check(
         player: Player,
-        applyLoginMode: (Player, GameMode) -> Unit,
+        applyLoginMode: (Player, GameMode) -> Boolean,
     ) {
         val current = player.gameMode
         val unavailable = player.isDead || profiles.state(player.uniqueId).pendingOrQuarantined
@@ -280,11 +285,7 @@ private class LoginAdmission(
         }
 
         val fallback = loginFallbacks.firstOrNull { it != current && allowed(player, it) }
-        if (fallback != null) {
-            applyLoginMode(player, fallback)
-        }
-
-        if (player.gameMode == current) {
+        if (fallback == null || !applyLoginMode(player, fallback)) {
             refuse(player)
         }
     }
