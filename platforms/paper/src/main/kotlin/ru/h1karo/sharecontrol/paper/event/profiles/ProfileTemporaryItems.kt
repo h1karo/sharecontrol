@@ -49,7 +49,7 @@ internal class ProfileTemporaryItems
                 return true
             }
 
-            return try {
+            try {
                 val key = profileKeys[owner] ?: unassignedKey
                 val saved = buffer(player, key, temporary.items)
                 if (saved != null) {
@@ -60,7 +60,7 @@ internal class ProfileTemporaryItems
                     }
                 }
 
-                saved != null
+                return saved != null
             } finally {
                 retaining.remove(player)
             }
@@ -101,7 +101,7 @@ internal class ProfileTemporaryItems
             schedule(event.player)
         }
 
-        private fun schedule(player: Player) {
+        fun schedule(player: Player) {
             if (!player.isOnline) {
                 return
             }

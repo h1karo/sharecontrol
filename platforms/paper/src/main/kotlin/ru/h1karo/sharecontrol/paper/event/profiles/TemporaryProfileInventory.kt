@@ -3,10 +3,19 @@
 
 package ru.h1karo.sharecontrol.paper.event.profiles
 
-import org.bukkit.event.inventory.InventoryType
+import org.bukkit.inventory.AnvilInventory
+import org.bukkit.inventory.BeaconInventory
+import org.bukkit.inventory.CartographyInventory
 import org.bukkit.inventory.CraftingInventory
+import org.bukkit.inventory.EnchantingInventory
+import org.bukkit.inventory.GrindstoneInventory
+import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.LoomInventory
+import org.bukkit.inventory.MerchantInventory
+import org.bukkit.inventory.SmithingInventory
+import org.bukkit.inventory.StonecutterInventory
 
 internal class TemporaryProfileInventory(
     private val view: InventoryView,
@@ -16,7 +25,7 @@ internal class TemporaryProfileInventory(
     private val matrix = crafting?.matrix
     private val inputSlots =
         if (crafting == null) {
-            top.type.temporaryInputSlots().filter { top.getItem(it).present() != null }
+            top.temporaryInputSlots().filter { top.getItem(it).present() != null }
         } else {
             emptyList()
         }
@@ -42,19 +51,18 @@ internal class TemporaryProfileInventory(
     private fun ItemStack?.present(): ItemStack? = this?.takeUnless(ItemStack::isEmpty)
 }
 
-internal fun InventoryType.hasTemporaryProfileSlots(): Boolean =
-    this == InventoryType.CRAFTING || this == InventoryType.WORKBENCH || !temporaryInputSlots().isEmpty()
+internal fun Inventory.hasTemporaryProfileSlots(): Boolean = this is CraftingInventory || !temporaryInputSlots().isEmpty()
 
-// These are per-view inputs. Results are derived by Paper, and shared storage belongs to its holder.
-private fun InventoryType.temporaryInputSlots(): IntRange =
+// Use native input inventories. A plugin-owned inventory can advertise the same InventoryType.
+private fun Inventory.temporaryInputSlots(): IntRange =
     when (this) {
-        InventoryType.ANVIL,
-        InventoryType.CARTOGRAPHY,
-        InventoryType.ENCHANTING,
-        InventoryType.GRINDSTONE,
-        InventoryType.MERCHANT,
+        is AnvilInventory,
+        is CartographyInventory,
+        is EnchantingInventory,
+        is GrindstoneInventory,
+        is MerchantInventory,
         -> 0..1
-        InventoryType.BEACON, InventoryType.STONECUTTER -> 0..0
-        InventoryType.LOOM, InventoryType.SMITHING -> 0..2
+        is BeaconInventory, is StonecutterInventory -> 0..0
+        is LoomInventory, is SmithingInventory -> 0..2
         else -> IntRange.EMPTY
     }

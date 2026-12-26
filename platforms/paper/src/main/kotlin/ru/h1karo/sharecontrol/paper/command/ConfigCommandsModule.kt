@@ -14,11 +14,13 @@ import ru.h1karo.sharecontrol.core.access.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.PermissionSender
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.paper.config.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.config.ReloadResult
 
 internal class ConfigCommandsModule : AbstractModule() {
     override fun configure() {
+        Multibinder.newSetBinder(binder(), ConfigurationReloadListener::class.java)
         Multibinder
             .newSetBinder(binder(), ActionPermission::class.java)
             .addBinding()
@@ -34,6 +36,7 @@ internal class ConfigCommandsModule : AbstractModule() {
     fun reload(
         configuration: PaperConfiguration,
         authorizer: CommandAuthorizer,
+        listeners: Set<ConfigurationReloadListener>,
     ): CommandBranch =
         CommandBranch { context, arguments ->
             if (arguments.isNotEmpty()) {
@@ -41,8 +44,12 @@ internal class ConfigCommandsModule : AbstractModule() {
             }
 
             authorizer.authorize(context, RELOAD.node, BaseMessages.denied()) {
-                val reply = reloadReply(configuration.reload())
-                context.reply(reply)
+                val result = configuration.reload()
+                if (result is ReloadResult.Applied) {
+                    listeners.forEach(ConfigurationReloadListener::onConfigurationReload)
+                }
+
+                context.reply(reloadReply(result))
             }
             true
         }

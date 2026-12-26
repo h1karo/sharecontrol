@@ -55,7 +55,7 @@ internal class LiveProfile(
         }
 
         val top = view.topInventory
-        return top.contents.any { it.present() != null } && top.type.hasTemporaryProfileSlots()
+        return top.hasTemporaryProfileSlots() && top.contents.any { it.present() != null }
     }
 
     /** Deserialize the entire snapshot before any slot changes. */

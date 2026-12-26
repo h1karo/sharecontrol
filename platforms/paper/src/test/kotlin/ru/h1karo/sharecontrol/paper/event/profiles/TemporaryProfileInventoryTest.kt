@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.event.profiles
+
+import org.bukkit.inventory.AnvilInventory
+import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.InventoryView
+import org.bukkit.inventory.ItemStack
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.lang.reflect.Proxy
+
+internal class TemporaryProfileInventoryTest {
+    @Test
+    fun keepsTheResultOutsideTheOwnedInputs() {
+        val first = occupiedStack()
+        val second = occupiedStack()
+        val result = occupiedStack()
+        val contents = arrayOf<ItemStack?>(first, second, result)
+        val top =
+            proxy(AnvilInventory::class.java) { method, arguments ->
+                when (method) {
+                    "getItem" -> contents[arguments[0] as Int]
+                    "setItem" -> contents[arguments[0] as Int] = arguments[1] as ItemStack?
+                    else -> error("Unexpected anvil operation: $method")
+                }
+            }
+        val temporary = TemporaryProfileInventory(view(top, null) { })
+
+        assertEquals(2, temporary.items.size)
+        assertSame(first, temporary.items[0])
+        assertSame(second, temporary.items[1])
+        temporary.clear()
+
+        assertNull(contents[0])
+        assertNull(contents[1])
+        assertSame(result, contents[2])
+    }
+
+    @Test
+    fun neverReadsOrClearsSlotsInGenericTopInventory() {
+        val cursor = occupiedStack()
+        val top = proxy(Inventory::class.java) { method, _ -> error("Unexpected shared inventory operation: $method") }
+        var cleared = false
+        val temporary = TemporaryProfileInventory(view(top, cursor) { cleared = true })
+
+        assertFalse(top.hasTemporaryProfileSlots())
+        assertSame(cursor, temporary.items.single())
+        assertFalse(cleared)
+        temporary.clear()
+        assertTrue(cleared)
+    }
+
+    private fun occupiedStack(): ItemStack =
+        object : ItemStack() {
+            override fun isEmpty(): Boolean = false
+        }
+
+    private fun view(
+        top: Inventory,
+        cursor: ItemStack?,
+        clearCursor: () -> Unit,
+    ): InventoryView =
+        proxy(InventoryView::class.java) { method, arguments ->
+            when (method) {
+                "getTopInventory" -> top
+                "getCursor" -> cursor
+                "setCursor" -> {
+                    assertNull(arguments.single())
+                    clearCursor()
+                }
+                else -> error("Unexpected view operation: $method")
+            }
+        }
+
+    private fun <T> proxy(
+        type: Class<T>,
+        operation: (String, Array<out Any?>) -> Any?,
+    ): T =
+        type.cast(
+            Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, arguments ->
+                operation(method.name, arguments ?: emptyArray())
+            },
+        )
+}

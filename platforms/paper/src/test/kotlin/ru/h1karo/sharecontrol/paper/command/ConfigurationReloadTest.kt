@@ -7,6 +7,7 @@ import com.google.inject.AbstractModule
 import com.google.inject.Guice
 import com.google.inject.Provides
 import com.google.inject.Singleton
+import com.google.inject.multibindings.Multibinder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
@@ -22,6 +23,7 @@ import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.config.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
 import java.nio.file.Files
 import java.nio.file.Path
@@ -35,12 +37,21 @@ internal class ConfigurationReloadTest {
     ) {
         val yaml = dataDirectory.resolve("config.yml")
         Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect"))
+        var reloadNotifications = 0
         val injector =
             Guice.createInjector(
                 CommandsModule(),
                 MessagesModule(),
                 BaseCommandsModule { "test-build" },
                 ConfigCommandsModule(),
+                object : AbstractModule() {
+                    override fun configure() {
+                        Multibinder
+                            .newSetBinder(binder(), ConfigurationReloadListener::class.java)
+                            .addBinding()
+                            .toInstance(ConfigurationReloadListener { reloadNotifications++ })
+                    }
+                },
                 configurationModule(dataDirectory),
             )
         val active = injector.getInstance(PaperConfiguration::class.java)
@@ -69,6 +80,7 @@ internal class ConfigurationReloadTest {
         val allowed = RecordingContext(messages, RELOAD_PERMISSION, "sharecontrol.command.version")
         assertTrue(root.execute(allowed, listOf("reload")))
         assertTrue(allowed.replies.last().startsWith("Avisos "))
+        assertEquals(1, reloadNotifications)
         assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, active.current.resolve("world").markedBlockBreak)
         assertFalse(active.current.admitsCreative("world"))
         assertTrue(root.execute(allowed, listOf("version")))
@@ -93,6 +105,7 @@ internal class ConfigurationReloadTest {
         assertTrue(root.execute(denied, listOf("reload")))
         assertEquals(listOf(RELOAD_PERMISSION), denied.checkedPermissions)
         assertTrue(denied.replies.single().startsWith("[ShareControl]"))
+        assertEquals(1, reloadNotifications)
         assertSame(previousSettings, active.current)
         assertSame(previousMessages, active.snapshot())
     }

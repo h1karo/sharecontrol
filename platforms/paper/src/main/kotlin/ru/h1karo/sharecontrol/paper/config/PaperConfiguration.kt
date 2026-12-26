@@ -108,3 +108,7 @@ internal sealed interface ReloadResult {
         val detail: String,
     ) : ReloadResult
 }
+
+internal fun interface ConfigurationReloadListener {
+    fun onConfigurationReload()
+}
