@@ -30,7 +30,16 @@ internal class TransferAccess
             val participants = listOfNotNull(player, other)
             val world = player.world
             val states = participants.associateWith { profiles.state(it.uniqueId) }
-            if (states.any { (actor, state) -> actor.world !== world || !ready(actor, state) }) {
+
+            fun unavailable(
+                actor: Player,
+                state: ProfileState,
+            ): Boolean {
+                val viewing = actor === player && transfer.isViewingStorage && state.activeMode == ProfileMode.SPECTATOR
+                return actor.world !== world || !ready(actor, state, viewing)
+            }
+
+            if (states.any { (actor, state) -> unavailable(actor, state) }) {
                 return TransferDecision.DENY
             }
 
@@ -42,7 +51,7 @@ internal class TransferAccess
             // Permission callbacks may synchronously change worlds or start a profile switch.
             val changed =
                 states.any { (actor, state) ->
-                    actor.world !== world || profiles.state(actor.uniqueId) != state || !ready(actor, state)
+                    profiles.state(actor.uniqueId) != state || unavailable(actor, state)
                 }
             return if (changed) TransferDecision.DENY else decision
         }
@@ -50,8 +59,13 @@ internal class TransferAccess
         private fun ready(
             player: Player,
             state: ProfileState,
+            viewing: Boolean,
         ): Boolean {
-            if (!state.usableProfile || state.pendingOrQuarantined || !player.isOnline) {
+            if (state.pendingOrQuarantined || !player.isOnline) {
+                return false
+            }
+
+            if (!state.usableProfile && !viewing) {
                 return false
             }
 

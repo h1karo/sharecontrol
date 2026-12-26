@@ -59,11 +59,23 @@ internal class ProfileTemporaryItems
             return temporary.items.isEmpty() || retainNew(player, owner, view, temporary)
         }
 
+        /** Consume personal inputs only on a confirmed Creative death without inventory retention. */
+        fun discard(player: Player): Boolean {
+            val view = player.openInventory
+            if (view in retaining) {
+                return false
+            }
+
+            val temporary = TemporaryProfileInventory(view)
+            return temporary.items.isEmpty() || retainNew(player, ProfileMode.CREATIVE, view, temporary, discard = true)
+        }
+
         private fun retainNew(
             player: Player,
             owner: ProfileMode?,
             view: InventoryView,
             temporary: TemporaryProfileInventory,
+            discard: Boolean = false,
         ): Boolean {
             retaining[view] = temporary
             try {
@@ -80,6 +92,10 @@ internal class ProfileTemporaryItems
                             plugin.logger.warning("Interrupted retention for ${player.uniqueId} from $key at $archive.")
                         },
                     ) {
+                        if (discard) {
+                            return@clearAnd
+                        }
+
                         val saved = buffer(player, key, temporary.items, inputs)
                         player.persistentDataContainer.set(saved.key, PersistentDataType.BYTE_ARRAY, saved.bytes)
                         if (saved.key != key || key == unassignedKey) {

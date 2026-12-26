@@ -53,6 +53,9 @@ data class Transfer(
     val destination: Endpoint,
     val operation: Operation,
 ) {
+    val isViewingStorage: Boolean
+        get() = operation == Operation.OPEN && destination == Endpoint.CONTAINER
+
     val required: Set<TransferGrant>
         get() =
             setOfNotNull(
@@ -81,7 +84,9 @@ data class TransferRequest(
 ) {
     fun decide(): TransferDecision =
         when {
-            profile.pendingOrQuarantined || !profile.usableProfile -> TransferDecision.DENY
+            profile.pendingOrQuarantined -> TransferDecision.DENY
+            profile.activeMode == ProfileMode.SPECTATOR && transfer.isViewingStorage -> TransferDecision.ALLOW
+            !profile.usableProfile -> TransferDecision.DENY
             profile.activeMode == ProfileMode.SURVIVAL -> TransferDecision.ALLOW
             profile.activeMode == ProfileMode.ADVENTURE -> TransferDecision.ALLOW
             profile.activeMode != ProfileMode.CREATIVE || !admitsCreative -> TransferDecision.DENY

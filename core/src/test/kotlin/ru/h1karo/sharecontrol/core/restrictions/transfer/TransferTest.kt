@@ -68,6 +68,16 @@ internal class TransferTest {
     }
 
     @Test
+    fun onlyASettledSpectatorCanViewStorageAndCannotMoveItems() {
+        val spectator = ProfileState(ProfileMode.SPECTATOR, usableProfile = false, pendingOrQuarantined = false)
+        val view = chest.copy(profile = spectator, transfer = chest.transfer.copy(operation = Operation.OPEN))
+        assertEquals(TransferDecision.ALLOW, view.decide())
+        val blocked = spectator.copy(pendingOrQuarantined = true)
+        assertEquals(TransferDecision.DENY, view.copy(profile = blocked).decide())
+        assertEquals(TransferDecision.DENY, chest.copy(profile = spectator, permissions = grants).decide())
+    }
+
+    @Test
     fun droppingFromAContainerRequiresBothGrantsAndDeathNeverUsesEither() {
         val drop = Transfer(Endpoint.CONTAINER, Endpoint.GROUND, Operation.DROP)
         val request = chest.copy(transfer = drop)

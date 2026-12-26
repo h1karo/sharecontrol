@@ -3,6 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.event.restrictions.transfer
 
+import com.destroystokyo.paper.event.server.ServerTickStartEvent
 import com.google.inject.Inject
 import io.papermc.paper.event.player.PlayerChangeBeaconEffectEvent
 import io.papermc.paper.event.player.PlayerPurchaseEvent
@@ -15,10 +16,12 @@ import org.bukkit.event.Listener
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
+import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.inventory.TradeSelectEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerTakeLecternBookEvent
 import org.bukkit.inventory.InventoryView
+import org.bukkit.inventory.MerchantInventory
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.scheduler.BukkitTask
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Endpoint
@@ -43,6 +46,8 @@ internal class MenuListener
     ) : Listener {
         private val opening = IdentityHashMap<InventoryOpenEvent, World>()
         private val openedIn = WeakHashMap<InventoryView, UUID>()
+        private val buttons = IdentityHashMap<Cancellable, InventoryView>()
+        private val crafters = mutableSetOf<InventoryView>()
         private val closing = IdentityHashMap<InventoryView, BukkitTask>()
 
         @EventHandler(priority = EventPriority.LOWEST)
@@ -67,6 +72,37 @@ internal class MenuListener
             } else {
                 openedIn[view] = player.world.uid
                 closing.remove(view)?.cancel()
+                if (view.type == InventoryType.CRAFTER) {
+                    crafters += view
+                }
+            }
+        }
+
+        // Paper has no event for toggling an empty crafter slot. Limit stale access between transactions.
+        @EventHandler(priority = EventPriority.LOWEST)
+        @Suppress("UNUSED_PARAMETER")
+        fun onTickStart(event: ServerTickStartEvent) {
+            for (view in crafters.toList()) {
+                val player = view.player as? Player
+                if (player == null || !player.isOnline || player.openInventory !== view) {
+                    crafters.remove(view)
+                } else {
+                    recheckCrafter(player, view)
+                }
+            }
+        }
+
+        private fun recheckCrafter(
+            player: Player,
+            view: InventoryView,
+        ) {
+            val request = Transfer(Endpoint.PERSONAL, Endpoint.CONTAINER, Operation.OPEN)
+            val stale = openedIn[view] != player.world.uid || view in closing
+            if (stale || access.decide(player, request) != TransferDecision.ALLOW) {
+                crafters.remove(view)
+                if (player.openInventory === view) {
+                    player.closeInventory()
+                }
             }
         }
 
@@ -86,22 +122,59 @@ internal class MenuListener
             checkMenu(event.view, event, Transfer(Endpoint.PERSONAL, Endpoint.MERCHANT, Operation.CLICK))
         }
 
+        // These events omit the view. Capture the source before other listeners can replace the menu.
+        @EventHandler(priority = EventPriority.LOWEST)
+        fun beginPurchase(event: PlayerPurchaseEvent) {
+            val view = event.player.openInventory
+            if ((view.topInventory as? MerchantInventory)?.merchant == event.merchant) {
+                buttons[event] = view
+            }
+        }
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        fun beginBeacon(event: PlayerChangeBeaconEffectEvent) {
+            val view = event.player.openInventory
+            if (view.type == InventoryType.BEACON && view.topInventory.location?.block == event.beacon) {
+                buttons[event] = view
+            }
+        }
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        fun beginTakeBook(event: PlayerTakeLecternBookEvent) {
+            val view = event.player.openInventory
+            if (view.type == InventoryType.LECTERN && view.topInventory.location?.block == event.lectern.block) {
+                buttons[event] = view
+            }
+        }
+
+        private fun finishButton(
+            event: Cancellable,
+            transfer: Transfer,
+        ) {
+            val view = buttons.remove(event)
+            if (view == null) {
+                event.isCancelled = true
+            } else {
+                checkMenu(view, event, transfer)
+            }
+        }
+
         @EventHandler(priority = EventPriority.MONITOR)
         fun onPurchase(event: PlayerPurchaseEvent) {
             val transfer = Transfer(Endpoint.MERCHANT, Endpoint.PERSONAL, Operation.CLICK)
-            checkMenu(event.player.openInventory, event, transfer)
+            finishButton(event, transfer)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onBeacon(event: PlayerChangeBeaconEffectEvent) {
             val transfer = Transfer(Endpoint.PERSONAL, Endpoint.CONTAINER, Operation.CLICK)
-            checkMenu(event.player.openInventory, event, transfer)
+            finishButton(event, transfer)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onTakeBook(event: PlayerTakeLecternBookEvent) {
             val transfer = Transfer(Endpoint.CONTAINER, Endpoint.PERSONAL, Operation.CLICK)
-            checkMenu(event.player.openInventory, event, transfer)
+            finishButton(event, transfer)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
@@ -150,6 +223,8 @@ internal class MenuListener
 
         fun clear() {
             opening.clear()
+            buttons.clear()
+            crafters.clear()
             openedIn.clear()
             closing.values.forEach(BukkitTask::cancel)
             closing.clear()

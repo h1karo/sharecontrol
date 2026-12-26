@@ -3,7 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.event.restrictions.transfer
 
-import org.bukkit.entity.ChestedHorse
+import org.bukkit.entity.Horse
 import org.bukkit.entity.Player
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryAction
@@ -26,8 +26,8 @@ internal fun InventoryView.endpoint(): Endpoint {
     val top = topInventory
     return when {
         top is PlayerInventory -> otherPlayer()?.let { Endpoint.PLAYER } ?: Endpoint.UNKNOWN
-        top is SaddledMountInventory && (top.holder as? ChestedHorse)?.isCarryingChest == true -> Endpoint.UNKNOWN
-        top is SaddledMountInventory -> Endpoint.EQUIPMENT
+        top is SaddledMountInventory && top.holder is Horse -> Endpoint.EQUIPMENT
+        top is SaddledMountInventory -> Endpoint.UNKNOWN
         top.type == InventoryType.MERCHANT -> Endpoint.MERCHANT
         top.type in storage -> Endpoint.CONTAINER
         top.type in personal -> Endpoint.PERSONAL

@@ -25,11 +25,17 @@ The lectern rule covers opening a lectern that already holds a book and taking t
 | Creative, with the bypass | Allow the open attempt to proceed through the usual server and plugin checks. |
 | Survival | Leave the open attempt to the usual server and plugin checks. |
 
+A settled Spectator can view storage under ordinary server rules. Item changes stay blocked. A pending or quarantined Spectator cannot open the view.
+
 ## While a menu is open
 
 ShareControl checks the current world, [profile](player-profiles.md) and grants again when you act. This includes clicks in the lower inventory, dragging, shift-click, number keys, offhand swaps, double-click collection, Creative cloning and cursor actions. Dropping from a shared menu requires both the menu and drop grants. Unknown Creative actions and unrecognized views are denied.
 
 A denied transaction leaves the slots and cursor untouched. A denied shared transaction schedules the same view to close on the next tick. Changing worlds also invalidates a shared view. If the cursor and temporary inputs might overflow Creative storage on close, ShareControl queues them for the owning profile. They return when that profile has room. A replacement menu stays open. While a profile is unavailable, even an explicit grant cannot move items.
+
+## Crafter slot settings
+
+Paper 26.3 exposes an inventory action for moving items into a crafter. Switching an empty slot on or off is a separate setting that affects hopper routing. Paper provides no cancellable event for that switch. ShareControl rechecks open crafter menus at tick start and closes a view that lost access. A slot setting can still change after revocation before this check. Item transfers continue to require permission at the action itself.
 
 ## Death
 

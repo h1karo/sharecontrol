@@ -26,7 +26,6 @@ import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileTemporaryItems
 import ru.h1karo.sharecontrol.paper.event.profiles.TemporaryProfileInventory
-import java.util.logging.Level
 
 internal class ItemListener
     @Inject
@@ -121,22 +120,10 @@ internal class ItemListener
         }
 
         // Paper can close the menu after dispatch and drop the cursor separately from the death drops.
-        @Suppress("TooGenericExceptionCaught")
-        private fun settleInputs(event: PlayerDeathEvent): Boolean {
-            val player = event.entity
+        private fun settleInputs(event: PlayerDeathEvent): Boolean =
             if (event.keepInventory) {
-                return temporary.retain(player, ProfileMode.CREATIVE)
+                temporary.retain(event.entity, ProfileMode.CREATIVE)
+            } else {
+                temporary.discard(event.entity)
             }
-
-            return try {
-                TemporaryProfileInventory(player.openInventory).clearAnd {
-                    // With keepInventory off, the player's temporary inputs perish with the inventory.
-                }
-                true
-            } catch (failure: RuntimeException) {
-                val message = "Could not clear Creative death inputs for ${player.uniqueId}"
-                plugin.logger.log(Level.WARNING, message, failure)
-                false
-            }
-        }
     }
