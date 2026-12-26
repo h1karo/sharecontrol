@@ -30,6 +30,7 @@ import ru.h1karo.sharecontrol.core.restrictions.interaction.machineProduction
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.position
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import org.bukkit.block.data.type.Chest as ChestData
 
 private const val CHUNK_SHIFT = 4
 
@@ -121,8 +122,7 @@ internal class ProductionOrigins
             }
 
             val location = inventory.location?.takeIf { it.isWorldLoaded && it.isChunkLoaded }
-            val chest = location?.block?.getState(false) as? Chest
-            val pair = chest?.inventory as? DoubleChestInventory
+            val pair = location?.block?.loadedPair()
             return pair != null && inventory.size == pair.size && ordinary(pair)
         }
 
@@ -132,8 +132,8 @@ internal class ProductionOrigins
                 return false
             }
 
-            val chest = target.getState(false) as? Chest
-            return chest == null || ordinary(chest.inventory)
+            val data = target.blockData
+            return data !is ChestData || data.type == ChestData.Type.SINGLE || target.loadedPair()?.let(::ordinary) == true
         }
 
         fun ordinary(inventory: Inventory): Boolean {
@@ -159,3 +159,19 @@ internal class ProductionOrigins
             return rules.machineProduction(origin) == ProductionDecision.ALLOW
         }
     }
+
+// Requesting Chest.inventory can load a neighboring chunk. Resolve the partner first.
+private fun Block.loadedPair(): DoubleChestInventory? {
+    val data = blockData as? ChestData ?: return null
+    val direction =
+        when (data.type) {
+            ChestData.Type.LEFT -> 1
+            ChestData.Type.RIGHT -> -1
+            ChestData.Type.SINGLE -> 0
+        }
+    val otherX = x - direction * data.facing.modZ
+    val otherZ = z + direction * data.facing.modX
+    val available = direction != 0 && world.isChunkLoaded(otherX shr CHUNK_SHIFT, otherZ shr CHUNK_SHIFT)
+    val chest = if (available) getState(false) as? Chest else null
+    return chest?.inventory as? DoubleChestInventory
+}

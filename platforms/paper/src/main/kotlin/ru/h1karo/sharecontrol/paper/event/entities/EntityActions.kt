@@ -27,6 +27,7 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.entity.EntityDamageByEntityEvent
 import org.bukkit.event.entity.EntityEnterLoveModeEvent
+import org.bukkit.event.entity.EntityMountEvent
 import org.bukkit.event.hanging.HangingBreakByEntityEvent
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
@@ -67,24 +68,6 @@ internal class EntityActions
             guard.check(player, action, event)
         }
 
-        private fun opensView(
-            target: Entity,
-            player: Player,
-            item: ItemStack,
-        ): Boolean =
-            when {
-                target is Minecart -> target is InventoryHolder
-                target.hasLeashAction(player, item.type) -> false
-                target is Boat -> target.opensStorage(player)
-                item.hasMobAction() -> false
-                target is AbstractVillager -> target.isAdult
-                target is Player -> true
-                target is Camel -> target.isAdult && player.isSneaking
-                target is AbstractHorse -> target.opensMenu(player.isSneaking)
-                target is AbstractNautilus -> target.isAdult && target.isTamed && player.isSneaking
-                else -> false
-            }
-
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun stand(event: PlayerArmorStandManipulateEvent) = guard.check(event.player, ProductionAction.EQUIPMENT, event)
 
@@ -109,6 +92,15 @@ internal class EntityActions
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun vehicle(event: VehicleDamageEvent) = checkDamage(event.attacker, event)
 
+        // Boat submersion and the rider capacity check can disagree at the water's edge.
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+        fun board(event: EntityMountEvent) {
+            val player = event.entity as? Player ?: return
+            if (event.mount is Boat) {
+                guard.check(player, ProductionAction.INTERACT, event)
+            }
+        }
+
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun hanging(event: HangingBreakByEntityEvent) = checkDamage(event.remover, event)
 
@@ -127,6 +119,24 @@ internal class EntityActions
                 guard.check(actor, ProductionAction.DAMAGE, event)
             }
         }
+    }
+
+private fun opensView(
+    target: Entity,
+    player: Player,
+    item: ItemStack,
+): Boolean =
+    when {
+        target is Minecart -> target is InventoryHolder
+        target.hasLeashAction(player, item.type) -> false
+        target is Boat -> target.opensStorage(player)
+        item.hasMobAction() -> false
+        target is AbstractVillager -> target.isAdult
+        target is Player -> true
+        target is Camel -> target.isAdult && player.isSneaking
+        target is AbstractHorse -> target.opensMenu(player.isSneaking)
+        target is AbstractNautilus -> target.isAdult && target.isTamed && player.isSneaking
+        else -> false
     }
 
 private fun AbstractHorse.opensMenu(sneaking: Boolean): Boolean = isAdult && isTamed && passengers.isEmpty() && sneaking

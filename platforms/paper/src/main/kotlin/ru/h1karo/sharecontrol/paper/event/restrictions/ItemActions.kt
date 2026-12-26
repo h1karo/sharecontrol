@@ -15,6 +15,7 @@ import org.bukkit.block.data.type.CaveVinesPlant
 import org.bukkit.block.data.type.ChiseledBookshelf
 import org.bukkit.block.data.type.Jukebox
 import org.bukkit.block.data.type.Lectern
+import org.bukkit.block.data.type.RespawnAnchor
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
@@ -181,7 +182,7 @@ private fun Block.takesInput(items: List<Material>): Boolean =
     when {
         type == Material.LECTERN -> !(blockData as Lectern).hasBook() && items.any(Tag.ITEMS_LECTERN_BOOKS::isTagged)
         items.isEmpty() -> activatesWithoutSpecialItem()
-        else -> type in directInputs || type.hasDirectInputVariant()
+        else -> type in directInputs || hasDirectInputVariant()
     }
 
 // A reviewed block can go into a pot or shelf. Other targets can release an item even with an empty hand.
@@ -190,20 +191,22 @@ private fun Block.activatesWithoutSpecialItem(): Boolean =
         Material.DECORATED_POT, Material.CAKE -> true
         Material.CHISELED_BOOKSHELF -> (blockData as ChiseledBookshelf).occupiedSlots.isNotEmpty()
         Material.JUKEBOX -> (blockData as Jukebox).hasRecord()
+        Material.RESPAWN_ANCHOR -> (blockData as RespawnAnchor).charges > 0 && !world.isRespawnAnchorWorks
         Material.COMPOSTER -> (blockData as Levelled).let { it.level == it.maximumLevel }
         Material.SWEET_BERRY_BUSH -> (blockData as Ageable).age >= RIPE_AGE
         Material.CAVE_VINES, Material.CAVE_VINES_PLANT -> (blockData as CaveVinesPlant).hasBerries()
-        else -> type.hasDirectInputVariant()
+        else -> hasDirectInputVariant()
     }
 
 private const val RIPE_AGE = 2
 
-private fun Material.hasDirectInputVariant(): Boolean =
+private fun Block.hasDirectInputVariant(): Boolean =
     when {
-        name.startsWith("POTTED_") -> true
-        name.endsWith("_SHELF") -> true
-        name.endsWith("CANDLE_CAKE") -> true
-        name.endsWith("COPPER_GOLEM_STATUE") -> true
+        Tag.BEDS.isTagged(type) -> !world.isBedWorks
+        type.name.startsWith("POTTED_") -> true
+        type.name.endsWith("_SHELF") -> true
+        type.name.endsWith("CANDLE_CAKE") -> true
+        type.name.endsWith("COPPER_GOLEM_STATUE") -> true
         else -> false
     }
 
