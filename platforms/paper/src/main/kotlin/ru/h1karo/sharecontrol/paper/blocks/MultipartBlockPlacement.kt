@@ -47,7 +47,7 @@ internal class MultipartBlockPlacement(
             }
 
             !creative && snapshot.marks.values.all { it == null } -> {
-                true
+                !isCompleteBed(event, blocks) || queue(event, rules, snapshot, previous, null)
             }
 
             !mayReplace(snapshot) || !isCompleteBed(event, blocks) -> {
@@ -166,6 +166,28 @@ internal class MultipartBlockPlacement(
     }
 
     private fun rejection(
+        placed: List<BlockStateRestore>,
+        snapshot: BlockMarkBatchSnapshot,
+        rules: BlockRules,
+        mark: BlockMark?,
+    ): BlockMarkBatchRejection? {
+        if (mark == null && snapshot.marks.values.all { it == null }) {
+            // Ordinary beds can span chunks. Recheck both records without attempting a cross-chunk write.
+            return when (val read = batches.readBatch(snapshot.marks.keys.toList())) {
+                is BlockMarkBatchReadResult.Available -> {
+                    BlockMarkBatchRejection.CONFLICTING_MARK.takeIf { read.snapshot.marks != snapshot.marks }
+                }
+
+                is BlockMarkBatchReadResult.Rejected -> {
+                    read.reason
+                }
+            }
+        }
+
+        return commitPlacement(placed, snapshot, rules, mark)
+    }
+
+    private fun commitPlacement(
         placed: List<BlockStateRestore>,
         snapshot: BlockMarkBatchSnapshot,
         rules: BlockRules,
