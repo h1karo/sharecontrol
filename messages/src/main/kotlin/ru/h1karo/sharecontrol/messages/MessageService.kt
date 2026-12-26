@@ -5,14 +5,14 @@ package ru.h1karo.sharecontrol.messages
 
 import java.util.Locale
 
-/** Renders feature-owned templates with legacy colors while keeping argument values literal. */
+/** Selects a template from the active snapshot without interpreting argument values. */
 class MessageService internal constructor(
     private val snapshots: MessageSnapshotProvider,
 ) {
-    fun render(
+    fun resolve(
         message: Message,
         recipientLocale: Locale?,
-    ): RenderedMessage {
+    ): ResolvedMessage {
         val locale = if (message.channel == MessageChannel.LOG) null else recipientLocale
         val selected = snapshots.snapshot().template(message, locale)
         val templateArguments = argumentNames(selected)
@@ -20,64 +20,39 @@ class MessageService internal constructor(
             "Message '${message.domain}.${message.key}' expects arguments ${templateArguments.sorted()}, " +
                 "received ${message.arguments.keys.sorted()}"
         }
-        val rendered = renderTemplate(selected, message)
-        val text =
-            if (message.channel == MessageChannel.CHAT && message.cause.hasPrefix) {
-                "$SHARECONTROL_PREFIX $rendered"
-            } else {
-                rendered
-            }
 
-        return RenderedMessage(text, message.channel)
+        val prefixed = message.channel == MessageChannel.CHAT && message.cause.hasPrefix
+        return ResolvedMessage(selected, message.arguments, message.channel, prefixed)
     }
-
-    private fun renderTemplate(
-        template: String,
-        message: Message,
-    ): String =
-        MESSAGE_TOKEN_PATTERN.replace(template) { match ->
-            val name = match.groupValues[1]
-            when {
-                name.isNotEmpty() -> {
-                    val value = message.arguments.getValue(name)
-                    if (message.channel == MessageChannel.LOG) {
-                        value
-                    } else {
-                        value.replace(SECTION_SIGN, VISIBLE_SECTION_SIGN)
-                    }
-                }
-
-                match.value.length == 2 -> {
-                    if (message.channel == MessageChannel.LOG) {
-                        ""
-                    } else {
-                        SECTION_SIGN + match.value[1].lowercaseChar()
-                    }
-                }
-
-                message.channel == MessageChannel.LOG -> {
-                    match.value
-                }
-
-                else -> {
-                    VISIBLE_SECTION_SIGN
-                }
-            }
-        }
 
     private val MessageCause.hasPrefix: Boolean
         get() = this == MessageCause.PERMISSION_DENIAL || this == MessageCause.STANDALONE_NOTICE
-
-    private companion object {
-        const val SECTION_SIGN = "\u00a7"
-        const val VISIBLE_SECTION_SIGN = "\\u00A7"
-        const val SHARECONTROL_PREFIX = "[ShareControl]"
-    }
 }
 
-private val ARGUMENT_PATTERN = Regex("\\{([A-Za-z][A-Za-z0-9_]*)}")
+class ResolvedMessage(
+    val template: String,
+    val arguments: Map<String, String>,
+    val channel: MessageChannel,
+    prefixed: Boolean,
+) {
+    val prefix: String = if (prefixed) "[ShareControl] " else ""
+
+    /** Strip only catalog codes, without rescanning substituted text or joining tokens across a removed code. */
+    fun plainText(): String =
+        prefix +
+            MESSAGE_TOKEN_PATTERN.replace(template) { match ->
+                val name = match.groupValues[1]
+                when {
+                    name.isNotEmpty() -> arguments.getValue(name)
+                    match.value.length == 2 -> ""
+                    else -> match.value
+                }
+            }
+}
+
+val ARGUMENT_PATTERN = Regex("\\{([A-Za-z][A-Za-z0-9_]*)}")
 private val LEGACY_CODE_PATTERN = Regex("[&§][0-9a-fk-orA-FK-OR]")
-private val MESSAGE_TOKEN_PATTERN = Regex(ARGUMENT_PATTERN.pattern + "|" + LEGACY_CODE_PATTERN.pattern + "|§")
+val MESSAGE_TOKEN_PATTERN = Regex(ARGUMENT_PATTERN.pattern + "|" + LEGACY_CODE_PATTERN.pattern + "|§")
 
 internal fun hasTemplateContent(template: String): Boolean = LEGACY_CODE_PATTERN.replace(template, "").isNotBlank()
 

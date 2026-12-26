@@ -193,7 +193,7 @@ internal class ProfileModeListener(
         player: Player,
         message: Message,
     ) {
-        deliverMessage(messages.render(message, player.messageLocale()), player, logger)
+        deliverMessage(messages.resolve(message, player.messageLocale()), player, logger)
     }
 
     private data class ModeDecision(

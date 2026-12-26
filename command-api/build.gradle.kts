@@ -10,5 +10,6 @@ kotlin {
 }
 
 dependencies {
+    api(project(":messages"))
     implementation(libs.guice)
 }

@@ -28,7 +28,7 @@ locale:
   mode: auto
 ```
 
-With `auto`, players use an installed exact client tag, then its base language, then the configured default. With `force`, every player uses the configured default. Console senders and service logs use `locale.console`. Each broadcast recipient gets their own language. Configured tags also match exact then base. An unavailable configured language produces a diagnostic and uses packaged English. Both bare and quoted Norwegian `no` are valid. Paper 26.3 can report `en-US` before a client supplies language information. ShareControl treats that value as English, just as it does for a client configured for `en-US`.
+With `auto`, players use an installed exact client tag, then its base language, then the configured default. With `force`, every player uses the configured default. Console senders and service logs use `locale.console`. Each broadcast recipient gets their own language. Delayed replies use the player’s language and active translations at delivery. Replies pending when the player disconnects or the plugin shuts down are discarded. Configured tags also match exact then base. An unavailable configured language produces a diagnostic and uses packaged English. Both bare and quoted Norwegian `no` are valid. Paper 26.3 can report `en-US` before a client supplies language information. ShareControl treats that value as English, just as it does for a client configured for `en-US`.
 
 After selecting a language, a missing or defective entry in that file renders from the packaged English reference. Other valid translations in the file stay active. An unreadable file falls back across all domains.
 

@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import java.util.Locale
+import ru.h1karo.sharecontrol.messages.Message
 
 internal class CommandsModuleTest {
     @Test
@@ -33,7 +33,7 @@ internal class CommandsModuleTest {
     fun dispatchesToAContributedBranchWithTheRemainingArguments() {
         val updates =
             CommandBranch { context, arguments ->
-                context.reply(arguments.joinToString(" "))
+                context.reply(Message("test", arguments.joinToString(" ")))
                 true
             }
         val injector = Guice.createInjector(CommandsModule(), FeatureModule("update", updates))
@@ -51,7 +51,7 @@ internal class CommandsModuleTest {
             FeatureModule(
                 "inspect",
                 CommandBranch { ctx, _ ->
-                    ctx.reply("inspected")
+                    ctx.reply(Message("test", "inspected"))
                     true
                 },
             )
@@ -59,7 +59,7 @@ internal class CommandsModuleTest {
             FeatureModule(
                 "reload",
                 CommandBranch { ctx, _ ->
-                    ctx.reply("reloaded")
+                    ctx.reply(Message("test", "reloaded"))
                     true
                 },
             )
@@ -99,13 +99,12 @@ internal class CommandsModuleTest {
     }
 
     private class RecordingContext : CommandContext {
-        override val locale: Locale = Locale.ENGLISH
         val replies = mutableListOf<String>()
 
         override fun hasPermission(permission: String): Boolean = false
 
-        override fun reply(message: String) {
-            replies += message
+        override fun reply(message: Message) {
+            replies += message.key
         }
     }
 }

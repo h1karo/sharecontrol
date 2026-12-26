@@ -8,10 +8,12 @@ import com.google.inject.Guice
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
@@ -24,7 +26,7 @@ import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
 import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
 import ru.h1karo.sharecontrol.core.context.WorldId
-import ru.h1karo.sharecontrol.messages.CommandAuthorizer
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
@@ -33,6 +35,7 @@ import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.delivery.component
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.nio.file.Files
 import java.nio.file.Path
@@ -211,6 +214,8 @@ internal class BlockMarkCommandsTest {
         assertTrue(marks.edits.isEmpty())
     }
 
+    private lateinit var messages: MessageService
+
     private fun createRoot(
         marks: BlockMarks,
         pending: PendingBlockLookup = PendingBlockLookup { false },
@@ -238,7 +243,6 @@ internal class BlockMarkCommandsTest {
                 @Provides
                 fun commands(
                     settings: PluginSettings,
-                    messages: MessageService,
                     authorizer: CommandAuthorizer,
                     pendingBlocks: PendingBlockLookup,
                 ): BlockMarkCommands =
@@ -246,7 +250,6 @@ internal class BlockMarkCommandsTest {
                         marks,
                         settings,
                         pendingBlocks,
-                        messages,
                         authorizer,
                         Logger.getAnonymousLogger(),
                     )
@@ -254,12 +257,13 @@ internal class BlockMarkCommandsTest {
 
         val injector = Guice.createInjector(CommandsModule(), MessagesModule(), BlockMarkCommandsModule(), config)
         injector.getInstance(PaperConfiguration::class.java).initialize()
+        messages = injector.getInstance(MessageService::class.java)
         return injector.getInstance(RootCommand::class.java)
     }
 
-    private class Context(
+    private inner class Context(
         private val granted: String,
-        override val locale: Locale,
+        private val locale: Locale,
         private val target: BlockCommandTarget = found,
     ) : BlockCommandContext {
         val replies = mutableListOf<String>()
@@ -268,8 +272,9 @@ internal class BlockMarkCommandsTest {
 
         override fun hasPermission(permission: String): Boolean = permission == "sharecontrol.command.$granted"
 
-        override fun reply(message: String) {
-            replies += message
+        override fun reply(message: Message) {
+            val component = messages.resolve(message, locale).component()
+            replies += LegacyComponentSerializer.legacySection().serialize(component)
         }
 
         override fun findBlockTarget(): BlockCommandTarget {

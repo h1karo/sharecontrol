@@ -9,6 +9,7 @@ import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.GameMode
 import org.bukkit.World
 import org.bukkit.entity.Player
@@ -106,6 +107,18 @@ internal class ProfileModeListenerTest {
             assertEquals(INITIAL_LEVEL, fixture.level)
             assertEquals(INITIAL_EXPERIENCE, fixture.experience)
             assertFalse(fixture.records.quarantined)
+        }
+    }
+
+    @Test
+    fun deliversModeDenialInThePlayersLocale() {
+        ModeFixture(GameMode.SURVIVAL, deniedMode = PlayerMode.CREATIVE).use { fixture ->
+            fixture.locale = "ru"
+
+            assertFalse(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
+
+            val reply = LegacyComponentSerializer.legacySection().serialize(fixture.replies.single())
+            assertEquals("[ShareControl] У вас нет доступа к этому режиму игры здесь.", reply)
         }
     }
 
@@ -447,6 +460,8 @@ internal class ProfileModeListenerTest {
     ) : AutoCloseable {
         val records = MemoryProfiles()
         val events = TestProfileEvents()
+        val replies = mutableListOf<Component>()
+        var locale = "en"
         private val logger = Logger.getAnonymousLogger()
         private val playerId: UUID = UUID.randomUUID()
         val profiles = ProfileCoordinator(records, logger)
@@ -522,8 +537,9 @@ internal class ProfileModeListenerTest {
                     "getTotalExperience" -> experience
                     "setTotalExperience" -> experience = args.single() as Int
                     "getActivePotionEffects" -> readEffects()
-                    "getLocale" -> "en"
-                    "closeInventory", "sendMessage" -> Unit
+                    "getLocale" -> locale
+                    "closeInventory" -> Unit
+                    "sendMessage" -> replies.add(args.single() as Component)
                     "clearActiveItem" -> activeItem = false
                     "isDead" -> dead
                     else -> error("Unexpected player call: $method")

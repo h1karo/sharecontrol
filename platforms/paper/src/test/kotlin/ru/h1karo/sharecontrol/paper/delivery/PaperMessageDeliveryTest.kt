@@ -5,11 +5,11 @@ package ru.h1karo.sharecontrol.paper.delivery
 
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.messages.MessageChannel
-import ru.h1karo.sharecontrol.messages.RenderedMessage
+import ru.h1karo.sharecontrol.messages.ResolvedMessage
 import java.util.logging.LogRecord
 import java.util.logging.Logger
 
@@ -18,19 +18,28 @@ internal class PaperMessageDeliveryTest {
     fun parsesTemplateColorsWhilePreservingLiteralArgumentsAndLogText() {
         val recipient = RecordingAudience()
         val logger = RecordingLogger()
-        val literalArgument = "\\u00A7aB &a"
-        val formattedTemplate = "§cA$literalArgument"
-        val expectedComponent = Component.text("A$literalArgument", NamedTextColor.RED)
+        val arguments = mapOf("name" to "&a {other} A§aB", "other" to "Mira")
+        val template = "&C&L{name}&r / §9{other} &O{name}&R."
+        val literal = "&a {other} A\\u00A7aB"
+        val expected = "§c§l$literal§r / §9Mira §o$literal§r."
+        for (channel in MessageChannel.entries) {
+            deliverMessage(ResolvedMessage(template, arguments, channel, prefixed = false), recipient, logger)
+        }
 
-        deliverMessage(RenderedMessage(formattedTemplate, MessageChannel.CHAT), recipient, logger)
-        deliverMessage(RenderedMessage(formattedTemplate, MessageChannel.ACTION_BAR), recipient, logger)
-        deliverMessage(RenderedMessage("Log §a raw", MessageChannel.LOG), recipient, logger)
-
-        assertEquals(listOf(expectedComponent), recipient.chat)
-        assertEquals(listOf(expectedComponent), recipient.actionBar)
+        val serializer = LegacyComponentSerializer.legacySection()
+        assertEquals(expected, serializer.serialize(recipient.chat.single()))
+        assertEquals(expected, serializer.serialize(recipient.actionBar.single()))
         val record = logger.records.single()
         assertEquals("ShareControl", record.loggerName)
-        assertEquals("Log §a raw", record.message)
+        assertEquals("&a {other} A§aB / Mira &a {other} A§aB.", record.message)
+    }
+
+    @Test
+    fun legacySyntaxCannotCrossArgumentBoundaries() {
+        val template = "&{name} §{name} §#ff00ff &x &z §"
+        val message = ResolvedMessage(template, mapOf("name" to "a"), MessageChannel.CHAT, prefixed = true)
+        val actual = LegacyComponentSerializer.legacySection().serialize(message.component())
+        assertEquals("""[ShareControl] &a \u00A7a \u00A7#ff00ff &x &z \u00A7""", actual)
     }
 
     private class RecordingAudience : Audience {

@@ -18,7 +18,7 @@ internal class BlockEventMessages(
         player: Player,
         message: Message,
     ) {
-        val rendered = messages.render(message, player.messageLocale())
+        val rendered = messages.resolve(message, player.messageLocale())
         deliverMessage(rendered, player, logger)
     }
 }

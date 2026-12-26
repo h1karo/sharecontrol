@@ -16,6 +16,10 @@ class CommandsModule : AbstractModule() {
 
     @Provides
     @Singleton
+    fun provideCommandAuthorizer(): CommandAuthorizer = CommandAuthorizer()
+
+    @Provides
+    @Singleton
     @JvmSuppressWildcards
     fun provideRootCommand(branches: Map<String, CommandBranch>): RootCommand = RootCommand(branches)
 }
