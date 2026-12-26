@@ -95,30 +95,34 @@ internal class ItemListener
 
             // Count each stack independently. If a merge is necessary, let the profile queue do it safely.
             val inventory = player.inventory
-            val inputs = TemporaryProfileInventory(view).items
+            val inputs = TemporaryProfileInventory(view)
             val slots =
-                inputs.sumOf { item ->
+                inputs.items.sumOf { item ->
                     val limit = minOf(inventory.maxStackSize, item.maxStackSize)
                     1 + (item.amount - 1) / limit
                 }
             val space = inventory.storageContents.count { it == null || it.isEmpty }
-            return slots > space && retainClosingView(player, view, personal)
+            return slots > space && retainClosingView(player, view, inputs, personal)
         }
 
         private fun retainClosingView(
             player: Player,
             view: InventoryView,
+            inputs: TemporaryProfileInventory,
             personal: Transfer,
         ): Boolean {
-            if (temporary.retain(player, ProfileMode.CREATIVE, view)) {
-                return true
+            val retained = temporary.retain(player, ProfileMode.CREATIVE, view)
+            if (player.openInventory !== view || !inputs.hasLiveInputs()) {
+                return retained
             }
 
             // Close cannot be cancelled. A crafting callback may have replaced an input during clearing.
             // Retry once from the remaining live slots, excluding anything already archived.
             val creative = player.gameMode == GameMode.CREATIVE
             val usable = creative && access.decide(player, personal) == TransferDecision.ALLOW
-            return usable && player.openInventory === view && temporary.retain(player, ProfileMode.CREATIVE, view)
+            val canRetry = usable && player.openInventory === view
+            val retry = canRetry && temporary.retain(player, ProfileMode.CREATIVE, view)
+            return retained || retry
         }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

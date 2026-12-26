@@ -45,6 +45,33 @@ internal class TemporaryProfileInventoryTest {
     }
 
     @Test
+    fun detectsAnInputAddedToAnInitiallyEmptySlotDuringClearing() {
+        val result = occupiedStack()
+        val added = occupiedStack()
+        val contents = arrayOf<ItemStack?>(occupiedStack(), null, result)
+        val top =
+            proxy(AnvilInventory::class.java) { method, arguments ->
+                when (method) {
+                    "getItem" -> contents[arguments[0] as Int]
+                    "setItem" -> {
+                        contents[arguments[0] as Int] = arguments[1] as ItemStack?
+                        contents[1] = added
+                    }
+
+                    else -> error("Unexpected anvil operation: $method")
+                }
+            }
+        val temporary = TemporaryProfileInventory(view(top, null) { })
+        temporary.clearAnd { }
+
+        assertTrue(temporary.hasLiveInputs())
+        assertSame(added, contents[1])
+        contents[1] = null
+        assertFalse(temporary.hasLiveInputs())
+        assertSame(result, contents[2])
+    }
+
+    @Test
     fun neverReadsOrClearsSlotsInGenericTopInventory() {
         val cursor = occupiedStack()
         val top = proxy(Inventory::class.java) { method, _ -> error("Unexpected shared inventory operation: $method") }

@@ -32,6 +32,10 @@ internal class TemporaryProfileInventory(
     private var clearFailure: RuntimeException? = null
     val items: List<ItemStack> = inputs.map(Input::item)
 
+    // A preparation callback can populate a slot that was empty in the original snapshot.
+    fun hasLiveInputs(): Boolean =
+        view.cursor.present() != null || top.temporaryInputSlots().any { read(it).present() != null }
+
     @Suppress("TooGenericExceptionCaught")
     fun clearAnd(
         canRestore: () -> Boolean = { true },
