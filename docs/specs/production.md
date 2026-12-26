@@ -20,12 +20,12 @@ Each suffix below names a separate player permission under `sharecontrol.product
 | `bucket` | Item use, filling, emptying and capturing an entity | Exchange bucket contents and change the fluid or entity |
 | `fertilize` | Bone meal use and player fertilization | Consume the input and grow the plant |
 | `spawn` | Spawn item use, entity and hanging placement | Consume a spawn egg, vehicle, frame, painting, end crystal or stand and create the entity |
-| `projectile` | Projectile item use, bow shot and launch | Spend the input and launch the projectile |
-| `item` | Other held item use, consumption and direct block inputs | Apply the item or replace its stack, including pots, hotbar shelves, campfires, jukeboxes, candle cakes and composters |
+| `projectile` | Projectile item use (including white, brown and blue thrown eggs), bow shot and launch | Spend the input and launch the projectile |
+| `item` | Other held item use (including placeable eggs), consumption and direct block inputs | Apply the item or replace its stack, including pots, hotbar shelves, campfires, jukeboxes, candle cakes and composters |
 
 A later step can require its own permission. For example, a projectile hit checks damage separately from launch. A projectile with an unresolved shooter cannot supply a damage reward. An identified non-player shooter does not borrow a player's grant. Breeding checks the player at feeding time. A later birth has no new player input.
 
-Reviewed building materials use the world's [placement policy and mark settlement](block-marks.md). Inserting one into a decorated pot is a direct input. Sneaking with an item bypasses block activation so a reviewed building block can be placed against the pot. Putting a book on an empty lectern is a direct input. Reading or taking an existing book follows the inventory rules. Opening a [container](container-access.md), a storage vehicle or a trading screen uses the inventory rules. The production guard can deny use of the held item while leaving the block menu available. A shared inventory exception can deliberately introduce items into ordinary storage. These items have no individual origin record.
+Reviewed building materials use the world's [placement policy and mark settlement](block-marks.md). Inserting one into a decorated pot is a direct input. Sneaking with an item bypasses block activation so a reviewed building block can be placed against the pot. Putting a book on an empty lectern is a direct input. A reviewed building block can still be placed against an empty lectern, flower pot or chiseled bookshelf. Reading or taking an existing book follows the inventory rules. Opening a [container](container-access.md), a storage vehicle or a trading screen uses the inventory rules. The production guard can deny use of the held item while leaving the block menu available. A shared inventory exception can deliberately introduce items into ordinary storage. These items have no individual origin record.
 
 ## Automatic mechanisms
 

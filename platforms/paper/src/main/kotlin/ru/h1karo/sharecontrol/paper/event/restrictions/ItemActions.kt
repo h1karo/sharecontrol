@@ -7,7 +7,13 @@ import com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent
 import com.google.inject.Inject
 import io.papermc.paper.event.block.PlayerShearBlockEvent
 import org.bukkit.Material
+import org.bukkit.Tag
 import org.bukkit.block.Block
+import org.bukkit.block.data.Ageable
+import org.bukkit.block.data.Levelled
+import org.bukkit.block.data.type.CaveVinesPlant
+import org.bukkit.block.data.type.ChiseledBookshelf
+import org.bukkit.block.data.type.Jukebox
 import org.bukkit.block.data.type.Lectern
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
@@ -45,7 +51,10 @@ internal class ItemActions
         }
 
         private fun checkUse(event: PlayerInteractEvent) {
-            val input = event.clickedBlock?.takeIf { it.takesInput() && !event.bypassesBlock() }
+            val held = event.heldMaterials()
+            val rules = settings.current.resolve(event.player.world.name)
+            val items = held.filterNot { it.isAir || rules.reviewedPlacement(it.key.key) }
+            val input = event.clickedBlock?.takeIf { !event.bypassesBlock() && it.takesInput(items) }
             val direct = input != null
             val denied = Event.Result.DENY
             if (event.useItemInHand() == denied && (!direct || event.useInteractedBlock() == denied)) {
@@ -53,7 +62,7 @@ internal class ItemActions
             }
 
             val player = event.player
-            val actions = actions(event, direct)
+            val actions = actions(items, direct)
             val blockAllowed = event.useInteractedBlock() != denied && event.clickedBlock != null
             val mayOpen = !direct && blockAllowed && !player.isSneaking
             val authorized = actions.all { guard.allowed(player, it, silent = mayOpen) }
@@ -66,21 +75,12 @@ internal class ItemActions
             }
         }
 
-        private fun actions(
-            event: PlayerInteractEvent,
-            direct: Boolean,
-        ): Set<ProductionAction> {
-            val player = event.player
-            val original = event.material
-            val live = event.hand?.let { player.inventory.getItem(it).type } ?: original
-            val rules = settings.current.resolve(player.world.name)
-            val items = setOf(original, live).filterNot { it.isAir || rules.reviewedPlacement(it.key.key) }
-            return if (items.isEmpty() && direct) {
+        private fun actions(items: List<Material>, direct: Boolean): Set<ProductionAction> =
+            if (items.isEmpty() && direct) {
                 setOf(ProductionAction.ITEM)
             } else {
                 items.map(::itemAction).toSet()
             }
-        }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun fill(event: PlayerBucketFillEvent) {
@@ -130,7 +130,7 @@ internal class ItemActions
         fun launch(event: PlayerLaunchProjectileEvent) = guard.check(event.player, ProductionAction.PROJECTILE, event)
     }
 
-private fun itemAction(material: Material): ProductionAction =
+internal fun itemAction(material: Material): ProductionAction =
     when {
         material.name.endsWith("BUCKET") -> ProductionAction.BUCKET
         material == Material.BONE_MEAL -> ProductionAction.FERTILIZE
@@ -139,7 +139,7 @@ private fun itemAction(material: Material): ProductionAction =
         material.name.endsWith("_SPAWN_EGG") || material in spawnItems -> ProductionAction.SPAWN
         material.name.endsWith("BOAT") || material.name.endsWith("RAFT") -> ProductionAction.SPAWN
         material.name.endsWith("MINECART") -> ProductionAction.SPAWN
-        material in projectiles || material.name.endsWith("_EGG") -> ProductionAction.PROJECTILE
+        material in projectiles -> ProductionAction.PROJECTILE
         else -> ProductionAction.ITEM
     }
 
@@ -152,6 +152,8 @@ private val projectiles =
         Material.CROSSBOW,
         Material.TRIDENT,
         Material.EGG,
+        Material.BLUE_EGG,
+        Material.BROWN_EGG,
         Material.SNOWBALL,
         Material.ENDER_PEARL,
         Material.EXPERIENCE_BOTTLE,
@@ -161,17 +163,37 @@ private val projectiles =
         Material.WIND_CHARGE,
     )
 
+private fun PlayerInteractEvent.heldMaterials(): Set<Material> {
+    val live = hand?.let { player.inventory.getItem(it).type } ?: material
+    return setOf(material, live)
+}
+
 private fun PlayerInteractEvent.bypassesBlock(): Boolean {
     val inventory = player.inventory
     val hasItem = !inventory.itemInMainHand.isEmpty || !inventory.itemInOffHand.isEmpty
     return player.isSneaking && hasItem
 }
 
-private fun Block.takesInput(): Boolean =
-    when (type) {
-        Material.LECTERN -> !(blockData as Lectern).hasBook()
+private fun Block.takesInput(items: List<Material>): Boolean =
+    when {
+        type == Material.LECTERN -> !(blockData as Lectern).hasBook() && items.any(Tag.ITEMS_LECTERN_BOOKS::isTagged)
+        items.isEmpty() -> activatesWithoutSpecialItem()
         else -> type in directInputs || type.hasDirectInputVariant()
     }
+
+// A reviewed block can go into a pot or shelf. Other targets can release an item even with an empty hand.
+private fun Block.activatesWithoutSpecialItem(): Boolean =
+    when (type) {
+        Material.DECORATED_POT, Material.CAKE -> true
+        Material.CHISELED_BOOKSHELF -> (blockData as ChiseledBookshelf).occupiedSlots.isNotEmpty()
+        Material.JUKEBOX -> (blockData as Jukebox).hasRecord()
+        Material.COMPOSTER -> (blockData as Levelled).let { it.level == it.maximumLevel }
+        Material.SWEET_BERRY_BUSH -> (blockData as Ageable).age >= RIPE_AGE
+        Material.CAVE_VINES, Material.CAVE_VINES_PLANT -> (blockData as CaveVinesPlant).hasBerries()
+        else -> type.hasDirectInputVariant()
+    }
+
+private const val RIPE_AGE = 2
 
 private fun Material.hasDirectInputVariant(): Boolean =
     when {
