@@ -106,6 +106,7 @@ internal class MultipartBlockPlacement(
         val remaining = placed.toMutableList()
         val refund = if (mark == null) bedUses.refund(event) else null
         var rollbackReason: BlockMarkBatchRejection? = null
+        var unresolvedTicks = 0
         return pending.add(previous.map(BlockState::getBlock)) {
             if (event.isCancelled || !event.canBuild()) {
                 return@add true
@@ -119,15 +120,45 @@ internal class MultipartBlockPlacement(
                 }
             }
 
-            // A readable newer bed revision owns the intact pair even if the other record is unavailable.
-            if (placed.all(BlockStateRestore::matches) && placed.any { it.hasNewerMark(batches, snapshot) }) {
-                remaining.clear()
-            } else {
-                remaining.removeAll { it.hasNewerMark(batches, snapshot) }
+            if (!selectRollbackTargets(placed, remaining, snapshot)) {
+                unresolvedTicks++
+                return@add finishUnresolved(snapshot, unresolvedTicks)
             }
 
             restore(remaining, reason.name) && (refund?.enqueueIfConsumed(refunds) ?: true)
         }
+    }
+
+    private fun selectRollbackTargets(
+        placed: List<BlockStateRestore>,
+        remaining: MutableList<BlockStateRestore>,
+        snapshot: BlockMarkBatchSnapshot,
+    ): Boolean {
+        val ownership = placed.associateWith { it.ownership(batches, snapshot) }
+        val intact = placed.all(BlockStateRestore::matches)
+        // A white bed has no block entity identity on Paper 26.3. Wait for a readable record
+        // before erasing an indistinguishable pair or issuing a refund.
+        if (intact && ownership.values.all { it == Ownership.UNKNOWN }) {
+            return false
+        }
+
+        if (intact && Ownership.REPLACED in ownership.values) {
+            remaining.clear()
+        } else {
+            remaining.removeAll { ownership[it] == Ownership.REPLACED }
+        }
+        return true
+    }
+
+    private fun finishUnresolved(
+        snapshot: BlockMarkBatchSnapshot,
+        ticks: Int,
+    ): Boolean {
+        val exhausted = ticks >= RECOVERY_TICKS
+        if (exhausted) {
+            messages.logger.severe("Cannot establish bed ownership at ${snapshot.marks.keys}. Check both records.")
+        }
+        return exhausted
     }
 
     private fun rejection(
@@ -151,14 +182,22 @@ internal class MultipartBlockPlacement(
     }
 }
 
+private const val RECOVERY_TICKS = 20
+
+private enum class Ownership { ORIGINAL, REPLACED, UNKNOWN }
+
 // A different bed can have identical BlockData. Recheck ownership on rollback retries too.
-private fun BlockStateRestore.hasNewerMark(
+private fun BlockStateRestore.ownership(
     batches: BlockMarkBatches,
     snapshot: BlockMarkBatchSnapshot,
-): Boolean {
+): Ownership {
     val position = previous.block.position()
     val read = batches.readBatch(listOf(position))
-    val current = (read as? BlockMarkBatchReadResult.Available)?.snapshot ?: return false
+    val current = (read as? BlockMarkBatchReadResult.Available)?.snapshot ?: return Ownership.UNKNOWN
     val mark = current.marks[position]
-    return mark != null && mark != snapshot.marks[position] && mark.materialKey == applied.material.key.key
+    return if (mark != null && mark != snapshot.marks[position] && mark.materialKey == applied.material.key.key) {
+        Ownership.REPLACED
+    } else {
+        Ownership.ORIGINAL
+    }
 }

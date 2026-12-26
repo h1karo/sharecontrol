@@ -50,6 +50,12 @@ If the inventory has no room and the item cannot drop, release the block positio
 keep the refund on disk. Deliver it when the player next has inventory space, including
 after a saved server restart.
 
+If both records become unreadable and the complete bed still looks identical,
+Paper cannot distinguish the placement from a replacement. ShareControl waits
+up to 20 ticks for evidence of ownership. If neither record recovers, it keeps
+the bed and both records, withholds the refund and logs the positions for
+administrator recovery. Back up the world before repairing the chunk data.
+
 A single-position edit cannot mark or unmark half a bed. Containers, other bed colors and
 falling blocks remain ineligible for Creative marks. Survival chest placement and contents
 follow ordinary server behavior.
