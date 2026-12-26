@@ -17,6 +17,7 @@ import ru.h1karo.sharecontrol.paper.command.LocaleCommandsModule
 import ru.h1karo.sharecontrol.paper.config.ConfigurationModule
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileModule
 import ru.h1karo.sharecontrol.paper.event.restrictions.ProductionModule
+import ru.h1karo.sharecontrol.paper.event.restrictions.transfer.TransferModule
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicyModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
@@ -50,6 +51,7 @@ class ShareControlPlugin : JavaPlugin() {
             MessagesModule(),
             WorldPolicyModule(),
             ProfileModule(),
+            TransferModule(),
             BlockOriginModule(),
             ProductionModule(),
             BaseCommandsModule { pluginMeta.version },
