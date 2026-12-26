@@ -18,12 +18,10 @@ internal class BedInteraction(
     private val contextStack: ItemStack,
 ) {
     val initial = contextStack.clone()
-    private val original = receiver.clone()
 
-    // UseOnContext reads the slot after interaction. Paper only stages and restores its original receiver.
-    fun alreadyDebited(): Boolean =
-        receiver == original && contextStack.amount == initial.amount - 1 &&
-            (contextStack.isEmpty || contextStack.isSimilar(initial))
+    // At placement Paper has restored only the original receiver. Divergent mirrors prove the
+    // context consumed from a detached stack, even if a placement listener also spent an item.
+    fun alreadyDebited(): Boolean = receiver != contextStack
 }
 
 /** Track the stack before placement listeners run, through dispatch and Paper's subsequent item use. */
