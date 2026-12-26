@@ -171,6 +171,30 @@ internal class InstalledCatalogsTest {
 
     private val secondDomain = MessageDomain("second", javaClass, mapOf("usage" to emptySet()))
 
+    @Test
+    fun maintenanceAndReloadShareTheSameMixedCaseCatalog() {
+        val store = store()
+        val locales = Files.createDirectories(directory.resolve("locales"))
+        val path = Files.writeString(locales.resolve("fr.PROPERTIES"), "installed.usage=Aide\n")
+        val service = LocaleMaintenance(directory, store.reference())
+        service.recordStartedReference()
+        val settings = LocaleSettings(console = Locale.FRENCH, default = Locale.FRENCH)
+        val usage = Message("installed", "usage")
+
+        val startup = store.loadInstalled(directory, settings, exportShipped = true)
+        assertEquals("Aide", startup.template(usage, null))
+        assertTrue(service.check("fr").any { it.arguments["path"] == path.toString() })
+        val approval = service.approve("fr", LocaleApprovalScope.Key("installed.usage"))
+        assertEquals("1", approval.last().arguments["count"])
+        assertEquals("3", service.sync("fr").single().arguments["added"])
+        assertEquals(listOf(path), installedCatalogPaths(locales)["fr"])
+
+        val reload = store.loadInstalled(directory, settings, exportShipped = false)
+        assertTrue(reload.diagnostics.isEmpty())
+        assertEquals("Aide", reload.template(usage, Locale.GERMAN))
+        assertEquals("Aide", reload.template(usage, null))
+    }
+
     private fun store(
         vararg additionalDomains: MessageDomain,
         regional: Boolean = false,

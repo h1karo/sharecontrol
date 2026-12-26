@@ -43,7 +43,8 @@ internal fun installedCatalogPaths(directory: Path): Map<String, List<Path>> {
 
 private fun localeOf(path: Path): Locale? {
     val name = path.fileName.toString()
-    return name.takeIf { it.endsWith(".properties") }?.removeSuffix(".properties")?.let(::parseLocaleTag)
+    val suffix = ".properties"
+    return if (name.endsWith(suffix, ignoreCase = true)) parseLocaleTag(name.dropLast(suffix.length)) else null
 }
 
 /** A supported input is a well-formed tag with an actual language. Underscores are accepted as separators. */
