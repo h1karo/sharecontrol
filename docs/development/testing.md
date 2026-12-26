@@ -126,11 +126,27 @@ The ore supplies the positive XP control.
    at an old mark and a permitted break. Check the original block and record after the tick.
    Allow an ordinary replacement and verify the old record clears. Set an unknown record
    version at one position and confirm mining preserves its bytes and adjacent mining works.
-5. Power a piston into marked stone and trigger explosions affecting marked stone. Inspect all
-   candidates after the operation. Repeat on ordinary blocks to observe movement and destruction.
-   Extend a sticky piston into air, place marked stone one block beyond the head and remove power.
-   After the animation, verify the extended base, sticky head, stone and mark. Repeat with ordinary
-   stone and check that the piston retracts and pulls it.
+5. Push marked stone, ordinary glass and dirt in one chunk. Verify the head, each
+   destination, the original mark bytes at the new stone and empty records elsewhere.
+   Remove power from a sticky base and verify that the stone and mark return together.
+   Repeat with and without a nearby break bypass under both policies. Put a torch at
+   the end of an unmarked push. The torch breaks in place. Mark either the torch
+   or the carried stone and verify that the whole push stops without a drop.
+   Cancel an ordinary retract and remove its mature head at HIGHEST. Verify that
+   restoration leaves the listener's edit intact.
+   Cancel a pull at HIGHEST and inspect the extended base, sticky head, payload and mark.
+   Repeat with a late cancellation after journaling. Cut power one tick after extension
+   for both piston types. Check a retracted base, one matching mark and no journal.
+   Queue a second push into the temporarily vacant head of a cancelled sticky pull
+   in the same tick. The second piston must remain retracted.
+   Repeat at a chunk boundary, with an unreadable record and with an immovable payload.
+   Try a marked chain with a waterlogged fence and verify it never starts.
+   Count one torch from the ordinary break and none from the vetoed attempt.
+   Save and unload the chunk, reload it and restart. During another push replace a
+   destination before settlement. Verify the journal and old records survive restart.
+   Cut power immediately after reloading the incomplete chain and check that the
+   actuator stays extended.
+   Restore the exact destination and confirm one transfer and journal removal.
    Test delayed placement failure by making its record unreadable after event preflight. Inspect
    the restored world block, stored bytes and any rewards after the tick.
 
@@ -160,8 +176,11 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   with an earlier listener cancelling before ShareControl and a later listener reopening
   the event. Use ordinary controls and keep the checks after the tick.
 - For both a block explosion and an entity explosion, start with an ordinary candidate.
-  Append marked stone to the affected list in the fixture. Verify both blocks survive and
-  the recorded mark is unchanged. With the modifier disabled, verify ordinary destruction.
+  Append marked stone to the affected list in the fixture. Verify that only the marked
+  block survives and its record is unchanged. Cancel a mixed blast and verify both blocks
+  survive. Repeat with TNT and a creeper under both mining policies.
+  At full explosion yield, verify one dirt item from ordinary dirt, no item from
+  adjacent marked oak planks and zero XP. A cancelled blast must drop nothing.
 - Leave a readable mark in the chunk after clearing the world block. Have another Creative
   player place first the same material and then a different eligible material in separate
   trials. Inspect the material and UUID after the tick. Compare the original PDC bytes when

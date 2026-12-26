@@ -70,8 +70,37 @@ operation. This includes a falling block leaving its source and a tree replacing
 
 ## Pistons and explosions
 
-Until mark movement and explosion filtering are supported, an affected mark, mismatched
-record or unavailable position cancels the entire operation. Unmarked operations continue.
+A piston can push ordinary and eligible marked blocks together or pull a marked
+block with a sticky head. Each mark keeps its builder and revision. The base, head,
+sources, destinations and blocks broken in place must fit in one loaded chunk.
+A push can break a torch in place only if the entire operation is unmarked.
+Paper can drop the torch before ShareControl can confirm a mark transfer, so a
+break anywhere in a marked chain stops the push. A marked chain can carry solid blocks without
+gravity or block properties. A fence, for example, can change its connections
+during movement and prevents the push. Multipart or block-entity payloads,
+conflicting records and pending edits stop the whole chain. Neither the mining policy
+nor a nearby player's bypass changes these decisions.
+
+ShareControl saves an intent in the same chunk before allowing marked movement.
+It transfers the marks only after every block matches the expected result. Cancellation
+keeps the original marks. On a short pulse, the head may already have retracted
+when the pushed blocks arrive. Their destination checks still apply.
+During recovery, affected positions remain protected until
+the full original or final state can be verified. Recovery resumes when the chunk loads.
+If the state remains ambiguous, back up the world and compare the affected blocks
+and records with the backup before repairing them offline. An unreadable movement
+journal protects the whole chunk because its affected positions are unknown.
+Keep a compatible reader installed until pending movements have settled.
+
+For TNT, creepers and supported block explosions, marked blocks stay in the world
+with their marks. Ordinary neighbors retain the server's explosion behavior.
+An unavailable or mismatched record stops the blast's block changes. Cancelling
+an explosion leaves the marks intact. These rules apply under both mining policies,
+including when a nearby player has the protected-break bypass. Block-list filtering
+was tested with an explosion created by the world API with no source block.
+Other entities and explosions with a non-air source block retain the whole-operation
+veto when they affect a marked block. This protects the affected list only. A source
+such as a bed may already have been consumed before the explosion event.
 
 ## Inspection
 
