@@ -133,7 +133,8 @@ internal class ProductionOrigins
             }
 
             val data = target.blockData
-            return data !is ChestData || data.type == ChestData.Type.SINGLE || target.loadedPair()?.let(::ordinary) == true
+            val paired = data is ChestData && data.type != ChestData.Type.SINGLE
+            return !paired || target.loadedPair()?.let(::ordinary) == true
         }
 
         fun ordinary(inventory: Inventory): Boolean {

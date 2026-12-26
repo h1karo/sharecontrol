@@ -35,6 +35,7 @@ import org.bukkit.event.player.PlayerShearEntityEvent
 import org.bukkit.event.vehicle.VehicleDamageEvent
 import org.bukkit.inventory.InventoryHolder
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.SpawnEggMeta
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
 import ru.h1karo.sharecontrol.paper.event.restrictions.ProductionGuard
 
@@ -49,7 +50,7 @@ internal class EntityActions
             val target = event.rightClicked
             val player = event.player
             val item = player.inventory.getItem(event.hand)
-            if (opensView(target, player, item)) {
+            if (deferInteraction(target, player, item)) {
                 return
             }
 
@@ -121,7 +122,7 @@ internal class EntityActions
         }
     }
 
-private fun opensView(
+private fun deferInteraction(
     target: Entity,
     player: Player,
     item: ItemStack,
@@ -129,8 +130,9 @@ private fun opensView(
     when {
         target is Minecart -> target is InventoryHolder
         target.hasLeashAction(player, item.type) -> false
-        target is Boat -> target.opensStorage(player)
-        item.hasMobAction() -> false
+        // Incoming leads are visible only at the unleash event. Boarding has its own mount event.
+        target is Boat -> item.type == Material.SHEARS || target.opensStorage(player)
+        item.hasMobAction(target) -> false
         target is AbstractVillager -> target.isAdult
         target is Player -> true
         target is Camel -> target.isAdult && player.isSneaking
@@ -148,9 +150,13 @@ private fun Boat.opensStorage(player: Player): Boolean =
 private fun Boat.boatAction(item: Material): ProductionAction =
     if (item == Material.SHEARS && isLeashed) ProductionAction.SHEAR else ProductionAction.INTERACT
 
-private fun ItemStack.hasMobAction(): Boolean {
-    val namedTag = type == Material.NAME_TAG && itemMeta.hasCustomName()
-    return namedTag || type.name.endsWith("_SPAWN_EGG")
+private fun ItemStack.hasMobAction(target: Entity): Boolean {
+    if (!type.name.endsWith("_SPAWN_EGG")) {
+        return type == Material.NAME_TAG && itemMeta.hasCustomName()
+    }
+
+    val custom = (itemMeta as? SpawnEggMeta)?.customSpawnedType
+    return custom?.let { it == target.type } ?: (type.name == "${target.type.name}_SPAWN_EGG")
 }
 
 private fun Entity.hasLeashAction(
