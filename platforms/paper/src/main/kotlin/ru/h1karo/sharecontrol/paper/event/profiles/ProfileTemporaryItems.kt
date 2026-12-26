@@ -13,6 +13,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.inventory.InventoryCloseEvent
+import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
@@ -100,6 +101,13 @@ internal class ProfileTemporaryItems
                 return false
             }
 
+            return retainOwned(player, view)
+        }
+
+        private fun retainOwned(
+            player: Player,
+            view: InventoryView,
+        ): Boolean {
             val state = profiles.state(player.uniqueId)
             return retain(player, state.activeMode.takeIf { state.usableProfile }, view)
         }
@@ -114,9 +122,8 @@ internal class ProfileTemporaryItems
             val player = event.player
             val view = player.openInventory
             // Paper can return the default menu's cursor after quit without firing a close event.
-            if (view.topInventory is CraftingInventory) {
-                val state = profiles.state(player.uniqueId)
-                retain(player, state.activeMode.takeIf { state.usableProfile }, view)
+            if (view.isDefaultCraftingMenu()) {
+                retainOwned(player, view)
             }
         }
 
@@ -134,7 +141,14 @@ internal class ProfileTemporaryItems
         fun onPluginDisable(event: PluginDisableEvent) {
             if (event.plugin === plugin && plugin.server.isStopping) {
                 // Paper returns open menu inputs after disabling the plugins.
-                plugin.server.onlinePlayers.forEach { retainBlocked(it) }
+                for (player in plugin.server.onlinePlayers) {
+                    val view = player.openInventory
+                    if (view.isDefaultCraftingMenu()) {
+                        retainOwned(player, view)
+                    } else {
+                        retainBlocked(player, view)
+                    }
+                }
             }
         }
 
@@ -221,6 +235,9 @@ private class BufferedItems(
     val key: NamespacedKey,
     val bytes: ByteArray,
 )
+
+private fun InventoryView.isDefaultCraftingMenu(): Boolean =
+    topInventory is CraftingInventory && topInventory.type == InventoryType.CRAFTING
 
 private fun read(
     player: Player,
