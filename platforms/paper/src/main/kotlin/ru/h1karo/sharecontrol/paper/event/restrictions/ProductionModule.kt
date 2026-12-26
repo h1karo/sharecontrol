@@ -12,6 +12,7 @@ import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.paper.event.entities.EntityActions
+import ru.h1karo.sharecontrol.paper.event.entities.LeashActions
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
@@ -37,9 +38,10 @@ internal class ProductionLifecycle
         private val plugin: JavaPlugin,
         items: ItemActions,
         entities: EntityActions,
+        leashes: LeashActions,
         machines: MachineActions,
     ) : LifecycleComponent {
-        private val listeners = listOf(items, entities, machines)
+        private val listeners = listOf(items, entities, leashes, machines)
 
         @Suppress("TooGenericExceptionCaught")
         override fun start() {

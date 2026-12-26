@@ -13,8 +13,8 @@ Each suffix below names a separate player permission under `sharecontrol.product
 | `equipment` | Entity interaction and armor stand manipulation | Exchange the held stack with a stand or mannequin slot |
 | `frame` | Entity interaction and item frame change | Insert, rotate or remove the displayed item |
 | `feed` | Animal interaction with breeding food and entry into love mode | Use the food and allow normal offspring and experience later |
-| `shear` | Interaction and player shearing events | Damage the shears and release the wool or block products |
-| `interact` | Other direct entity interactions | Apply the held item, interact with the animal or board a plain boat |
+| `shear` | Interaction and player shearing events | Shear wool or block products, or cut leash connections |
+| `interact` | Other direct entity interactions | Apply the held item, attach or detach a lead, interact with an animal or board a boat |
 | `damage` | Attack, damage, hanging break or vehicle damage | A player or a player's projectile can damage the target and cause drops and experience |
 | `fish` | Rod use, casting and catch events | Cast, reel in an entity or obtain a catch and experience |
 | `bucket` | Item use, filling, emptying and capturing an entity | Exchange bucket contents and change the fluid or entity |
@@ -25,7 +25,7 @@ Each suffix below names a separate player permission under `sharecontrol.product
 
 A later step can require its own permission. For example, a projectile hit checks damage separately from launch. A projectile with an unresolved shooter cannot supply a damage reward. An identified non-player shooter does not borrow a player's grant. Breeding checks the player at feeding time. A later birth has no new player input.
 
-Reviewed building materials use the world's [placement policy and mark settlement](block-marks.md). Inserting one into a decorated pot is a direct input. Sneaking with an item bypasses block activation so a reviewed building block can be placed against the pot. Putting a book on an empty lectern is a direct input. A reviewed building block can still be placed against an empty lectern, flower pot or chiseled bookshelf. Reading or taking an existing book follows the inventory rules. Opening a [container](container-access.md), a storage vehicle or a trading screen uses the inventory rules. The production guard can deny use of the held item while leaving the block menu available. A shared inventory exception can deliberately introduce items into ordinary storage. These items have no individual origin record.
+Reviewed building materials use the world's [placement policy and mark settlement](block-marks.md). Inserting one into a decorated pot is a direct input. Sneaking with an item bypasses block activation so a reviewed building block can be placed against the pot. Putting a book on an empty lectern is a direct input. A reviewed building block can still be placed against an empty lectern, flower pot or chiseled bookshelf. Reading or taking an existing book follows the inventory rules. A free chest boat checks boarding first. Sneaking or an occupied seat allows access to storage. Leads and shears on leashable targets and removing a lead held by the player precede the menu. Transferring a leash to another holder also checks the player who initiated the transfer. Opening a [container](container-access.md), a storage vehicle or a trading screen uses the inventory rules. The production guard can deny use of the held item while leaving the block menu available. A shared inventory exception can deliberately introduce items into ordinary storage. These items have no individual origin record.
 
 ## Automatic mechanisms
 

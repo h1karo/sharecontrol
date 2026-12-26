@@ -4,6 +4,7 @@
 package ru.h1karo.sharecontrol.paper.event.entities
 
 import com.google.inject.Inject
+import io.papermc.paper.entity.Leashable
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import org.bukkit.Material
@@ -44,7 +45,7 @@ internal class EntityActions
             val target = event.rightClicked
             val player = event.player
             val item = player.inventory.getItem(event.hand)
-            if (opensView(target, player) && !item.type.name.endsWith("_SPAWN_EGG")) {
+            if (opensView(target, player, item.type)) {
                 return
             }
 
@@ -65,13 +66,25 @@ internal class EntityActions
         private fun opensView(
             target: Entity,
             player: Player,
-        ): Boolean =
-            when (target) {
-                is AbstractVillager, is Player -> true
-                is Boat, is Minecart -> target is InventoryHolder
-                is AbstractHorse -> target.isTamed && player.isSneaking
+            item: Material,
+        ): Boolean {
+            if (target is Minecart && target is InventoryHolder) {
+                return true
+            }
+
+            // Entity.interact runs before chest boat boarding and before the animal menu.
+            if (item.name.endsWith("_SPAWN_EGG") || target.hasDirectAction(player, item)) {
+                return false
+            }
+
+            return when (target) {
+                is AbstractVillager -> target.isAdult
+                is Player -> true
+                is Boat -> target is InventoryHolder && (player.isSneaking || target.passengers.isNotEmpty() || target.isUnderWater)
+                is AbstractHorse -> target.isAdult && target.isTamed && target.passengers.isEmpty() && player.isSneaking
                 else -> false
             }
+        }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun stand(event: PlayerArmorStandManipulateEvent) = guard.check(event.player, ProductionAction.EQUIPMENT, event)
@@ -116,3 +129,14 @@ internal class EntityActions
             }
         }
     }
+
+private fun Entity.hasDirectAction(
+    player: Player,
+    item: Material,
+): Boolean {
+    if (this !is Leashable) {
+        return false
+    }
+
+    return item == Material.LEAD || item == Material.SHEARS || (isLeashed && leashHolder == player)
+}

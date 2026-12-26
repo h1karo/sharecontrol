@@ -75,7 +75,10 @@ internal class ItemActions
             }
         }
 
-        private fun actions(items: List<Material>, direct: Boolean): Set<ProductionAction> =
+        private fun actions(
+            items: List<Material>,
+            direct: Boolean,
+        ): Set<ProductionAction> =
             if (items.isEmpty() && direct) {
                 setOf(ProductionAction.ITEM)
             } else {
