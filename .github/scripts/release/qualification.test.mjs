@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { checkPackagedConfiguration } from '../../../scripts/release/configuration.mjs';
 import { publish } from './publish.mjs';
 import { prepareManifest, verifiedArtifact } from './manifest.mjs';
 import { verifyQualification, verifyConfiguration } from './qualification.mjs';
@@ -46,6 +47,15 @@ test('requires complete results for the tested commit, JAR and runtime', () => {
             const gates = { ...result.gates, [gate]: value };
             assert.throws(() => verify({ ...report, results: [{ ...result, gates }] }), new RegExp(gate));
         }
+    }
+});
+
+test('checks one numeric template version independently of YAML comments', () => {
+    checkPackagedConfiguration('config-version: 1\n');
+    checkPackagedConfiguration('# header\r\nconfig-version:   1  # schema for 3.x\r\n');
+    for (const config of ['# config-version: 1', 'config-version: 2', 'config-version: "1"',
+        'config-version: 1#text', 'config-version: 1\nconfig-version : 1']) {
+        assert.throws(() => checkPackagedConfiguration(config), /configuration schema/);
     }
 });
 
@@ -134,16 +144,6 @@ test('rehearses the publisher on downloaded bytes and retries without duplicatin
     process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(incomplete);
     await assert.rejects(run(), /structures/);
     assert.equal(releases.length, 0);
-    if (process.env.REHEARSE_DIRECTORY && process.env.SIMULATE_STRUCTURES === '1') {
-        // Retain the genuine pending report on disk. Only the fake repository
-        // receives the simulated result for the subsequent retry assertions.
-        assert.equal(qualification.results[0].gates.structures.status, 'pending');
-        process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(qualification);
-        await assert.rejects(run(), /structures/);
-        assert.equal(releases.length, 0);
-        console.log('Pending structures rejected before draft. Simulating this gate in memory for publisher tests only.');
-        qualification.results[0].gates.structures = { status: 'pass', evidence: 'Synthetic publisher test only' };
-    }
     process.env.SHARECONTROL_QUALIFICATION = JSON.stringify(qualification);
     const annotatedRef = git.getRef;
     git.getRef = async () => ({ data: { object: { type: 'commit', sha: qualification.commit } } });

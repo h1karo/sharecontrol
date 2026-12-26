@@ -116,9 +116,10 @@ public final class MessagesProbe extends JavaPlugin {
                     case 0 -> initial();
                     case 1 -> configure();
                     case 2 -> disabledSchedule();
-                    case 3 -> enabledSchedule();
-                    case 4 -> invalidReload();
-                    case 5 -> reloadServer();
+                    case 3 -> enableSchedule();
+                    case 4 -> enabledSchedule();
+                    case 5 -> invalidReload();
+                    case 6 -> reloadServer();
                     default -> { }
                 }
             } catch (Throwable failure) {
@@ -204,9 +205,13 @@ public final class MessagesProbe extends JavaPlugin {
         deniedJoin();
         command("sc version");
         command("sc update check");
+        var installed = Path.of("plugins/ShareControl.jar");
+        String before = fingerprint(installed, "before compatible notice");
         offlineClient();
         controlledUpdates();
         controlledOverlap();
+        need(fingerprint(installed, "after compatible notice").equals(before) &&
+            Files.mismatch(installed, Path.of(System.getenv("CANDIDATE"))) == -1, "installed candidate unchanged");
         referenceUpgrade();
     }
 
@@ -616,6 +621,12 @@ public final class MessagesProbe extends JavaPlugin {
             awaiting.equals(item.getArguments().get("awaiting")));
     }
 
+    private String fingerprint(Path file, String stage) throws Exception {
+        String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+        getLogger().info("SHA-256 " + digest + " " + file + " " + stage);
+        return digest;
+    }
+
     private void referenceUpgrade() throws Exception {
         Path root = Path.of("/work/messages/reference-fixture");
         Files.createDirectories(root.resolve("locales"));
@@ -640,11 +651,15 @@ public final class MessagesProbe extends JavaPlugin {
         next.put("updates.extra", new ReferenceTemplate("New entry", Set.of()));
         var maintenance = new LocaleMaintenance(root, next);
         maintenance.recordStartedReference();
+        String initial = fingerprint(es, "before upgrade check");
         var check = maintenance.check("es");
+        need(fingerprint(es, "after upgrade check").equals(initial), "check preserves translation");
         need(line(check, "review", "base.help") && line(check, "review", "updates.usage") &&
             line(check, "invalid-entry", "base.version") && line(check, "new-missing", "updates.extra"),
             "Spanish upgrade reports reviews, mismatch and missing key");
         maintenance.sync("es");
+        String withStub = fingerprint(es, "after upgrade sync");
+        need(!initial.equals(withStub), "sync added stub");
         need(line(maintenance.check("es"), "awaiting", "updates.extra"), "sync stub awaits translation");
         need(approval(maintenance.approve("es", new LocaleApprovalScope.Domain("updates")), "1", "0", "1"),
             "domain approval retains awaiting translation");
@@ -656,17 +671,33 @@ public final class MessagesProbe extends JavaPlugin {
         need(approval(maintenance.approve("es", LocaleApprovalScope.All.INSTANCE), "0", "1", "1"),
             "repeat bulk approval is idempotent");
         need(line(maintenance.check("es-MX"), "review", "updates.usage"), "other locale remains unapproved");
+        need(fingerprint(es, "after domain and bulk approvals").equals(withStub), "approval preserves translation");
         String translated = Files.readString(es).replace("base.version=Versión {version}",
             "base.version=Versión {version} {build}").replace("updates.extra=New entry", "updates.extra=Entrada nueva");
         Files.writeString(es, translated);
+        String edited = fingerprint(es, "operator corrected placeholders");
         need(!line(maintenance.check("es"), "awaiting", "updates.extra"), "translated stub clears awaiting");
         need(approval(maintenance.approve("es", new LocaleApprovalScope.Key("base.version")), "1", "0", "0"),
             "corrected parameter entry can be approved");
+        need(fingerprint(es, "after key approval").equals(edited), "key approval preserves translation");
         var later = new HashMap<>(next);
         later.put("base.help", new ReferenceTemplate("Help changed again", Set.of()));
         var reopened = new LocaleMaintenance(root, later);
         reopened.recordStartedReference();
         need(line(reopened.check("es"), "review", "base.help"), "later English wording reopens review");
+    }
+
+    private void denyOne(String subcommand, String allowed) {
+        var console = Bukkit.getConsoleSender();
+        var denial = console.addAttachment(this, "sharecontrol.command." + subcommand, false);
+        try {
+            need(!console.hasPermission("sharecontrol.command." + subcommand)
+                && console.hasPermission("sharecontrol.command." + allowed), "only " + subcommand + " denied");
+            command("sc " + subcommand);
+            command("sharecontrol " + subcommand);
+        } finally {
+            console.removeAttachment(denial);
+        }
     }
 
     private void deniedCommands() throws Exception {
@@ -699,25 +730,37 @@ public final class MessagesProbe extends JavaPlugin {
         String english = Files.readString(locales.resolve("en.properties"));
         String spanish = replaceKey(english, "base.version", "&aVersion de prueba {version}");
         spanish = replaceKey(spanish, "base.help", "&aAyuda de prueba");
+        spanish = replaceKey(spanish, "base.no-permission", "&cPermiso denegado");
+        spanish = replaceKey(spanish, "updates.source-unavailable", "&cServicio no disponible");
         Files.writeString(locales.resolve("es.properties"), spanish);
         Path pack = locales.resolve("es.properties");
         Files.writeString(pack, spanish.replaceAll("(?m)^updates\\.usage=.*\\R?", "") +
             "\nlegacy.foo=Owner value\n");
+        String prepared = fingerprint(pack, "operator removed key and added unknown");
         command("sc locale sync es");
+        String synchronizedHash = fingerprint(pack, "after sync");
+        need(!synchronizedHash.equals(prepared), "sync changed prepared file");
         String synced = Files.readString(pack);
         need(synced.contains("updates.usage=") && synced.contains("legacy.foo=Owner value") &&
             synced.contains("[ShareControl:unknown]"), "sync adds missing key and preserves unknown value");
         command("sc locale sync es");
-        need(Files.readString(pack).equals(synced), "repeated sync is unchanged");
+        need(fingerprint(pack, "after repeated sync").equals(synchronizedHash), "repeated sync is unchanged");
         command("sc locale check es");
+        need(fingerprint(pack, "after check").equals(synchronizedHash), "check preserves synchronized file");
         command("sc locale approve es --domain updates");
         command("sc locale approve es --all");
         command("sc locale approve es --all");
+        need(fingerprint(pack, "after approvals").equals(synchronizedHash), "approvals preserve synchronized file");
         Files.writeString(pack, spanish);
+        fingerprint(pack, "operator restored Spanish");
         writeConfig("force", false, 1);
         command("sc reload");
         command("sc version");
         command("sc help");
+        command("sharecontrol help");
+        command("sharecontrol version");
+        denyOne("help", "version");
+        denyOne("version", "help");
         command("sc locale check es");
         need(Files.readString(locales.resolve("en.properties")).equals(english), "English file preserved");
         checkCatalogs(locales);
@@ -766,7 +809,10 @@ public final class MessagesProbe extends JavaPlugin {
 
     private void disabledSchedule() throws Exception {
         need(schedules() == 0 && joins() == 1, "disabled refresh retains one listener");
-        command("sc update check");
+        command("sharecontrol update check");
+    }
+
+    private void enableSchedule() throws Exception {
         writeConfig("auto", true, 1);
         command("sc reload");
     }

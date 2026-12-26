@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { checkPackagedConfiguration } from './configuration.mjs';
 import { readAdapters } from './adapters.mjs';
 import { getPaperJar, minecraftVersionPattern, sha256, verifyServerJar } from './paper-server.mjs';
 import { javaRuntimeFeature } from './java-runtime-version.mjs';
@@ -58,10 +59,7 @@ async function checkPluginJar(pluginJar, version, apiVersion, scratch) {
 
     execFileSync('jar', ['xf', pluginJar, 'plugin.yml', 'config.yml'], { cwd: scratch });
     const config = await readFile(join(scratch, 'config.yml'), 'utf8');
-    const versions = config.match(/^config-version:.*$/gm);
-    if (versions?.length !== 1 || versions[0] !== 'config-version: 1') {
-        throw new Error('Expected configuration schema 1 in the packaged config.yml');
-    }
+    checkPackagedConfiguration(config);
     const descriptor = await readFile(join(scratch, 'plugin.yml'), 'utf8');
     const fields = {
         name: descriptor.match(/^name:\s*([^\s#]+)\s*$/m)?.[1],

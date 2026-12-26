@@ -69,14 +69,22 @@ grep -F 'locale.mode' "$log"
 grep -F 'Stopping server' "$log"
 assert_reply() {
   local command="$1" needle="$2" occurrence="${3:-1}" count
-  count=$(awk -v start="[QualificationMessages] BEGIN messages command $command" \
+  local replies
+  replies=$(awk -v start="[QualificationMessages] BEGIN messages command $command" \
       -v end="[QualificationMessages] PASS messages dispatch $command" -v wanted="$occurrence" '
       {
         sub(/\r$/, "")
         if (substr($0, length($0)-length(start)+1) == start) { seen++; active=(seen == wanted); next }
         if (active && substr($0, length($0)-length(end)+1) == end) { active=0; next }
         if (active) print
-      }' "$log" | grep -Fc -- "$needle" || true)
+      }' "$log")
+  count=$(grep -Fc -- "$needle" <<< "$replies" || true)
+  if [[ "$needle" == '[ShareControl] Permiso denegado' ]]; then
+    [[ "$replies" != *$'\n'* && "$replies" == *"]: $needle" ]] || {
+      echo "Expected only a localized denial for $command, got $replies" >&2
+      exit 1
+    }
+  fi
   test "$count" = 1 || { echo "Unexpected reply count for $command: $count" >&2; exit 1; }
 }
 assert_reply 'sc locale sync es' 'Added 1, annotated 1'
@@ -87,9 +95,20 @@ assert_reply 'sc locale approve es --all' 'Awaiting translation: 1'
 assert_reply 'sc locale approve es --all' 'Newly approved: 0' 2
 assert_reply 'sc reload' 'settings and translations reloaded'
 assert_reply 'sc reload' 'translation warnings' 2
-assert_reply 'sc reload' 'You do not have permission' 3
-assert_reply 'sc locale sync de' 'You do not have permission'
+assert_reply 'sc reload' '[ShareControl] Permiso denegado' 3
+assert_reply 'sc locale sync de' '[ShareControl] Permiso denegado'
 assert_reply 'sc version' "Version de prueba $QUALIFICATION_VERSION" 2
+assert_reply 'sharecontrol version' "Version de prueba $QUALIFICATION_VERSION"
+assert_reply 'sc help' 'Ayuda de prueba'
+assert_reply 'sharecontrol help' 'Ayuda de prueba'
+assert_reply 'sc version' '[ShareControl] Permiso denegado' 3
+assert_reply 'sc help' '[ShareControl] Permiso denegado' 2
+assert_reply 'sharecontrol version' '[ShareControl] Permiso denegado' 2
+assert_reply 'sharecontrol help' '[ShareControl] Permiso denegado' 2
+test "$(sed -n '/PASS messages dispatch sc update check/,/BEGIN messages command sc locale sync es/p' "$log" |
+  grep -Fc ']: Could not check for ShareControl updates. Try again later.')" = 1
+test "$(sed -n '/PASS messages dispatch sharecontrol update check/,/BEGIN messages command sc reload/p' "$log" |
+  grep -Fc ']: Servicio no disponible')" = 1
 if grep -F 'unsupported version 999' "$log"; then
   echo 'A denied reload read the invalid configuration' >&2
   exit 1
@@ -102,10 +121,13 @@ fi
 if grep -E 'FAIL messages|Error occurred while enabling|Could not pass event|Exception executing command' "$log"; then
   exit 1
 fi
+sha256sum "$server/plugins/ShareControl/locales/"*.properties
 : > "$server/plugins/ShareControl/locales/ru.properties"
-sha256sum "$server/plugins/ShareControl/locales/"{en,ru}.properties
+sha256sum "$server/plugins/ShareControl/locales/"*.properties | tee "$work/restart.sha256"
 MESSAGES_RESTART=1 run_server "$work/restart.log"
 check_server_log "$work/restart.log"
+sha256sum -c "$work/restart.sha256"
+sha256sum "$server/plugins/ShareControl/locales/"*.properties
 grep -F 'PASS messages restart complete' "$work/restart.log"
 grep -F 'Stopping server' "$work/restart.log"
 if grep -E 'FAIL messages|Error occurred while enabling|Could not pass event|Exception executing command' "$work/restart.log"; then
