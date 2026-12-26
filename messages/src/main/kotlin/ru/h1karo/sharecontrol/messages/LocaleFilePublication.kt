@@ -6,21 +6,36 @@ package ru.h1karo.sharecontrol.messages
 import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.COPY_ATTRIBUTES
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.WRITE
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.HexFormat
 
 internal fun readLocaleFile(path: Path): ByteArray? =
     try {
-        Files.readAllBytes(path)
+        readRegularLocaleFile(path)
     } catch (_: NoSuchFileException) {
         null
     }
+
+internal fun readRegularLocaleFile(path: Path): ByteArray {
+    requireRegularLocaleFile(path)
+    return Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readBytes() }
+}
+
+// Opening a named pipe can block the server thread before a single byte is read.
+internal fun requireRegularLocaleFile(path: Path) {
+    val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+    if (!attributes.isRegularFile) {
+        throw IOException("Expected a regular file at $path")
+    }
+}
 
 /** Stage in the target directory and compare the baseline as close to publication as possible. */
 internal fun publishLocaleFile(
@@ -38,6 +53,7 @@ internal fun publishLocaleFile(
     val staged = Files.createTempFile(path.parent, ".sharecontrol-", ".tmp")
     try {
         if (original != null) {
+            requireRegularLocaleFile(path)
             Files.copy(path, staged, REPLACE_EXISTING, COPY_ATTRIBUTES)
         }
 

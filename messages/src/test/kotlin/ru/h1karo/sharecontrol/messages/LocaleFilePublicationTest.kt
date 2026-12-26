@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledOnOs
+import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
@@ -16,6 +18,25 @@ import java.nio.file.Path
 internal class LocaleFilePublicationTest {
     @TempDir
     lateinit var directory: Path
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    fun rejectsNamedPipesBeforeOpeningThem() {
+        val pipe = directory.resolve("es.properties")
+        assertEquals(0, ProcessBuilder("mkfifo", pipe.toString()).start().waitFor())
+        assertThrows(IOException::class.java) { requireRegularLocaleFile(pipe) }
+    }
+
+    @Test
+    fun rejectsNonRegularCatalogAndHistoryWithoutReadingOrReplacingThem() {
+        val path = Files.createDirectory(directory.resolve("es.properties"))
+        val error = assertThrows(IOException::class.java) { readInstalledCatalog(path) }
+        assertEquals("Expected a regular file at $path", error.message)
+        assertThrows(IOException::class.java) { readLocaleFile(path) }
+        assertThrows(IOException::class.java) { publishLocaleFile(path, byteArrayOf(), "replacement") }
+        assertEquals(1L, Files.list(directory).use { it.count() })
+        assertEquals(0L, Files.list(path).use { it.count() })
+    }
 
     @Test
     fun incompleteExportLeavesTheShippedFileAvailableForRetry() {

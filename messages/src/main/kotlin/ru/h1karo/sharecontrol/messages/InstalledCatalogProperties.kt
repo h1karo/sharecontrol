@@ -7,8 +7,6 @@ import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.util.HexFormat
 import java.util.Properties
@@ -50,7 +48,7 @@ internal data class CatalogDocument(
 }
 
 internal fun readInstalledCatalog(path: Path): CatalogDocument {
-    val bytes = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readBytes() }
+    val bytes = readRegularLocaleFile(path)
     return try {
         parseInstalledCatalog(ByteBuffer.wrap(bytes).decodeUtf8())
     } catch (failure: CharacterCodingException) {
