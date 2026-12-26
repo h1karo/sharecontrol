@@ -30,27 +30,7 @@ internal class MultipartBlockPlacement(
     private val messages: BlockEventMessages,
 ) {
     private val commit = CommitBlockMarkBatch(batches)
-    private val captures = mutableMapOf<BlockMultiPlaceEvent, BedPlacementRefund>()
-    private val itemUses = mutableMapOf<UUID, BedPlacementRefund>()
-
-    fun captureItem(event: BlockMultiPlaceEvent) {
-        BedPlacementRefund.capture(event)?.let { captures[event] = it }
-    }
-
-    fun finishDispatch(event: BlockMultiPlaceEvent) {
-        val refund = captures.remove(event) ?: return
-        if (!event.isCancelled && event.canBuild() && refund.expectsDebit()) {
-            itemUses[event.player.uniqueId] = refund
-        }
-    }
-
-    fun confirmItemUse(playerId: UUID) {
-        itemUses.remove(playerId)?.observeItemUse()
-    }
-
-    fun forgetIncompleteItemUses() {
-        itemUses.clear()
-    }
+    val bedUses = BedItemUses()
 
     fun permits(
         event: BlockMultiPlaceEvent,
@@ -124,7 +104,7 @@ internal class MultipartBlockPlacement(
     ): Boolean {
         val placed = previous.map { BlockStateRestore(it, it.block.blockData) }
         val remaining = placed.toMutableList()
-        val refund = if (mark == null) captures[event] else null
+        val refund = if (mark == null) bedUses.refund(event) else null
         var rollbackReason: BlockMarkBatchRejection? = null
         return pending.add(previous.map(BlockState::getBlock)) {
             if (event.isCancelled || !event.canBuild()) {

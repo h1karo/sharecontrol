@@ -9,8 +9,10 @@ import org.bukkit.Statistic
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.block.Action
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPlaceEvent
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerStatisticIncrementEvent
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
@@ -35,10 +37,17 @@ internal class BlockOriginListener(
 ) : Listener {
     private val veto = BlockEventVeto()
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun beforePlacement(event: PlayerInteractEvent) {
+        if (event.action == Action.RIGHT_CLICK_BLOCK && event.material == Material.WHITE_BED) {
+            multipart.bedUses.beforePlacement(event)
+        }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     fun capturePlacementItem(event: BlockPlaceEvent) {
         if (event is BlockMultiPlaceEvent) {
-            multipart.captureItem(event)
+            multipart.bedUses.captureItem(event)
         }
     }
 
@@ -58,7 +67,7 @@ internal class BlockOriginListener(
         }
 
         if (event is BlockMultiPlaceEvent) {
-            multipart.finishDispatch(event)
+            multipart.bedUses.finishDispatch(event)
         }
     }
 
@@ -66,7 +75,7 @@ internal class BlockOriginListener(
     fun observePlacementDebit(event: PlayerStatisticIncrementEvent) {
         // Paper awards ITEM_USED after applying the accepted placement's stack change.
         if (event.statistic == Statistic.USE_ITEM && event.material == Material.WHITE_BED) {
-            multipart.confirmItemUse(event.player.uniqueId)
+            multipart.bedUses.confirmItemUse(event.player.uniqueId)
         }
     }
 
@@ -138,7 +147,7 @@ internal class BlockOriginListener(
     @EventHandler
     @Suppress("UNUSED_PARAMETER")
     fun onTickEnd(event: ServerTickEndEvent) {
-        multipart.forgetIncompleteItemUses()
+        multipart.bedUses.forgetIncompleteItemUses()
         pending.settle()
     }
 }
