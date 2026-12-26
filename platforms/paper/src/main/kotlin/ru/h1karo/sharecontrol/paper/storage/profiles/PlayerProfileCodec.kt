@@ -168,7 +168,7 @@ internal object PlayerProfileCodec {
         require(snapshot.slots.size <= MAX_SLOTS) { "Too many inventory slots" }
         require(snapshot.selectedSlot in 0 until HOTBAR_SLOTS) { "Invalid selected inventory slot" }
         require(snapshot.level >= 0 && snapshot.totalExperience >= 0)
-        require(snapshot.progress.isFinite() && snapshot.progress >= 0.0f && snapshot.progress < 1.0f)
+        require(snapshot.progress in 0f..1f)
         data.writeShort(snapshot.slots.size)
         snapshot.slots.forEach { item ->
             if (item == null) {
@@ -208,7 +208,7 @@ internal object PlayerProfileCodec {
         val progress = data.readFloat()
         val totalExperience = data.readInt()
         require(selectedSlot in 0 until HOTBAR_SLOTS && level >= 0 && totalExperience >= 0)
-        require(progress.isFinite() && progress >= 0.0f && progress < 1.0f)
+        require(progress in 0f..1f)
 
         return InventorySnapshot(slots, selectedSlot, level, progress, totalExperience)
     }

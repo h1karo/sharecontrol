@@ -27,7 +27,6 @@ internal class ProfileDeathListener
         private val actions: ProfileActionGuard,
     ) : Listener {
         private val retainedEffects = IdentityHashMap<Player, List<PotionEffect>>()
-        private val retainedExperience = IdentityHashMap<Player, Experience>()
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onResurrect(event: EntityResurrectEvent) {
@@ -44,7 +43,7 @@ internal class ProfileDeathListener
             val player = event.entity
             if (!event.isCancelled && actions.blocks(player)) {
                 preserveProfile(event)
-                player.persistentDataContainer.set(protectedProfileDeath, PersistentDataType.BYTE, 1.toByte())
+                if (!player.hasProtectedProfileDeath()) player.retainProtectedProfileExperience()
                 retainedEffects[player] = player.activePotionEffects.toList()
             } else {
                 if (!event.isCancelled) player.persistentDataContainer.remove(protectedProfileDeath)
@@ -65,21 +64,18 @@ internal class ProfileDeathListener
         fun onDeathEffectRemoval(event: EntityPotionEffectEvent) {
             // Paper resets effects with cause DEATH before post-respawn. Preserve the existing instances.
             val player = event.entity as? Player ?: return
-            if (event.cause == EntityPotionEffectEvent.Cause.DEATH &&
-                (player.hasProtectedProfileDeath() || actions.blocks(player))
-            ) {
+            if (event.cause == EntityPotionEffectEvent.Cause.DEATH && player.hasProtectedProfileDeath()) {
                 event.isCancelled = true
             }
         }
 
-        @EventHandler(priority = EventPriority.MONITOR)
+        @EventHandler(priority = EventPriority.LOWEST)
         fun beforeRespawn(event: PlayerRespawnEvent) {
             val player = event.player
-            if (event.respawnReason != PlayerRespawnEvent.RespawnReason.END_PORTAL &&
-                player.hasProtectedProfileDeath()
-            ) {
-                // Paper reloads the XP before respawn but forgets the transient keepLevel flag.
-                retainedExperience[player] = Experience(player.level, player.exp, player.totalExperience)
+            if (event.respawnReason == PlayerRespawnEvent.RespawnReason.END_PORTAL) return
+
+            profiles.beginRespawn(player)
+            if (player.hasProtectedProfileDeath()) {
                 retainedEffects.putIfAbsent(player, player.activePotionEffects.toList())
             }
         }
@@ -88,41 +84,70 @@ internal class ProfileDeathListener
         fun onRespawn(event: PlayerPostRespawnEvent) {
             val player = event.player
             val effects = retainedEffects.remove(player).orEmpty()
-            val experience = retainedExperience.remove(player)
-            if (event.respawnReason != PlayerRespawnEvent.RespawnReason.END_PORTAL) {
-                experience?.restore(player)
-                player.persistentDataContainer.remove(protectedProfileDeath)
+            if (event.respawnReason == PlayerRespawnEvent.RespawnReason.END_PORTAL) {
+                modeListener.onRespawnReady(player)
+                return
+            }
+
+            if (player.restoreProtectedProfileExperience()) {
                 // Reapply an effect only when respawn removed its live instance.
                 for (effect in effects) {
                     if (!player.hasPotionEffect(effect.type)) {
                         player.addPotionEffect(effect)
                     }
                 }
+                player.persistentDataContainer.remove(protectedProfileDeath)
             }
 
-            profiles.finish(player)
-            modeListener.enforceWorld(player)
+            profiles.completeRespawn(player)
+            modeListener.onRespawnReady(player)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onQuit(event: PlayerQuitEvent) {
             retainedEffects.remove(event.player)
-            retainedExperience.remove(event.player)
-        }
-
-        private data class Experience(
-            val level: Int,
-            val progress: Float,
-            val total: Int,
-        ) {
-            fun restore(player: Player) {
-                player.level = level
-                player.exp = progress
-                player.totalExperience = total
-            }
         }
     }
 
 private val protectedProfileDeath = requireNotNull(NamespacedKey.fromString("sharecontrol:profiles_protected_death"))
+private const val PROTECTED_EXPERIENCE_FIELDS = 3
 
-internal fun Player.hasProtectedProfileDeath(): Boolean = persistentDataContainer.has(protectedProfileDeath, PersistentDataType.BYTE)
+internal fun Player.hasProtectedProfileDeath(): Boolean =
+    persistentDataContainer.has(protectedProfileDeath)
+
+private fun Player.retainProtectedProfileExperience() {
+    persistentDataContainer.set(
+        protectedProfileDeath,
+        PersistentDataType.INTEGER_ARRAY,
+        intArrayOf(level, exp.toRawBits(), totalExperience),
+    )
+}
+
+private fun Player.restoreProtectedProfileExperience(): Boolean {
+    if (!hasProtectedProfileDeath()) return true
+    val experience =
+        persistentDataContainer
+            .takeIf { it.has(protectedProfileDeath, PersistentDataType.INTEGER_ARRAY) }
+            ?.get(protectedProfileDeath, PersistentDataType.INTEGER_ARRAY)
+            ?.takeIf { it.size == PROTECTED_EXPERIENCE_FIELDS }
+    return experience != null && applyProtectedExperience(experience)
+}
+
+private fun Player.applyProtectedExperience(experience: IntArray): Boolean {
+    val (savedLevel, progressBits, savedTotal) = experience
+    val progress = Float.fromBits(progressBits)
+    val valid = savedLevel >= 0 && progress in 0f..1f && savedTotal >= 0
+    if (valid) {
+        level = savedLevel
+        exp = progress
+        totalExperience = savedTotal
+    }
+    return valid
+}
+
+internal fun Player.recoverInterruptedProfileRespawn(): Boolean {
+    if (isDead || !hasProtectedProfileDeath()) return true
+    return restoreProtectedProfileExperience().also { restored ->
+        if (restored) persistentDataContainer.remove(protectedProfileDeath)
+    }
+}

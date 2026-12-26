@@ -19,7 +19,7 @@ internal class PlayerProfileCodecTest {
     @Test
     fun preservesEmptySlotsItemsExperienceAndPendingTransition() {
         val source = snapshot(itemAt = 3, experience = 391)
-        val creative = snapshot(itemAt = 35, experience = 7)
+        val creative = snapshot(itemAt = 35, experience = 7).copy(progress = 1f)
         val adventure = InventorySnapshot.empty(43)
         val record =
             ProfileRecord(

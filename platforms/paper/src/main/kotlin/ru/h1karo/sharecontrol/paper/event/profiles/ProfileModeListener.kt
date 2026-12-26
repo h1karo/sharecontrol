@@ -78,8 +78,14 @@ internal class ProfileModeListener(
     @EventHandler(priority = EventPriority.LOWEST)
     fun onJoin(event: PlayerJoinEvent) {
         val player = event.player
-        val loginMode = deferredLoginModes.remove(player)
         profiles.join(player)
+        if (!player.isDead) {
+            onRespawnReady(player)
+        }
+    }
+
+    internal fun onRespawnReady(player: Player) {
+        val loginMode = deferredLoginModes.remove(player)
         if (profiles.state(player.uniqueId).pendingOrQuarantined) {
             notify(player, ProfileMessages.unavailable())
         } else {
@@ -92,6 +98,7 @@ internal class ProfileModeListener(
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
+        deferredLoginModes.remove(event.player)
         profiles.quit(event.player)
     }
 
@@ -148,9 +155,6 @@ internal class ProfileModeListener(
         }
     }
 
-    private fun PlayerGameModeChangeEvent.isInitialModeAssignment(): Boolean =
-        cause == PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE && !player.isOnline
-
     private fun finishNextTick(
         player: Player,
         decision: ModeDecision,
@@ -165,14 +169,13 @@ internal class ProfileModeListener(
     }
 
     internal fun enforceWorld(player: Player) {
-        if (!settings.restrictsCreative(player) || player.hasProtectedProfileDeath()) {
+        if (!settings.restrictsCreative(player) || player.isDead ||
+            profiles.state(player.uniqueId).pendingOrQuarantined
+        ) {
             return
         }
 
         player.clearActiveItem()
-        if (profiles.state(player.uniqueId).pendingOrQuarantined) {
-            return
-        }
 
         forcedSurvival += player
         try {
@@ -199,6 +202,9 @@ internal class ProfileModeListener(
         val loginAssignment: Boolean = false,
     )
 }
+
+private fun PlayerGameModeChangeEvent.isInitialModeAssignment(): Boolean =
+    cause == PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE && !player.isOnline
 
 internal fun PluginSettings.restrictsCreative(player: Player): Boolean =
     player.gameMode == GameMode.CREATIVE && !current.admitsCreative(player.world.name)

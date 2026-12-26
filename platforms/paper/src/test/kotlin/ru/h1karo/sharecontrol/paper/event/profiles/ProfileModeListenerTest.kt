@@ -26,8 +26,8 @@ import org.bukkit.event.player.PlayerQuitEvent.QuitReason
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
-import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.inventory.PlayerInventory
+import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.plugin.EventExecutor
 import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.RegisteredListener
@@ -241,10 +241,79 @@ internal class ProfileModeListenerTest {
             fixture.protectedDeath = true
 
             fixture.enterRestrictedWorld()
+            assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))
 
             assertEquals(GameMode.CREATIVE, fixture.mode)
             assertEquals(saved, fixture.records.saved)
+            assertFalse(fixture.state().usableProfile)
             assertFalse(fixture.hasScheduledTransition())
+
+            fixture.protectedDeath = false
+            fixture.completeRespawn()
+            fixture.runNextTick()
+            assertEquals(ProfileState(PlayerMode.SURVIVAL, true, false), fixture.state())
+            val creative = requireNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
+            assertEquals(INITIAL_EXPERIENCE, creative.totalExperience)
+        }
+    }
+
+    @Test
+    fun replaysForcedLoginOnlyAfterAnOrdinaryDeathResetsExperience() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            val saved = fixture.records.saved
+            fixture.dead = true
+            fixture.disconnect()
+            assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.DEFAULT_GAMEMODE))
+            fixture.rejoin()
+
+            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertEquals(saved, fixture.records.saved)
+            fixture.resetOnRespawn()
+            assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))
+            assertEquals(saved, fixture.records.saved)
+            fixture.completeRespawn()
+
+            assertEquals(ProfileState(PlayerMode.ADVENTURE, true, false), fixture.state())
+            val survival = requireNotNull(fixture.records.saved).inactive.getValue(PlayerMode.SURVIVAL)
+            assertEquals(0, survival.totalExperience)
+            assertNull(fixture.records.saved?.transition)
+            assertFalse(fixture.records.quarantined)
+        }
+    }
+
+    @Test
+    fun recoversTheExperienceOfAnAliveLoginSavedBeforePostRespawn() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            fixture.disconnect()
+            fixture.resetOnRespawn()
+            fixture.protectedDeath = true
+            assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.DEFAULT_GAMEMODE))
+            fixture.rejoin()
+
+            assertEquals(ProfileState(PlayerMode.ADVENTURE, true, false), fixture.state())
+            val survival = requireNotNull(fixture.records.saved).inactive.getValue(PlayerMode.SURVIVAL)
+            assertEquals(INITIAL_LEVEL, survival.level)
+            assertEquals(INITIAL_EXPERIENCE, survival.totalExperience)
+            assertEquals(0.375f, survival.progress)
+            assertFalse(fixture.protectedDeath)
+            assertFalse(fixture.records.quarantined)
+        }
+    }
+
+    @Test
+    fun preservesCorruptProtectedDeathExperienceInQuarantine() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            val saved = fixture.records.saved
+            fixture.disconnect()
+            fixture.protectedDeath = true
+            fixture.protectedExperience = intArrayOf(INITIAL_LEVEL, Float.NaN.toRawBits(), INITIAL_EXPERIENCE)
+            fixture.rejoin()
+
+            assertEquals(saved, fixture.records.saved)
+            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertTrue(fixture.protectedDeath)
+            assertTrue(fixture.records.quarantined)
+            assertEquals(ProfileState(PlayerMode.SPECTATOR, false, true), fixture.state())
         }
     }
 
@@ -399,10 +468,13 @@ internal class ProfileModeListenerTest {
         var activeItem = false
         var dead = false
         var protectedDeath = false
+        var protectedExperience = intArrayOf(INITIAL_LEVEL, 0.375f.toRawBits(), INITIAL_EXPERIENCE)
         private val data =
             proxy(PersistentDataContainer::class.java) { method, _ ->
                 when (method) {
                     "has" -> protectedDeath
+                    "get" -> protectedExperience
+                    "remove" -> protectedDeath = false
                     else -> error("Unexpected PDC call: $method")
                 }
             }
@@ -458,6 +530,8 @@ internal class ProfileModeListenerTest {
                 }
             }
 
+        private val modes: ProfileModeListener
+
         init {
             val settings =
                 object : PluginSettings {
@@ -484,7 +558,7 @@ internal class ProfileModeListenerTest {
                 )
             PlayerMode.entries.map(ProfilePermissions::forMode).forEach(access::register)
 
-            val modes =
+            modes =
                 ProfileModeListener(profiles, settings, access, messages(), logger) { _, task ->
                     queue.addLast(task)
                 }
@@ -513,6 +587,18 @@ internal class ProfileModeListenerTest {
 
         fun runNextTick() {
             queue.removeFirst().invoke()
+        }
+
+        fun resetOnRespawn() {
+            profiles.beginRespawn(player)
+            dead = false
+            level = 0
+            experience = 0
+        }
+
+        fun completeRespawn() {
+            profiles.completeRespawn(player)
+            modes.onRespawnReady(player)
         }
 
         fun disconnect() {

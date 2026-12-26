@@ -32,7 +32,7 @@ internal class ProfileCoordinator(
     override fun state(playerId: UUID): ProfileState {
         val session = sessions[playerId] ?: return ProfileState(null, false, true)
         val actual = session.actualMode
-        val ready = session.status == Status.READY && session.activeMode == actual
+        val ready = session.status == Status.READY && session.activeMode == actual && !session.restoringRespawn
         return ProfileState(actual, ready && actual != ProfileMode.SPECTATOR, !ready)
     }
 
@@ -43,13 +43,26 @@ internal class ProfileCoordinator(
     ): Boolean = target == ProfileMode.SPECTATOR && spectatorRequests.remove(player)
 
     fun join(player: Player) {
-        val session = ProfileSession(player, records, logger, ::requestSpectator)
+        val session =
+            ProfileSession(player, records, logger) {
+                spectatorRequests.add(player)
+                try {
+                    player.gameMode = GameMode.SPECTATOR
+                } finally {
+                    spectatorRequests.remove(player)
+                }
+            }
         sessions.put(player.uniqueId, session)?.detached = true
         session.runOrQuarantine(Unit) {
+            if (!player.recoverInterruptedProfileRespawn()) {
+                session.quarantine("invalid protected death experience")
+                return@runOrQuarantine
+            }
+
             val reconciliation = ProfileReconciliation(session)
             when (val read = session.read()) {
                 ProfileRead.Missing -> reconciliation.bootstrap()
-                is ProfileRead.Valid -> reconciliation.reconcile(read.record, currentAttempt = false)
+                is ProfileRead.Valid -> reconciliation.join(read.record)
                 ProfileRead.Quarantined -> session.restrict(markerSaved = true)
                 else -> session.quarantine("read result ${read.javaClass.simpleName}")
             }
@@ -59,10 +72,30 @@ internal class ProfileCoordinator(
     fun quit(player: Player) {
         val session = sessionFor(player) ?: return
         try {
-            finish(player)
+            session.runOrQuarantine(Unit) {
+                if (player.recoverInterruptedProfileRespawn()) {
+                    finish(player)
+                } else {
+                    session.quarantine("invalid protected death experience")
+                }
+            }
         } finally {
             session.detached = true
             sessions.remove(player.uniqueId, session)
+        }
+    }
+
+    fun beginRespawn(player: Player) {
+        sessionFor(player)?.respawning = true
+    }
+
+    fun completeRespawn(player: Player) {
+        val session = sessionFor(player) ?: return
+        session.respawning = false
+        if (player.hasProtectedProfileDeath() && !player.isDead) {
+            session.quarantine("invalid protected death experience")
+        } else {
+            finish(player)
         }
     }
 
@@ -73,7 +106,7 @@ internal class ProfileCoordinator(
         val session = sessionFor(player) ?: return TransitionOutcome.PENDING
         return when {
             session.status == Status.QUARANTINED -> TransitionOutcome.QUARANTINED
-            session.status != Status.READY -> TransitionOutcome.PENDING
+            session.status != Status.READY || session.restoringRespawn || player.isDead -> TransitionOutcome.PENDING
             player.world.uid != request.world.value || !request.allowed() -> TransitionOutcome.DENIED
             else -> session.runOrQuarantine(TransitionOutcome.QUARANTINED) { begin(session, request.requested) }
         }
@@ -82,7 +115,7 @@ internal class ProfileCoordinator(
     /** Called after Paper applies a mode change, or before the player's quit save. */
     fun finish(player: Player) {
         val session = sessionFor(player) ?: return
-        if (session.status != Status.PENDING) {
+        if (session.status != Status.PENDING || session.restoringRespawn) {
             return
         }
 
@@ -150,15 +183,6 @@ internal class ProfileCoordinator(
         }
     }
 
-    private fun requestSpectator(player: Player) {
-        spectatorRequests.add(player)
-        try {
-            player.gameMode = GameMode.SPECTATOR
-        } finally {
-            spectatorRequests.remove(player)
-        }
-    }
-
     private fun sessionFor(player: Player): ProfileSession? {
         val session = sessions[player.uniqueId]
         return session?.takeIf { it.player === player }
@@ -169,6 +193,16 @@ private class ProfileReconciliation(
     private val session: ProfileSession,
 ) {
     private val live = session.live
+
+    fun join(record: ProfileRecord) {
+        if (session.restoringRespawn && record.quarantine == null &&
+            session.actualMode == record.transition?.target
+        ) {
+            session.status = Status.PENDING
+        } else {
+            reconcile(record, currentAttempt = false)
+        }
+    }
 
     fun bootstrap() {
         val mode = session.actualMode
@@ -275,6 +309,9 @@ private class ProfileReconciliation(
         if (transition.source != ProfileMode.SPECTATOR) {
             live.clearEffects()
         }
+        if (session.deferUntilRespawn()) {
+            return false
+        }
 
         val target = transition.targetSnapshot
         val confirmed = live.matches(target, live.decode(target)) && session.actualMode == transition.target
@@ -303,9 +340,10 @@ private class ProfileReconciliation(
 
         session.player.closeInventory()
         // A close listener can disconnect this player. The next join reconciles the journal.
-        val expectedMode = session.actualMode == transition.target
-        val canApply = !session.detached && expectedMode && inventoryMatches(transition)
-        if (!canApply && !session.detached) {
+        val deferred = session.deferUntilRespawn()
+        val stillInTarget = !session.detached && session.actualMode == transition.target
+        val canApply = !deferred && stillInTarget && inventoryMatches(transition)
+        if (!canApply && !session.detached && !deferred) {
             session.quarantine("inventory close changed data during transition ${transition.description()}")
         }
 
@@ -329,7 +367,7 @@ private class ProfileSession(
     val player: Player,
     private val records: PlayerProfiles,
     private val logger: Logger,
-    private val requestSpectator: (Player) -> Unit,
+    private val requestSpectator: () -> Unit,
 ) {
     val live = LiveProfile(player)
     val actualMode: ProfileMode
@@ -339,6 +377,15 @@ private class ProfileSession(
     var activeMode: ProfileMode? = null
         private set
     var detached = false
+    var respawning = false
+    val restoringRespawn: Boolean
+        get() = respawning || player.hasProtectedProfileDeath()
+
+    fun deferUntilRespawn(): Boolean {
+        if (!restoringRespawn) return false
+        status = Status.PENDING
+        return true
+    }
 
     fun read(): ProfileRead = records.read(player.uniqueId)
 
@@ -393,7 +440,7 @@ private class ProfileSession(
         status = Status.QUARANTINED
         player.clearActiveItem()
         if (markerSaved && actualMode != ProfileMode.SPECTATOR) {
-            requestSpectator(player)
+            requestSpectator()
         }
     }
 }
