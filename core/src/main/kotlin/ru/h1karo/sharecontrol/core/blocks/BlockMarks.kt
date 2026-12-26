@@ -74,6 +74,8 @@ sealed interface ClearBlockMarkResult {
 
     data object MaterialMismatch : ClearBlockMarkResult
 
+    data object RequiresBatch : ClearBlockMarkResult
+
     data object Unavailable : ClearBlockMarkResult
 }
 

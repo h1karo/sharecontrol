@@ -30,6 +30,7 @@ Place eligible stone in Creative next to natural stone and diamond ore. Inspect 
 
 - Verify marks across chunk unload and a normal saved restart.
 - Exercise multipart blocks, replacement, supported explosions, and supported piston movement. Check every affected position and compare marked blocks with ordinary blocks in the same operation.
+- Try placing one Survival white bed with a diamond as its use remainder. Check that the player keeps the bed, receives no diamond and leaves both blocks and marks unchanged. Repeat with an ordinary bed and verify normal consumption.
 - A mark follows a supported movement only after the world operation succeeds. A cancelled or failed operation preserves the source state. If a mechanic can move, transform, or grant a resource from protected state and its mark behavior is not implemented, reject that affected operation before a world change or resource grant. Unrelated world actions continue normally.
 - Test chunk-boundary movement explicitly. If both chunks cannot be handled safely, the operation leaves the structure in place.
 
