@@ -4,23 +4,12 @@
 package ru.h1karo.sharecontrol.paper.event.entities
 
 import com.google.inject.Inject
-import io.papermc.paper.entity.Leashable
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
-import org.bukkit.Material
-import org.bukkit.entity.AbstractHorse
-import org.bukkit.entity.AbstractNautilus
-import org.bukkit.entity.AbstractVillager
-import org.bukkit.entity.Animals
-import org.bukkit.entity.ArmorStand
-import org.bukkit.entity.Boat
-import org.bukkit.entity.Camel
 import org.bukkit.entity.Entity
-import org.bukkit.entity.ItemFrame
-import org.bukkit.entity.Mannequin
-import org.bukkit.entity.Minecart
 import org.bukkit.entity.Player
 import org.bukkit.entity.Projectile
+import org.bukkit.entity.Vehicle
 import org.bukkit.event.Cancellable
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -33,9 +22,6 @@ import org.bukkit.event.player.PlayerArmorStandManipulateEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerShearEntityEvent
 import org.bukkit.event.vehicle.VehicleDamageEvent
-import org.bukkit.inventory.InventoryHolder
-import org.bukkit.inventory.ItemStack
-import org.bukkit.inventory.meta.SpawnEggMeta
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
 import ru.h1karo.sharecontrol.paper.event.restrictions.ProductionGuard
 
@@ -50,22 +36,7 @@ internal class EntityActions
             val target = event.rightClicked
             val player = event.player
             val item = player.inventory.getItem(event.hand)
-            if (deferInteraction(target, player, item)) {
-                return
-            }
-
-            val action =
-                when {
-                    target is ItemFrame -> ProductionAction.FRAME
-                    target is ArmorStand || target is Mannequin -> ProductionAction.EQUIPMENT
-                    target is Boat -> target.boatAction(item.type)
-                    item.type == Material.SHEARS -> ProductionAction.SHEAR
-                    item.type.name.endsWith("BUCKET") -> ProductionAction.BUCKET
-                    item.type.name.endsWith("_SPAWN_EGG") -> ProductionAction.SPAWN
-                    target is Animals && target.isBreedItem(item.type) -> ProductionAction.FEED
-                    else -> ProductionAction.INTERACT
-                }
-
+            val action = target.contactAction(player, item) ?: return
             guard.check(player, action, event)
         }
 
@@ -97,7 +68,7 @@ internal class EntityActions
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun board(event: EntityMountEvent) {
             val player = event.entity as? Player ?: return
-            if (event.mount is Boat) {
+            if (event.mount is Vehicle) {
                 guard.check(player, ProductionAction.INTERACT, event)
             }
         }
@@ -121,61 +92,3 @@ internal class EntityActions
             }
         }
     }
-
-private fun deferInteraction(
-    target: Entity,
-    player: Player,
-    item: ItemStack,
-): Boolean =
-    when {
-        target is Minecart -> target is InventoryHolder
-        target.hasLeashAction(player, item.type) -> false
-        // Incoming leads are visible only at the unleash event. Boarding has its own mount event.
-        target is Boat -> item.type == Material.SHEARS || target.opensStorage(player)
-        item.hasMobAction(target) -> false
-        else -> target.offersMenu(player.isSneaking)
-    }
-
-private fun Entity.offersMenu(sneaking: Boolean): Boolean =
-    when (this) {
-        is AbstractVillager -> isAdult
-        is Player -> true
-        is Camel -> isAdult && sneaking
-        is AbstractHorse -> isAdult && isTamed && passengers.isEmpty() && sneaking
-        is AbstractNautilus -> isAdult && isTamed && sneaking
-        else -> false
-    }
-
-private fun Boat.opensStorage(player: Player): Boolean =
-    this is InventoryHolder && (player.isSneaking || passengers.isNotEmpty() || isUnderWater)
-
-// A bucket or idle shears cannot replace the permission for boarding.
-private fun Boat.boatAction(item: Material): ProductionAction =
-    if (item == Material.SHEARS && isLeashed) ProductionAction.SHEAR else ProductionAction.INTERACT
-
-private fun ItemStack.hasMobAction(target: Entity): Boolean {
-    if (!type.name.endsWith("_SPAWN_EGG")) {
-        return type == Material.NAME_TAG && itemMeta.hasCustomName()
-    }
-
-    val custom = (itemMeta as? SpawnEggMeta)?.customSpawnedType
-    return custom?.let { it == target.type } ?: (type.name == "${target.type.name}_SPAWN_EGG")
-}
-
-private fun Entity.hasLeashAction(
-    player: Player,
-    item: Material,
-): Boolean {
-    if (this !is Leashable) {
-        return false
-    }
-
-    // Incoming connections are checked individually by PlayerUnleashEntityEvent.
-    val holder = if (isLeashed) leashHolder else null
-    return when {
-        holder == player -> true
-        item == Material.LEAD -> holder !is Player
-        item == Material.SHEARS -> holder != null
-        else -> false
-    }
-}

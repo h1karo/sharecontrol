@@ -16,6 +16,7 @@ import org.bukkit.block.data.type.ChiseledBookshelf
 import org.bukkit.block.data.type.Jukebox
 import org.bukkit.block.data.type.Lectern
 import org.bukkit.block.data.type.RespawnAnchor
+import org.bukkit.entity.LeashHitch
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
@@ -55,40 +56,39 @@ internal class ItemActions
             val held = event.heldMaterials()
             val rules = settings.current.resolve(event.player.world.name)
             val items = held.filterNot { it.isAir || rules.reviewedPlacement(it.key.key) }
-            val input = event.clickedBlock?.takeIf { !event.bypassesBlock() && it.takesInput(items) }
-            val direct = input != null
             val denied = Event.Result.DENY
-            if (event.useItemInHand() == denied && (!direct || event.useInteractedBlock() == denied)) {
+            val player = event.player
+            val target = event.clickedBlock
+            val block = target?.takeIf { event.useInteractedBlock() != denied && !event.bypassesBlock() }
+            val actions = block?.activation(items).orEmpty()
+            if (block != null && actions.isNotEmpty() && !allowBlock(player, block, actions)) {
+                event.setUseInteractedBlock(denied)
+                event.setUseItemInHand(denied)
                 return
             }
 
-            val player = event.player
-            val actions = actions(items, direct)
-            val blockAllowed = event.useInteractedBlock() != denied && event.clickedBlock != null
-            val mayOpen = !direct && blockAllowed && !player.isSneaking
-            val authorized = actions.all { guard.allowed(player, it, silent = mayOpen) }
-            if (!authorized || (input != null && !origins.ordinary(input))) {
-                // A GUI may still open. Pots, campfires and similar blocks handle the item in block use itself.
+            // Paper still runs block interaction when only item use is denied.
+            val fallback = items.map(::itemAction).toSet() - actions
+            val silent = actions.isNotEmpty() || (fallback.isNotEmpty() && block?.opensMenu() == true)
+            if (event.useItemInHand() != denied && !fallback.all { guard.allowed(player, it, silent) }) {
                 event.setUseItemInHand(denied)
-                if (direct) {
-                    event.setUseInteractedBlock(denied)
-                }
+            }
+
+            if (event.useItemInHand() != denied && target != null && !origins.canUseOn(target, items)) {
+                event.setUseItemInHand(denied)
             }
         }
 
-        private fun actions(
-            items: List<Material>,
-            direct: Boolean,
-        ): Set<ProductionAction> =
-            if (items.isEmpty() && direct) {
-                setOf(ProductionAction.ITEM)
-            } else {
-                items.map(::itemAction).toSet()
-            }
+        private fun allowBlock(
+            player: Player,
+            block: Block,
+            actions: Set<ProductionAction>,
+        ): Boolean = actions.all { guard.allowed(player, it) } && origins.ordinary(block)
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun fill(event: PlayerBucketFillEvent) {
-            if (!guard.allowed(event.player, ProductionAction.BUCKET) || !origins.ordinary(event.block)) {
+            val milk = event.itemStack?.type == Material.MILK_BUCKET
+            if (!guard.allowed(event.player, ProductionAction.BUCKET) || (!milk && !origins.ordinary(event.block))) {
                 event.isCancelled = true
             }
         }
@@ -113,7 +113,10 @@ internal class ItemActions
         fun place(event: EntityPlaceEvent) = guard.check(event.player, ProductionAction.SPAWN, event)
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        fun hang(event: HangingPlaceEvent) = guard.check(event.player, ProductionAction.SPAWN, event)
+        fun hang(event: HangingPlaceEvent) {
+            val action = if (event.entity is LeashHitch) ProductionAction.INTERACT else ProductionAction.SPAWN
+            guard.check(event.player, action, event)
+        }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun shear(event: PlayerShearBlockEvent) = guard.check(event.player, ProductionAction.SHEAR, event)
@@ -140,6 +143,7 @@ internal fun itemAction(material: Material): ProductionAction =
         material == Material.BONE_MEAL -> ProductionAction.FERTILIZE
         material == Material.FISHING_ROD -> ProductionAction.FISH
         material == Material.SHEARS -> ProductionAction.SHEAR
+        material == Material.LEAD -> ProductionAction.INTERACT
         material.name.endsWith("_SPAWN_EGG") || material in spawnItems -> ProductionAction.SPAWN
         material.name.endsWith("BOAT") || material.name.endsWith("RAFT") -> ProductionAction.SPAWN
         material.name.endsWith("MINECART") -> ProductionAction.SPAWN
@@ -178,12 +182,65 @@ private fun PlayerInteractEvent.bypassesBlock(): Boolean {
     return player.isSneaking && hasItem
 }
 
-private fun Block.takesInput(items: List<Material>): Boolean =
-    when {
-        type == Material.LECTERN -> !(blockData as Lectern).hasBook() && items.any(Tag.ITEMS_LECTERN_BOOKS::isTagged)
-        items.isEmpty() -> activatesWithoutSpecialItem()
-        else -> type in directInputs || hasDirectInputVariant()
+private fun Block.activation(items: List<Material>): Set<ProductionAction> {
+    if (items.isEmpty()) {
+        return if (activatesWithoutSpecialItem()) setOf(ProductionAction.ITEM) else emptySet()
     }
+
+    return items.mapNotNull(::activationWith).toSet()
+}
+
+private fun Block.activationWith(item: Material): ProductionAction? =
+    when {
+        type == Material.LECTERN -> ProductionAction.ITEM.takeIf { acceptsBook(item) }
+        item == Material.LEAD && Tag.FENCES.isTagged(type) -> ProductionAction.INTERACT
+        Tag.ALL_SIGNS.isTagged(type) && item.isSignApplicator() -> ProductionAction.ITEM
+        type == Material.SWEET_BERRY_BUSH && item == Material.BONE_MEAL -> ripeHarvest()
+        type == Material.COPPER_GOLEM_STATUE && Tag.ITEMS_AXES.isTagged(item) -> ProductionAction.SPAWN
+        type == Material.DECORATED_POT -> directAction(type, item)
+        activatesWithoutSpecialItem() -> ProductionAction.ITEM
+        else -> directAction(type, item)
+    }
+
+private fun Block.acceptsBook(item: Material): Boolean {
+    val empty = !(blockData as Lectern).hasBook()
+    return empty && Tag.ITEMS_LECTERN_BOOKS.isTagged(item)
+}
+
+private fun Material.isSignApplicator(): Boolean =
+    when (this) {
+        Material.HONEYCOMB, Material.INK_SAC, Material.GLOW_INK_SAC -> true
+        else -> Tag.ITEMS_DYES.isTagged(this)
+    }
+
+private fun Block.ripeHarvest(): ProductionAction? {
+    val bush = blockData as Ageable
+    return ProductionAction.ITEM.takeIf { bush.age == bush.maximumAge }
+}
+
+internal fun directAction(
+    block: Material,
+    item: Material,
+): ProductionAction? =
+    when {
+        block in cauldrons && itemAction(item) == ProductionAction.BUCKET -> ProductionAction.BUCKET
+        block == Material.DECORATED_POT -> ProductionAction.ITEM
+        block in shearTargets && item == Material.SHEARS -> ProductionAction.SHEAR
+        block in spawners && item.name.endsWith("_SPAWN_EGG") -> ProductionAction.SPAWN
+        block in directInputs && itemAction(item) == ProductionAction.ITEM -> ProductionAction.ITEM
+        else -> null
+    }
+
+private val cauldrons =
+    setOf(
+        Material.CAULDRON,
+        Material.WATER_CAULDRON,
+        Material.LAVA_CAULDRON,
+        Material.POWDER_SNOW_CAULDRON,
+    )
+
+private val shearTargets = setOf(Material.BEEHIVE, Material.BEE_NEST, Material.PUMPKIN)
+private val spawners = setOf(Material.SPAWNER, Material.TRIAL_SPAWNER)
 
 // A reviewed block can go into a pot or shelf. Other targets can release an item even with an empty hand.
 private fun Block.activatesWithoutSpecialItem(): Boolean =
