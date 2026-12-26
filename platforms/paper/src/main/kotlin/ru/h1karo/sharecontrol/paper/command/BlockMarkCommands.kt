@@ -6,6 +6,7 @@ package ru.h1karo.sharecontrol.paper.command
 import com.google.inject.Inject
 import com.google.inject.Singleton
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
@@ -15,9 +16,7 @@ import ru.h1karo.sharecontrol.core.blocks.ClearBlockMark
 import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
 import ru.h1karo.sharecontrol.core.blocks.SetBlockMark
-import ru.h1karo.sharecontrol.messages.CommandAuthorizer
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import java.util.logging.Logger
@@ -27,7 +26,6 @@ internal class BlockMarkCommands(
     private val marks: BlockMarks,
     private val settings: PluginSettings,
     private val pendingBlocks: PendingBlockLookup,
-    private val messages: MessageService,
     private val authorizer: CommandAuthorizer,
     private val logger: Logger,
 ) {
@@ -36,10 +34,9 @@ internal class BlockMarkCommands(
         marks: BlockMarks,
         settings: PluginSettings,
         pendingBlocks: PendingBlockLookup,
-        messages: MessageService,
         authorizer: CommandAuthorizer,
         plugin: JavaPlugin,
-    ) : this(marks, settings, pendingBlocks, messages, authorizer, plugin.logger)
+    ) : this(marks, settings, pendingBlocks, authorizer, plugin.logger)
 
     private val inspectBlockMark = InspectBlockMark(marks)
     private val clearBlockMark = ClearBlockMark(marks)
@@ -53,7 +50,7 @@ internal class BlockMarkCommands(
             val permission = command.permission.node
             authorizer.authorize(context, permission, BlockMarkMessages.denied(permission)) {
                 val target = (context as BlockCommandContext).findBlockTarget()
-                context.reply(messages.render(response(command, target), context.locale).text)
+                context.reply(response(command, target))
             }
             true
         }

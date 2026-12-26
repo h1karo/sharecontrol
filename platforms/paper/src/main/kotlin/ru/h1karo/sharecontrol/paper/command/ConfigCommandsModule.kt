@@ -7,14 +7,13 @@ import com.google.inject.AbstractModule
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.multibindings.ProvidesIntoMap
 import com.google.inject.multibindings.StringMapKey
+import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.PermissionSender
-import ru.h1karo.sharecontrol.messages.CommandAuthorizer
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.config.ReloadResult
 
@@ -34,7 +33,6 @@ internal class ConfigCommandsModule : AbstractModule() {
     @StringMapKey("reload")
     fun reload(
         configuration: PaperConfiguration,
-        messages: MessageService,
         authorizer: CommandAuthorizer,
     ): CommandBranch =
         CommandBranch { context, arguments ->
@@ -44,7 +42,7 @@ internal class ConfigCommandsModule : AbstractModule() {
 
             authorizer.authorize(context, RELOAD.node, BaseMessages.denied()) {
                 val reply = reloadReply(configuration.reload())
-                context.reply(messages.render(reply, context.locale).text)
+                context.reply(reply)
             }
             true
         }

@@ -18,8 +18,11 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
+import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
@@ -75,13 +78,14 @@ internal class UpdatesModuleTest {
             }
         val injector = createInjector(service = service, environment = environment)
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
-        val context = TestCommandContext(locale = Locale.forLanguageTag("ru"), permitted = false)
+        val messages = injector.getInstance(MessageService::class.java)
+        val context = TestCommandContext(messages, locale = Locale.forLanguageTag("ru"), permitted = false)
 
         try {
             assertTrue(command.execute(context, listOf("check")))
             assertEquals(
-                "[ShareControl] §cНедостаточно прав. Требуется " +
-                    "§f${UpdateCheckCommand.PERMISSION}§c.",
+                "[ShareControl] Недостаточно прав. Требуется " +
+                    "${UpdateCheckCommand.PERMISSION}.",
                 context.replies.single(),
             )
             assertEquals(listOf(UpdateCheckCommand.PERMISSION), context.checkedPermissions)
@@ -123,7 +127,7 @@ internal class UpdatesModuleTest {
             )
         val runtime = injector.getInstance(PluginRuntime::class.java)
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
-        val context = TestCommandContext()
+        val context = TestCommandContext(injector.getInstance(MessageService::class.java))
 
         try {
             runtime.start()
@@ -135,7 +139,7 @@ internal class UpdatesModuleTest {
             finishLookup.countDown()
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
             assertEquals(
-                "§7Installed ShareControl §94.0.0§7 is current for this server.",
+                "Installed ShareControl 4.0.0 is current for this server.",
                 context.replies.single(),
             )
             assertTrue(logHandler.logged.await(5, TimeUnit.SECONDS))
@@ -182,7 +186,7 @@ internal class UpdatesModuleTest {
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
 
         try {
-            val context = TestCommandContext()
+            val context = TestCommandContext(injector.getInstance(MessageService::class.java))
             command.execute(context, listOf("check"))
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
 
@@ -224,7 +228,7 @@ internal class UpdatesModuleTest {
     ) = Guice
         .createInjector(
             Modules
-                .override(RuntimeModule(), UpdatesModule(), MessagesModule())
+                .override(CommandsModule(), RuntimeModule(), UpdatesModule(), MessagesModule())
                 .with(
                     object : AbstractModule() {
                         @Provides
@@ -273,7 +277,8 @@ internal class UpdatesModuleTest {
     }
 
     private class TestCommandContext(
-        override val locale: Locale = Locale.ENGLISH,
+        private val messages: MessageService,
+        private val locale: Locale = Locale.ENGLISH,
         private val permitted: Boolean = true,
     ) : CommandContext {
         val replies = mutableListOf<String>()
@@ -285,8 +290,8 @@ internal class UpdatesModuleTest {
             return permitted
         }
 
-        override fun reply(message: String) {
-            replies += message
+        override fun reply(message: Message) {
+            replies += messages.resolve(message, locale).plainText()
             replyLatch.countDown()
         }
     }

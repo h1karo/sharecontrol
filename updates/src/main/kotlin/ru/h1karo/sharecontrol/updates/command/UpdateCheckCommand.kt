@@ -4,10 +4,9 @@
 package ru.h1karo.sharecontrol.updates.command
 
 import com.google.inject.Inject
+import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.messages.CommandAuthorizer
-import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
@@ -21,7 +20,6 @@ internal class UpdateCheckCommand
     constructor(
         private val environment: UpdateEnvironment,
         private val service: UpdateCheckService,
-        private val messages: MessageService,
         private val authorizer: CommandAuthorizer,
     ) : CommandBranch {
         override fun execute(
@@ -29,7 +27,7 @@ internal class UpdateCheckCommand
             arguments: List<String>,
         ): Boolean {
             if (!isCheckCommand(arguments)) {
-                context.reply(messages.render(updateMessage(USAGE), context.locale).text)
+                context.reply(updateMessage(USAGE))
                 return true
             }
 
@@ -49,15 +47,14 @@ internal class UpdateCheckCommand
             input: SelectionInput?,
         ) {
             if (input == null) {
-                context.reply(messages.render(updateMessage(ENVIRONMENT_UNAVAILABLE), context.locale).text)
+                context.reply(updateMessage(ENVIRONMENT_UNAVAILABLE))
                 return
             }
 
             service
                 .check(input)
                 .thenAccept { result ->
-                    val message = updateResultMessage(input, result)
-                    context.replyLocalized { locale -> messages.render(message, locale).text }
+                    context.reply(updateResultMessage(input, result))
                 }
         }
 

@@ -143,7 +143,7 @@ internal class ShareControlStartupTest {
                 ): CommandBranch {
                     probe.events += "assemble"
                     assertEquals(Locale.forLanguageTag("ru-RU"), settings.current.locales.console)
-                    messages.render(BaseMessages.help(), Locale.CANADA_FRENCH)
+                    messages.resolve(BaseMessages.help(), Locale.CANADA_FRENCH)
                     check(!failCommand) { "command branch construction failed" }
                     return CommandBranch { _, _ -> true }
                 }

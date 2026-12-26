@@ -7,14 +7,13 @@ import com.google.inject.AbstractModule
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.multibindings.ProvidesIntoMap
 import com.google.inject.multibindings.StringMapKey
+import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.PermissionSender
-import ru.h1karo.sharecontrol.messages.CommandAuthorizer
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.messages.MessageService
 
 internal class BaseCommandsModule(
     private val installedVersion: () -> String,
@@ -32,21 +31,15 @@ internal class BaseCommandsModule(
 
     @ProvidesIntoMap
     @StringMapKey("help")
-    fun help(
-        messages: MessageService,
-        authorizer: CommandAuthorizer,
-    ): CommandBranch = replyBranch(HELP, messages, authorizer, BaseMessages::help)
+    fun help(authorizer: CommandAuthorizer): CommandBranch = replyBranch(HELP, authorizer, BaseMessages::help)
 
     @ProvidesIntoMap
     @StringMapKey("version")
-    fun version(
-        messages: MessageService,
-        authorizer: CommandAuthorizer,
-    ): CommandBranch = replyBranch(VERSION, messages, authorizer) { BaseMessages.version(installedVersion()) }
+    fun version(authorizer: CommandAuthorizer): CommandBranch =
+        replyBranch(VERSION, authorizer) { BaseMessages.version(installedVersion()) }
 
     private fun replyBranch(
         action: ActionPermission,
-        messages: MessageService,
         authorizer: CommandAuthorizer,
         message: () -> Message,
     ): CommandBranch =
@@ -56,7 +49,7 @@ internal class BaseCommandsModule(
             }
 
             authorizer.authorize(context, action.node, BaseMessages.denied()) {
-                context.reply(messages.render(message(), context.locale).text)
+                context.reply(message())
             }
             true
         }

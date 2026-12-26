@@ -22,12 +22,14 @@ import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.delivery.broadcastMessage
+import ru.h1karo.sharecontrol.paper.delivery.component
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.lang.reflect.Proxy
 import java.util.Locale
@@ -43,7 +45,8 @@ internal class BaseCommandsModuleTest {
                 "3.0.0-dev"
             }
         val root = injector.getInstance(RootCommand::class.java)
-        val context = RecordingContext(Locale.forLanguageTag("ru-RU"), BaseCommandsModule.HELP.node)
+        val messages = injector.getInstance(MessageService::class.java)
+        val context = RecordingContext(messages, Locale.forLanguageTag("ru-RU"), BaseCommandsModule.HELP.node)
 
         assertTrue(root.execute(context, listOf("help")))
         assertTrue(root.execute(context, listOf("version")))
@@ -62,8 +65,10 @@ internal class BaseCommandsModuleTest {
 
     @Test
     fun versionGrantDoesNotAuthorizeHelpAndVersionIsLiteral() {
-        val root = injector { "&a<red>3.0.0\u00a7a{version}" }.getInstance(RootCommand::class.java)
-        val context = RecordingContext(Locale.CANADA, BaseCommandsModule.VERSION.node)
+        val injector = injector { "&a<red>3.0.0\u00a7a{version}" }
+        val root = injector.getInstance(RootCommand::class.java)
+        val messages = injector.getInstance(MessageService::class.java)
+        val context = RecordingContext(messages, Locale.CANADA, BaseCommandsModule.VERSION.node)
 
         assertTrue(root.execute(context, listOf("help")))
         assertTrue(root.execute(context, listOf("version")))
@@ -100,17 +105,17 @@ internal class BaseCommandsModuleTest {
                         "is not approved for Creative building.",
                 ),
             ),
-            englishPlayer.chat,
+            englishPlayer.chat.map { it.compact() },
         )
         val russianNotice =
             "[ShareControl] §cМатериал §6chest§c не разрешён " +
                 "для строительства в творческом режиме."
-        assertEquals(listOf(serializer.deserialize(russianNotice)), russianPlayer.chat)
+        assertEquals(listOf(serializer.deserialize(russianNotice)), russianPlayer.chat.map { it.compact() })
 
-        val russian = messages.render(RulesMessages.creativeMaterialDenied(disabled, "stone"), russianTag)
+        val russian = messages.resolve(RulesMessages.creativeMaterialDenied(disabled, "stone"), russianTag)
         assertEquals(
             "[ShareControl] §cВ этом мире нельзя использовать §6stone§c для строительства в творческом режиме.",
-            russian.text,
+            serializer.serialize(russian.component()),
         )
     }
 
@@ -161,15 +166,17 @@ internal class BaseCommandsModuleTest {
     }
 
     private class RecordingContext(
-        override val locale: Locale,
+        private val messages: MessageService,
+        private val locale: Locale,
         private val grant: String,
     ) : CommandContext {
         val replies = mutableListOf<String>()
 
         override fun hasPermission(permission: String): Boolean = permission == grant
 
-        override fun reply(message: String) {
-            replies += message
+        override fun reply(message: Message) {
+            val component = messages.resolve(message, locale).component()
+            replies += LegacyComponentSerializer.legacySection().serialize(component)
         }
     }
 }
