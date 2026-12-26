@@ -40,14 +40,14 @@ internal class MachineActions
     ) : Listener {
         @EventHandler(priority = EventPriority.MONITOR)
         fun validate(event: ItemTransportingEntityValidateTargetEvent) {
-            if (event.isAllowed && !origins.ordinary(event.block)) {
+            if (event.isAllowed && !origins.ordinaryTarget(event.block)) {
                 event.isAllowed = false
             }
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun sort(event: ItemTransportingEntitySortEvent) {
-            if (event.result != Event.Result.DENY && !origins.ordinary(event.containerInventory)) {
+            if (event.result != Event.Result.DENY && !origins.canSort(event.containerInventory)) {
                 event.result = Event.Result.DENY
             }
         }
@@ -100,7 +100,7 @@ internal class ProductionOrigins
     ) {
         fun canOutput(source: Block): Boolean {
             val target = output(source)
-            return target != null && ordinary(source) && acceptsOutput(target)
+            return target != null && ordinary(source) && ordinaryTarget(target)
         }
 
         private fun output(source: Block): Block? {
@@ -113,7 +113,20 @@ internal class ProductionOrigins
             return source.getRelative(facing)
         }
 
-        private fun acceptsOutput(target: Block): Boolean {
+        // Paper can wrap a compound container in a plain inventory with no holder.
+        // Its location identifies the first half. Require a live pair before trusting it.
+        fun canSort(inventory: Inventory): Boolean {
+            if (inventory is DoubleChestInventory || inventory.getHolder(false) != null) {
+                return ordinary(inventory)
+            }
+
+            val location = inventory.location?.takeIf { it.isWorldLoaded && it.isChunkLoaded }
+            val chest = location?.block?.getState(false) as? Chest
+            val pair = chest?.inventory as? DoubleChestInventory
+            return pair != null && inventory.size == pair.size && ordinary(pair)
+        }
+
+        fun ordinaryTarget(target: Block): Boolean {
             val loaded = target.world.isChunkLoaded(target.x shr CHUNK_SHIFT, target.z shr CHUNK_SHIFT)
             if (!loaded || !ordinary(target)) {
                 return false

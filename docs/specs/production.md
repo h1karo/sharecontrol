@@ -36,7 +36,7 @@ The source is a machine or container position, never a nearby player or the pers
 | Hopper | Check both inventories at transfer preparation and movement, including both halves of a double chest. Check the collecting hopper before taking an item entity. Ordinary items move once. |
 | Dispenser and dropper | Check the machine and facing position before dispensing. A bucket can empty and leave one empty bucket. A dropper can move one item into its output container. |
 | Crafter | Check the crafter and facing position before crafting, while ingredients are still present. An ordinary recipe may output into storage or the world. |
-| Item-transporting entity | Check the target during selection and the container during sorting. An ordinary container stays available. |
+| Item-transporting entity | Check both halves of a double chest during target selection and sorting. A copper golem may move items between ordinary pairs. A missing owner during sorting requires a location that resolves to a live double chest of the same size. |
 
 Storage vehicles have no block mark. Creative creation of a vehicle is denied at use. The checks apply to ordinary server event paths. Administrative grants, plugins writing inventory contents directly, external markets and servers suppressing the corresponding events are outside this contract.
 
