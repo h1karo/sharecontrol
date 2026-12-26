@@ -59,6 +59,7 @@ internal class ProfileModule : AbstractModule() {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList")
     fun provideModeListener(
         plugin: JavaPlugin,
         profiles: ProfileCoordinator,

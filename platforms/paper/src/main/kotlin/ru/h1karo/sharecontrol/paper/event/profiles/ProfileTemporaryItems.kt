@@ -76,7 +76,8 @@ internal class ProfileTemporaryItems
                         player.persistentDataContainer.set(saved.key, PersistentDataType.BYTE_ARRAY, saved.bytes)
                         if (saved.key != key || key == unassignedKey) {
                             plugin.logger.warning(
-                                "Temporary profile items for ${player.uniqueId}: requested $key, saved to ${saved.key}.",
+                                "Temporary profile items for ${player.uniqueId}: " +
+                                    "requested $key, saved to ${saved.key}.",
                             )
                         }
                     }
