@@ -52,9 +52,9 @@ internal class BlockOriginListener(
     @EventHandler(priority = EventPriority.MONITOR)
     fun afterSupportInteraction(event: EntityChangeBlockEvent) {
         val player = event.entity as? Player ?: return
-        val block = event.block
-        if (block.type == Material.REDSTONE_ORE || block.type == Material.DEEPSLATE_REDSTONE_ORE) {
-            multipart.bedUses.afterSupportInteraction(player, block)
+        // A listener can replace the clicked ore while cancelling its activation.
+        if (event.to == Material.REDSTONE_ORE || event.to == Material.DEEPSLATE_REDSTONE_ORE) {
+            multipart.bedUses.afterSupportInteraction(player, event.block)
         }
     }
 

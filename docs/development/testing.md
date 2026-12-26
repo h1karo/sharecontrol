@@ -214,6 +214,9 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   and then to 4 from a vibration receiver. After rollback verify two beds
   with limit 4. In a separate attempt select a slot with two diamonds from
   the ore callback and veto placement. Verify both beds and both diamonds.
+  Cancel ore activation and replace the ore with stone in the same callback.
+  Switch to a third slot during buildability. The new stone, both beds and
+  both diamonds must survive the placement veto.
   Repeat with a second slot change or the second component edit in an
   earlier `LOWEST` buildability callback. Contrast this with a switch made
   only at buildability and an independent diamond spend before placement
