@@ -9,6 +9,7 @@ import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.PistonMoveReaction
 import org.bukkit.block.TileState
+import org.bukkit.block.data.Directional
 import org.bukkit.block.data.type.Piston
 import org.bukkit.block.data.type.PistonHead
 import org.bukkit.block.data.type.TechnicalPiston
@@ -18,6 +19,7 @@ import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.BlockMovement
 import ru.h1karo.sharecontrol.core.blocks.BlockTransfer
+import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.PlanBlockMovement
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import java.util.IdentityHashMap
@@ -31,6 +33,7 @@ internal class PistonMovement(
     private val settings: PluginSettings,
     private val logger: Logger,
 ) {
+    private val supports = PistonSupports(batches, pending)
     private val attempts = IdentityHashMap<BlockPistonEvent, MovementIntent>()
 
     fun extending(
@@ -106,7 +109,7 @@ internal class PistonMovement(
             // The server can recompute connections, remove water or start a fall during animation.
             val marks = read.snapshot.marks
             val marked = marks.values.any { it != null }
-            if (marked && blocks.any { !stablePayload(it) }) {
+            if (!supports.safeMovement(blocks, affected, base, marked)) {
                 return null
             }
 
@@ -118,11 +121,11 @@ internal class PistonMovement(
             null
         }
 
-    private fun stablePayload(block: Block): Boolean {
-        // Paper pays for break-only entries before a deferred mark write can succeed.
-        return block.pistonMoveReaction != PistonMoveReaction.BREAK &&
-            block.type.isSolid && !block.type.hasGravity() && '[' !in block.blockData.asString
-    }
+    // A sticky head can disappear without a retract event. Check its supports before physics.
+    fun safeHead(
+        base: Block,
+        head: Block,
+    ): Boolean = supports.safeNeighbors(head, setOf(base, head), marked = false)
 
     private fun collectTransfers(
         event: BlockPistonEvent,
@@ -149,6 +152,99 @@ internal class PistonMovement(
             val supported = source.state !is TileState && !source.blockData.hasMultiplePositions()
             BlockTransfer(source.position(), target?.position(), supported)
         }
+}
+
+private class PistonSupports(
+    private val batches: BlockMarkBatches,
+    private val pending: PendingBlockLookup,
+) {
+    fun safeMovement(
+        blocks: List<Block>,
+        affected: Set<Block>,
+        base: Block,
+        marked: Boolean,
+    ): Boolean {
+        if (marked && blocks.any { !verifiedPayload(it) }) {
+            return false
+        }
+
+        // A disappearing support can drop a torch and a new solid neighbor can break a cactus.
+        // Neither the attachment nor the cactus needs to appear in the event list.
+        return affected.all { it == base || safeNeighbors(it, affected, marked) }
+    }
+
+    fun safeNeighbors(
+        source: Block,
+        affected: Set<Block>,
+        marked: Boolean,
+    ): Boolean {
+        val world = source.world
+        return faces.all { face ->
+            val x = source.x + face.modX
+            val y = source.y + face.modY
+            val z = source.z + face.modZ
+            when {
+                y !in world.minHeight until world.maxHeight -> true
+                !world.isChunkLoaded(x shr CHUNK_SHIFT, z shr CHUNK_SHIFT) -> false
+                else -> safeNeighbor(world.getBlockAt(x, y, z), face, affected, marked)
+            }
+        }
+    }
+
+    private fun safeNeighbor(
+        neighbor: Block,
+        face: BlockFace,
+        affected: Set<Block>,
+        marked: Boolean,
+    ): Boolean =
+        when {
+            neighbor in affected || neighbor.type.isAir || neighbor.type in actuators -> true
+            stableNeighbor(neighbor) || supportedElsewhere(neighbor, face) -> true
+            marked || pending.contains(neighbor.position()) || neighbor.blockData.hasMultiplePositions() -> false
+            else -> unmarked(neighbor)
+        }
+
+    // Even an ordinary support must not break a protected or unreadable attachment.
+    private fun unmarked(neighbor: Block): Boolean {
+        val position = neighbor.position()
+        val read = batches.readBatch(listOf(position)) as? BlockMarkBatchReadResult.Available ?: return false
+        return read.snapshot.marks.getValue(position) == null
+    }
+
+    private fun supportedElsewhere(
+        neighbor: Block,
+        face: BlockFace,
+    ): Boolean =
+        when (neighbor.type) {
+            Material.TORCH, Material.SOUL_TORCH, Material.REDSTONE_TORCH -> {
+                face != BlockFace.UP
+            }
+
+            Material.WALL_TORCH, Material.SOUL_WALL_TORCH, Material.REDSTONE_WALL_TORCH -> {
+                (neighbor.blockData as Directional).facing != face
+            }
+
+            else -> {
+                false
+            }
+        }
+
+    private fun verifiedPayload(block: Block): Boolean {
+        // Even a property-free block such as a sponge can change material during the move.
+        val material = CreativeBlockMaterial.fromKey(block.type.key.key)
+        return block.type == Material.DIRT || material?.multipart == false
+    }
+
+    private fun stableNeighbor(block: Block): Boolean {
+        val solid = block.pistonMoveReaction != PistonMoveReaction.BREAK && block.type.isSolid
+        return solid && !block.type.hasGravity() && '[' !in block.blockData.asString
+    }
+
+    private companion object {
+        const val CHUNK_SHIFT = 4
+        val faces = BlockFace.entries.filter { it.isCartesian }
+        val actuators = setOf(Material.PISTON, Material.STICKY_PISTON, Material.PISTON_HEAD, Material.MOVING_PISTON)
+    }
 }
 
 private class PistonMotion(

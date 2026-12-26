@@ -142,6 +142,21 @@ The ore supplies the positive XP control.
    Repeat at a chunk boundary, with an unreadable record and with an immovable payload.
    Try a marked chain with a waterlogged fence and verify it never starts.
    Count one torch from the ordinary break and none from the vetoed attempt.
+   Attach a wall torch to the side of extended stone and retract the sticky piston.
+   Check the event list, support, journal, drops and XP. An unmarked pull drops
+   one torch. Marked stone must stay put with its torch and yield nothing, even
+   when a listener would interrupt the mark transfer after dispatch.
+   Repeat with unmarked stone and a marked or unreadable attachment. Verify
+   both records and the support stay intact. Check a pressure plate above the
+   stone and an unloaded side chunk that must remain unloaded. A wall torch
+   attached to another support must survive without blocking the pull.
+   Attach a torch to an extended head. Test ordinary and sticky retraction
+   with no payload. Verify one drop for an ordinary torch and no retraction
+   or payout for a marked torch or one with an unknown record version.
+   Repeat with a torch added at HIGHEST during sticky physics. Place a cactus
+   beside an empty destination and verify that a marked push cannot break it.
+   Put a dry sponge in a marked row with water beside its destination and
+   verify that the row stays in place.
    Save and unload the chunk, reload it and restart. During another push replace a
    destination before settlement. Verify the journal and old records survive restart.
    Cut power immediately after reloading the incomplete chain and check that the

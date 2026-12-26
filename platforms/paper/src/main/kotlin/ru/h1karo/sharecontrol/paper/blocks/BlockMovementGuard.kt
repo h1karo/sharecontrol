@@ -49,7 +49,11 @@ internal class BlockMovementGuard(
     @EventHandler(priority = EventPriority.MONITOR)
     fun finishPistonPhysicsDispatch(event: BlockPhysicsEvent) {
         val piston = extendedStickyPiston(event) ?: return
-        veto.finish(event) { permitsPistonPhysics(event.block, piston) }
+        // A later listener can attach a protected block after the initial physics decision.
+        val allowed = !event.isCancelled && permitsPistonPhysics(event.block, piston)
+        if (veto.finish(event) { allowed } && !allowed) {
+            event.isCancelled = true
+        }
     }
 
     private fun extendedStickyPiston(event: BlockPhysicsEvent): Piston? {
@@ -72,7 +76,7 @@ internal class BlockMovementGuard(
         }
 
         val sameChunk = chunkPosition(block.position()) == chunkPosition(head.position())
-        return sameChunk && !shouldCancel(listOf(block, head))
+        return sameChunk && !shouldCancel(listOf(block, head)) && movement.safeHead(block, head)
     }
 
     @EventHandler(priority = EventPriority.LOWEST)

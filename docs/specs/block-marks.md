@@ -75,9 +75,23 @@ block with a sticky head. Each mark keeps its builder and revision. The base, he
 sources, destinations and blocks broken in place must fit in one loaded chunk.
 A push can break a torch in place only if the entire operation is unmarked.
 Paper can drop the torch before ShareControl can confirm a mark transfer, so a
-break anywhere in a marked chain stops the push. A marked chain can carry solid blocks without
-gravity or block properties. A fence, for example, can change its connections
-during movement and prevents the push. Multipart or block-entity payloads,
+break anywhere in a marked chain stops the push. A marked chain can carry the
+reviewed single-block building materials and ordinary dirt. A sponge can change
+material at its destination and a fence can change its connections
+during movement. Either stops the push. Paper can also drop a wall torch when its
+support moves, even if the torch is absent from the movement list. Each face of
+a carried block in a marked chain must therefore border another affected position,
+air, a piston component or a loaded solid block without gravity, break reaction or
+block properties. Floor and wall torches attached to a different support
+can stay beside the moving block. This conservative check can also stop moves beside unrelated
+stateful blocks. For ordinary pushes and pulls an adjacent potential attachment
+must be readable, unmarked, independent and free of pending edits. An unloaded
+neighbor across a chunk edge stops the movement without loading that chunk.
+The check covers the six direct neighbors of each source, destination and
+piston head, including sticky retraction without an event. A new solid neighbor
+can break a cactus beside an otherwise empty destination. The check does not
+trace distant changes through redstone or other physics updates.
+Multipart or block-entity payloads,
 conflicting records and pending edits stop the whole chain. Neither the mining policy
 nor a nearby player's bypass changes these decisions.
 
