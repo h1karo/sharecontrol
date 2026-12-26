@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.messages.LocaleMode
+import ru.h1karo.sharecontrol.messages.LocaleSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigException
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.config.WorldPolicySnapshot
@@ -45,7 +47,7 @@ internal class WorldPolicyConfigReaderTest {
         assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, snapshot.resolve("MINIGAME").markedBlockBreak)
         assertEquals(setOf(CreativeBlockMaterial.STONE), snapshot.resolve("minigame").creativeMaterials)
         assertTrue(snapshot.creativeAdmissionEnabled)
-        assertEquals(Locale.ENGLISH, snapshot.serverLocale)
+        assertEquals(ENGLISH_AUTO, snapshot.locales)
 
         assertThrows(UnsupportedOperationException::class.java) {
             (snapshot.worldOverrides as MutableMap)["another"] = snapshot.defaults
@@ -72,31 +74,38 @@ internal class WorldPolicyConfigReaderTest {
             snapshot.defaults.creativeMaterials,
         )
         assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.defaults.markedBlockBreak)
-        assertEquals(Locale.ENGLISH, snapshot.serverLocale)
+        assertEquals(ENGLISH_AUTO, snapshot.locales)
     }
 
     @Test
-    fun serverLocaleAcceptsRegionalTagsAndReportsMalformedValues() {
-        fun settings(locale: String): String =
+    fun localeSettingsAcceptRegionalTagsAndReportMalformedValues() {
+        fun settings(
+            console: String,
+            default: String = "en",
+            mode: String = "auto",
+        ): String =
             """
             config-version: 1
             defaults: {}
             worlds: {}
-            server-locale: $locale
+            locale:
+              console: $console
+              default: $default
+              mode: $mode
             """.trimIndent()
 
-        val russian = reader.read(settings("ru_RU"))
-        val bareNorwegian = reader.read(settings("no"))
-        val quotedNorwegian = reader.read(settings("'no'"))
-
-        assertEquals(Locale.forLanguageTag("ru-RU"), russian.serverLocale)
-        assertEquals(Locale.forLanguageTag("no"), bareNorwegian.serverLocale)
-        assertEquals(Locale.forLanguageTag("no"), quotedNorwegian.serverLocale)
-        assertEquals("server-locale", assertInvalid(settings("ru--RU")).path)
-        assertEquals("server-locale", assertInvalid(settings("42")).path)
-        assertEquals("server-locale", assertInvalid(settings("!!bool no")).path)
-        assertEquals("server-locale", assertInvalid(settings("true")).path)
-        assertEquals("server-locale", assertInvalid(settings("false")).path)
+        val forced = reader.read(settings(console = "ru_RU", default = "no", mode = "force"))
+        val norwegian = Locale.forLanguageTag("no")
+        assertEquals(LocaleSettings(Locale.forLanguageTag("ru-RU"), norwegian, LocaleMode.FORCE), forced.locales)
+        assertEquals(norwegian, reader.read(settings("'no'")).locales.console)
+        assertEquals(norwegian, reader.read(settings("no")).locales.console)
+        assertEquals("locale.console", assertInvalid(settings("ru--RU")).path)
+        assertEquals("locale.console", assertInvalid(settings("42")).path)
+        assertEquals("locale.console", assertInvalid(settings("!!bool no")).path)
+        assertEquals("locale.console", assertInvalid(settings("true")).path)
+        assertEquals("locale.default", assertInvalid(settings(console = "en", default = "false")).path)
+        assertEquals("locale.mode", assertInvalid(settings(console = "en", mode = "forced")).path)
+        assertEquals("locale.mode", assertInvalid(settings(console = "en", mode = "null")).path)
     }
 
     @Test
@@ -326,4 +335,8 @@ internal class WorldPolicyConfigReaderTest {
 
     private fun assertInvalid(yaml: String): WorldPolicyConfigException =
         assertThrows(WorldPolicyConfigException::class.java) { reader.read(yaml) }
+
+    private companion object {
+        val ENGLISH_AUTO = LocaleSettings(console = Locale.ENGLISH, default = Locale.ENGLISH, mode = LocaleMode.AUTO)
+    }
 }

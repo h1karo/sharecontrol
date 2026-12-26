@@ -6,32 +6,44 @@ package ru.h1karo.sharecontrol.updates.guice
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
 import com.google.inject.Key
+import com.google.inject.Provides
+import com.google.inject.Singleton
 import com.google.inject.TypeLiteral
 import com.google.inject.name.Names
 import com.google.inject.util.Modules
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.messages.MessageLocaleProvider
-import ru.h1karo.sharecontrol.messages.MessagesLifecycle
+import ru.h1karo.sharecontrol.command.CommandsModule
+import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.messages.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.MessageCause
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
+import ru.h1karo.sharecontrol.updates.Artifact
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
 import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.SelectionResult
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
+import ru.h1karo.sharecontrol.updates.UpdatePlatform
+import ru.h1karo.sharecontrol.updates.UpdateSettings
 import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Handler
@@ -71,15 +83,15 @@ internal class UpdatesModuleTest {
                 INPUT
             }
         val injector = createInjector(service = service, environment = environment)
-        injector.getInstance(MessagesLifecycle::class.java).start()
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
-        val context = TestCommandContext(locale = Locale.forLanguageTag("ru"), permitted = false)
+        val messages = injector.getInstance(MessageService::class.java)
+        val context = TestCommandContext(messages, locale = Locale.forLanguageTag("ru"), permitted = false)
 
         try {
             assertTrue(command.execute(context, listOf("check")))
             assertEquals(
-                "[ShareControl] §cНедостаточно прав. Требуется " +
-                    "§f${UpdateCheckCommand.PERMISSION}§c.",
+                "[ShareControl] Недостаточно прав. Требуется " +
+                    "${UpdateCheckCommand.PERMISSION}.",
                 context.replies.single(),
             )
             assertEquals(listOf(UpdateCheckCommand.PERMISSION), context.checkedPermissions)
@@ -112,10 +124,16 @@ internal class UpdatesModuleTest {
             }
         val logHandler = RecordingHandler()
         val logger = testLogger(logHandler)
-        val injector = createInjector(service = service, environment = environment, logger = logger)
+        val injector =
+            createInjector(
+                service = service,
+                environment = environment,
+                logger = logger,
+                consoleLocale = Locale.forLanguageTag("ru"),
+            )
         val runtime = injector.getInstance(PluginRuntime::class.java)
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
-        val context = TestCommandContext()
+        val context = TestCommandContext(injector.getInstance(MessageService::class.java))
 
         try {
             runtime.start()
@@ -127,12 +145,12 @@ internal class UpdatesModuleTest {
             finishLookup.countDown()
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
             assertEquals(
-                "§7Installed ShareControl §94.0.0§7 is current for this server.",
+                "Installed ShareControl 4.0.0 is current for this server.",
                 context.replies.single(),
             )
             assertTrue(logHandler.logged.await(5, TimeUnit.SECONDS))
             assertEquals(
-                listOf("Installed ShareControl 4.0.0 is current for this server."),
+                listOf("Установленная версия ShareControl 4.0.0 актуальна для этого сервера."),
                 logHandler.records.map { it.message },
             )
         } finally {
@@ -141,6 +159,113 @@ internal class UpdatesModuleTest {
             logger.removeHandler(logHandler)
             logHandler.close()
         }
+    }
+
+    @Test
+    fun scheduledRefreshSharesManualRequestAndOnlyPermittedJoinsReadCompletedUpdates() {
+        val platform = TestUpdatePlatform()
+        val calls = AtomicInteger()
+        val inputs = AtomicInteger()
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val service =
+            UpdateCheckService(Logger.getAnonymousLogger()) {
+                if (calls.incrementAndGet() == 2) {
+                    started.countDown()
+                    assertTrue(finish.await(5, TimeUnit.SECONDS))
+                    SelectionResult.Update("5.0.0", Artifact("ShareControl-Paper.jar", "a".repeat(64), 25, emptyList()))
+                } else {
+                    SelectionResult.NoCompatibleBuild
+                }
+            }
+        val environment =
+            UpdateEnvironment {
+                inputs.incrementAndGet()
+                INPUT
+            }
+        val handler = RecordingHandler()
+        val injector = createInjector(environment, service, testLogger(handler), platform = platform)
+        val runtime = injector.getInstance(PluginRuntime::class.java)
+        val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
+        val messages = injector.getInstance(MessageService::class.java)
+        try {
+            runtime.start()
+            assertTrue(handler.logged.await(5, TimeUnit.SECONDS))
+            val join = checkNotNull(platform.join)
+            platform.timers.single().invoke()
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertNull(join { true })
+
+            val context = TestCommandContext(messages)
+            command.execute(context, listOf("check"))
+            finish.countDown()
+            assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
+            assertEquals(2, calls.get())
+            val before = inputs.get()
+            assertNull(
+                join { node ->
+                    assertEquals("sharecontrol.notify.update", node)
+                    false
+                },
+            )
+            assertEquals(before, inputs.get())
+
+            val notice = checkNotNull(join { true })
+            assertEquals(MessageCause.STANDALONE_NOTICE, notice.cause)
+            val rendered = messages.resolve(notice, Locale.ENGLISH).plainText()
+            assertEquals("[ShareControl] " + context.replies.single(), rendered)
+            assertEquals(2, calls.get())
+        } finally {
+            finish.countDown()
+            runtime.stop()
+        }
+
+        assertNull(platform.join)
+        assertNull(platform.configure)
+        assertTrue(platform.timers.isEmpty())
+    }
+
+    @Test
+    fun replacingTheScheduleKeepsManualChecksAvailableAndRemovesRegistrationsOnStop() {
+        val platform = TestUpdatePlatform()
+        val calls = AtomicInteger()
+        val service =
+            UpdateCheckService(Logger.getAnonymousLogger()) {
+                calls.incrementAndGet()
+                SelectionResult.NoCompatibleBuild
+            }
+        val handler = RecordingHandler()
+        val injector = createInjector(UpdateEnvironment { INPUT }, service, testLogger(handler), platform = platform)
+        val runtime = injector.getInstance(PluginRuntime::class.java)
+        val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
+        val messages = injector.getInstance(MessageService::class.java)
+        try {
+            runtime.start()
+            assertTrue(handler.logged.await(5, TimeUnit.SECONDS))
+            val join = checkNotNull(platform.join)
+            val configure = checkNotNull(platform.configure)
+            configure(UpdateSettings(notifyOnJoin = false))
+            assertNull(join { error("Disabled notices should skip permission lookup") })
+            assertEquals(1, platform.timers.size)
+            configure(UpdateSettings(backgroundChecks = false))
+            assertTrue(platform.timers.isEmpty())
+            assertNull(service.cached(INPUT))
+
+            val manual = TestCommandContext(messages)
+            command.execute(manual, listOf("check"))
+            assertTrue(manual.replyLatch.await(5, TimeUnit.SECONDS))
+            assertEquals(2, calls.get())
+            assertNull(join { true })
+            configure(UpdateSettings())
+            configure(UpdateSettings())
+            assertEquals(1, platform.timers.size)
+        } finally {
+            runtime.stop()
+        }
+
+        assertNull(platform.join)
+        assertNull(platform.configure)
+        assertTrue(platform.timers.isEmpty())
     }
 
     @Test
@@ -161,6 +286,40 @@ internal class UpdatesModuleTest {
     }
 
     @Test
+    fun replacingRefreshDiscardsQueuedBackgroundLogsAndSourceWarnings() {
+        val queue = LinkedBlockingQueue<Runnable>()
+        val platform = TestUpdatePlatform { queue.add(it) }
+        val handler = RecordingHandler()
+        val logger = testLogger(handler)
+        var selection: SelectionResult = SelectionResult.Current("4.0.0")
+        val service = UpdateCheckService(logger, delivery = platform.delivery) { selection }
+        val runtime =
+            createInjector(UpdateEnvironment { INPUT }, service, logger, platform = platform)
+                .getInstance(PluginRuntime::class.java)
+
+        try {
+            runtime.start()
+            val current = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            selection = SelectionResult.Unavailable("offline")
+            val configure = checkNotNull(platform.configure)
+            configure(UpdateSettings(intervalMinutes = 1))
+            val warning = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            val completion = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            configure(UpdateSettings(backgroundChecks = false))
+            listOf(current, warning, completion).forEach(Runnable::run)
+            assertTrue(handler.records.isEmpty())
+
+            configure(UpdateSettings())
+            checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
+            checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
+            assertEquals(listOf("ShareControl update check failed: offline"), handler.records.map { it.message })
+        } finally {
+            runtime.stop()
+            logger.removeHandler(handler)
+        }
+    }
+
+    @Test
     fun manualCheckLogsTheUpdateSourceFailure() {
         val logHandler = RecordingHandler()
         val logger = testLogger(logHandler)
@@ -171,11 +330,10 @@ internal class UpdatesModuleTest {
                 environment = UpdateEnvironment { INPUT },
                 logger = logger,
             )
-        injector.getInstance(MessagesLifecycle::class.java).start()
         val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
 
         try {
-            val context = TestCommandContext()
+            val context = TestCommandContext(injector.getInstance(MessageService::class.java))
             command.execute(context, listOf("check"))
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
 
@@ -213,15 +371,24 @@ internal class UpdatesModuleTest {
         environment: UpdateEnvironment,
         service: UpdateCheckService? = null,
         logger: Logger = Logger.getAnonymousLogger(),
+        consoleLocale: Locale = Locale.ENGLISH,
+        platform: TestUpdatePlatform = TestUpdatePlatform(),
     ) = Guice
         .createInjector(
             Modules
-                .override(RuntimeModule(), UpdatesModule(), MessagesModule())
+                .override(CommandsModule(), RuntimeModule(), UpdatesModule(), MessagesModule())
                 .with(
                     object : AbstractModule() {
+                        @Provides
+                        @Singleton
+                        fun snapshots(store: MessageCatalogStore): MessageSnapshotProvider {
+                            val snapshot = store.loadPackaged(LocaleSettings(console = consoleLocale))
+                            return MessageSnapshotProvider { snapshot }
+                        }
+
                         override fun configure() {
+                            bind(UpdatePlatform::class.java).toInstance(platform)
                             bind(UpdateEnvironment::class.java).toInstance(environment)
-                            bind(MessageLocaleProvider::class.java).toInstance(MessageLocaleProvider { Locale.ENGLISH })
                             service?.let { providedService ->
                                 bind(UpdateCheckService::class.java).toInstance(providedService)
                             }
@@ -259,7 +426,8 @@ internal class UpdatesModuleTest {
     }
 
     private class TestCommandContext(
-        override val locale: Locale = Locale.ENGLISH,
+        private val messages: MessageService,
+        private val locale: Locale = Locale.ENGLISH,
         private val permitted: Boolean = true,
     ) : CommandContext {
         val replies = mutableListOf<String>()
@@ -271,8 +439,8 @@ internal class UpdatesModuleTest {
             return permitted
         }
 
-        override fun reply(message: String) {
-            replies += message
+        override fun reply(message: Message) {
+            replies += messages.resolve(message, locale).plainText()
             replyLatch.countDown()
         }
     }

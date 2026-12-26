@@ -18,7 +18,11 @@ See the [roadmap](ROADMAP.md) for planned platforms and versions.
 
 Players and console senders can run `/sc help` for command syntax and `/sc version` for the installed version. Both commands also work under `/sharecontrol`. [Commands and languages](docs/specs/commands-and-messages.md)
 
-Configure world overrides and recover from startup errors using the [world policy guide](docs/specs/world-policy.md). ShareControl checks for a compatible release at startup and logs the result. Operators can run `/sc update check` to check again. [Update checks](docs/specs/update-selection.md)
+Configure world overrides and recover from startup errors using the [world policy guide](docs/specs/world-policy.md). By default ShareControl checks for a compatible release at startup and every six hours. Operators receive a cached update notice on join. Operators can run `/sc update check` to check again. [Update checks](docs/specs/update-selection.md)
+
+## Server languages
+
+Edit `plugins/ShareControl/config.yml` to set `locale.console` and `locale.default`. In `auto` mode players use their client language when installed. Set `locale.mode` to `force` to give every player the default language. Copy `plugins/ShareControl/locales/en.properties` to `es.properties`, translate the values, then run `/sc locale check es` and `/sc reload`. After a plugin update, use `/sc locale sync es` to add missing entries and review the reported changes. [Translation maintenance](docs/specs/commands-and-messages.md#editing-and-reviewing-translations)
 
 ## Build from source
 

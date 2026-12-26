@@ -7,10 +7,10 @@ import com.google.inject.Guice
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.messages.CommandAuthorizer
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.messages.MessagesLifecycle
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.updates.Artifact
 import ru.h1karo.sharecontrol.updates.PlatformVersion
@@ -24,6 +24,7 @@ import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Logger
@@ -52,11 +53,11 @@ internal class UpdateCheckCommandTest {
             val cases =
                 listOf(
                     Locale.ENGLISH to
-                        "[ShareControl] §cYou do not have permission. Required: " +
-                        "§f${UpdateCheckCommand.PERMISSION}§c.",
+                        "[ShareControl] You do not have permission. Required: " +
+                        "${UpdateCheckCommand.PERMISSION}.",
                     Locale.forLanguageTag("ru") to
-                        "[ShareControl] §cНедостаточно прав. Требуется " +
-                        "§f${UpdateCheckCommand.PERMISSION}§c.",
+                        "[ShareControl] Недостаточно прав. Требуется " +
+                        "${UpdateCheckCommand.PERMISSION}.",
                 )
 
             for ((locale, expected) in cases) {
@@ -114,10 +115,10 @@ internal class UpdateCheckCommandTest {
             val replies =
                 mapOf(
                     Locale.ENGLISH to
-                        "§cCannot check for updates because this server is unsupported " +
+                        "Cannot check for updates because this server is unsupported " +
                         "or required version information is unavailable.",
                     Locale.forLanguageTag("ru") to
-                        "§cНе удалось проверить обновления: сервер не поддерживается " +
+                        "Не удалось проверить обновления: сервер не поддерживается " +
                         "или недоступна необходимая информация о версиях.",
                 )
             for ((locale, reply) in replies) {
@@ -145,31 +146,58 @@ internal class UpdateCheckCommandTest {
             listOf(
                 Triple(
                     SelectionResult.Update("4.1.0", artifact),
-                    "§7ShareControl update §94.1.0§7 is available: " +
-                        "§9ShareControl-Paper26.3.jar§7.",
-                    "§7Доступно обновление ShareControl §94.1.0§7: " +
-                        "§9ShareControl-Paper26.3.jar§7.",
+                    "ShareControl update 4.1.0 is available: " +
+                        "ShareControl-Paper26.3.jar.",
+                    "Доступно обновление ShareControl 4.1.0: " +
+                        "ShareControl-Paper26.3.jar.",
                 ),
                 Triple(
                     SelectionResult.Current("3.9.9"),
-                    "§7Installed ShareControl §94.0.0§7 is current for this server.",
-                    "§7Установленная версия ShareControl §94.0.0§7 актуальна для этого сервера.",
+                    "Installed ShareControl 4.0.0 is current for this server.",
+                    "Установленная версия ShareControl 4.0.0 актуальна для этого сервера.",
                 ),
                 Triple(
                     SelectionResult.NoCompatibleBuild,
-                    "§7No compatible ShareControl update was found for this server.",
-                    "§7Совместимое обновление ShareControl для этого сервера не найдено.",
+                    "No compatible ShareControl update was found for this server.",
+                    "Совместимое обновление ShareControl для этого сервера не найдено.",
                 ),
                 Triple(
                     SelectionResult.Unavailable("source offline"),
-                    "§cCould not check for ShareControl updates. Try again later.",
-                    "§cНе удалось проверить обновления ShareControl. Повторите попытку позже.",
+                    "Could not check for ShareControl updates. Try again later.",
+                    "Не удалось проверить обновления ShareControl. Повторите попытку позже.",
                 ),
             )
 
         for ((result, english, russian) in outcomes) {
             assertEquals(english, commandReply(result, Locale.ENGLISH))
             assertEquals(russian, commandReply(result, Locale.forLanguageTag("ru")))
+        }
+    }
+
+    @Test
+    fun replacingRefreshDiscardsAnAlreadyQueuedReplyButAllowsTheNextCommand() {
+        val queue = LinkedBlockingQueue<Runnable>()
+        val context = TestCommandContext()
+        val service =
+            UpdateCheckService(Logger.getAnonymousLogger(), delivery = { queue.add(it) }) {
+                SelectionResult.NoCompatibleBuild
+            }
+        service.use {
+            val command =
+                UpdateCheckCommand(
+                    environment = UpdateEnvironment { INPUT },
+                    service = service,
+                    authorizer = CommandAuthorizer(),
+                )
+            command.execute(context, listOf("check"))
+            val queued = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            service.invalidate()
+            queued.run()
+            assertTrue(context.replies.isEmpty())
+
+            command.execute(context, listOf("check"))
+            checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
+            assertEquals(listOf("No compatible ShareControl update was found for this server."), context.replies)
         }
     }
 
@@ -183,7 +211,7 @@ internal class UpdateCheckCommandTest {
 
             assertTrue(command.execute(context, listOf("CHECK")))
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
-            assertEquals("§7No compatible ShareControl update was found for this server.", context.replies.single())
+            assertEquals("No compatible ShareControl update was found for this server.", context.replies.single())
         } finally {
             service.close()
         }
@@ -211,16 +239,12 @@ internal class UpdateCheckCommandTest {
     private fun createCommand(
         environment: UpdateEnvironment,
         service: UpdateCheckService,
-    ): UpdateCheckCommand {
-        val injector = Guice.createInjector(MessagesModule(), UpdateMessageTestModule())
-        injector.getInstance(MessagesLifecycle::class.java).start()
-        return UpdateCheckCommand(
+    ): UpdateCheckCommand =
+        UpdateCheckCommand(
             environment = environment,
             service = service,
-            messages = injector.getInstance(MessageService::class.java),
-            authorizer = injector.getInstance(CommandAuthorizer::class.java),
+            authorizer = CommandAuthorizer(),
         )
-    }
 
     private class RecordingExecutor : AbstractExecutorService() {
         private val pending = ArrayDeque<Runnable>()
@@ -261,9 +285,11 @@ internal class UpdateCheckCommandTest {
     }
 
     private class TestCommandContext(
-        override val locale: Locale = Locale.ENGLISH,
+        private val locale: Locale = Locale.ENGLISH,
         private val permitted: Boolean = true,
     ) : CommandContext {
+        private val messages =
+            Guice.createInjector(MessagesModule(), UpdateMessageTestModule()).getInstance(MessageService::class.java)
         val replies = mutableListOf<String>()
         val replyLatch = CountDownLatch(1)
         val checkedPermissions = mutableListOf<String>()
@@ -273,8 +299,8 @@ internal class UpdateCheckCommandTest {
             return permitted
         }
 
-        override fun reply(message: String) {
-            replies += message
+        override fun reply(message: Message) {
+            replies += messages.resolve(message, locale).plainText()
             replyLatch.countDown()
         }
     }

@@ -23,8 +23,3 @@ enum class MessageChannel {
     ACTION_BAR,
     LOG,
 }
-
-data class RenderedMessage(
-    val text: String,
-    val channel: MessageChannel,
-)
