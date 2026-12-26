@@ -100,6 +100,9 @@ internal class BlockOriginListener(
             denial?.let { eventMessages.sendNotice(event.player, it) }
         }
 
+        if (!event.isCancelled && event.canBuild()) {
+            multipart.itemUses.reserve(event.player)
+        }
         if (event is BlockMultiPlaceEvent) {
             multipart.itemUses.finishBedDispatch(event)
         }

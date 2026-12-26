@@ -91,7 +91,7 @@ internal class PlacementItemUses(
     private val inventoryUses: ProfileInventoryUses,
     // Resolve the Paper bridge during listener setup, before accepting any placement.
     private val sameStack: (ItemStack, ItemStack) -> Boolean = PaperStackIdentity::same,
-    private val isBlockItem: (ItemStack) -> Boolean = { PaperStackIdentity.isBlockItem(it) },
+    private val isBlockItem: (ItemStack?) -> Boolean = { it != null && !it.isEmpty && PaperStackIdentity.isBlockItem(it) },
 ) {
     private val captures = mutableMapOf<BlockMultiPlaceEvent, Capture>()
     private val interactions = mutableMapOf<UUID, BedInteraction>()
@@ -117,23 +117,29 @@ internal class PlacementItemUses(
     fun beforePlacement(event: PlayerInteractEvent) {
         val player = event.player
         interactions.remove(player.uniqueId)
-        val item = event.item
         val hand = event.hand
-        if (item == null || hand == null || event.useItemInHand() == Event.Result.DENY) {
+        if (hand == null || event.useItemInHand() == Event.Result.DENY) {
             return
         }
-        if (item.isEmpty || !isBlockItem(item)) {
+
+        val receiver = event.item
+        // Paper can reread the hand after the interaction, even when the event had a block target.
+        if (!isBlockItem(receiver) && !isBlockItem(player.inventory.getItem(hand))) {
             return
         }
 
         val owner = actions.readyMode(player)
         if (owner != null) {
-            inventoryUses.begin(player)
+            reserve(player)
         }
-        if (item.type == Material.WHITE_BED) {
+        if (receiver?.type == Material.WHITE_BED) {
             interactions[player.uniqueId] =
-                BedInteraction(player.gameMode, hand, player, item, event.clickedBlock, owner, sameStack)
+                BedInteraction(player.gameMode, hand, player, receiver, event.clickedBlock, owner, sameStack)
         }
+    }
+
+    fun reserve(player: Player) {
+        inventoryUses.begin(player)
     }
 
     fun afterSupportInteraction(

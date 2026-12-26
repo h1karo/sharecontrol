@@ -25,6 +25,7 @@ import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.PlayerInventory
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -169,13 +170,19 @@ internal class BlockProfileActionGuardTest {
     @Test
     fun keepsAnOrdinaryUseReservedUntilTheEndOfTheTick() {
         assertPlacementUseReservation(Action.RIGHT_CLICK_BLOCK, Material.STONE, ordinaryStone())
-        assertPlacementUseReservation(Action.RIGHT_CLICK_AIR, Material.LILY_PAD, null)
+    }
+
+    @Test
+    fun reservesTheActualHandAfterAnInteractionSubstitutesThePlacementItem() {
+        assertPlacementUseReservation(Action.RIGHT_CLICK_BLOCK, Material.LILY_PAD, ordinaryStone(), Material.STICK)
+        assertPlacementUseReservation(Action.RIGHT_CLICK_AIR, Material.LILY_PAD, null, Material.STICK)
     }
 
     private fun assertPlacementUseReservation(
         action: Action,
         material: Material,
         clicked: Block?,
+        originalMaterial: Material = material,
     ) {
         val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, true, false) }, settings)
         val inventoryUses = ProfileInventoryUses()
@@ -185,20 +192,14 @@ internal class BlockProfileActionGuardTest {
                 actions,
                 inventoryUses,
                 sameStack = { left, right -> left === right },
-                isBlockItem = { it.type == material },
+                isBlockItem = { it?.type == material },
             )
-        val player = player(GameMode.SURVIVAL)
-        val item =
-            object : ItemStack() {
-                override fun getType(): Material = material
-
-                override fun isEmpty(): Boolean = false
-            }
+        val player = player(GameMode.SURVIVAL, fixtureStack(material))
         val event =
             PlayerInteractEvent(
                 player,
                 action,
-                item,
+                fixtureStack(originalMaterial),
                 clicked,
                 BlockFace.UP,
                 EquipmentSlot.HAND,
@@ -294,18 +295,30 @@ internal class BlockProfileActionGuardTest {
         assertTrue(event.isCancelled)
     }
 
-    private fun player(mode: GameMode): Player {
+    private fun player(
+        mode: GameMode,
+        held: ItemStack? = null,
+    ): Player {
         val world = proxy(World::class.java) { method -> if (method == "getName") "restricted" else error(method) }
+        val inventory = proxy(PlayerInventory::class.java) { method -> if (method == "getItem") held else error(method) }
         val id = UUID.randomUUID()
         return proxy(Player::class.java) {
             when (it) {
                 "getUniqueId" -> id
                 "getGameMode" -> mode
                 "getWorld" -> world
+                "getInventory" -> inventory
                 else -> error(it)
             }
         }
     }
+
+    private fun fixtureStack(material: Material): ItemStack =
+        object : ItemStack() {
+            override fun getType(): Material = material
+
+            override fun isEmpty(): Boolean = false
+        }
 
     private class ReopenBlockAction : Listener {
         var sawCancellation = false
