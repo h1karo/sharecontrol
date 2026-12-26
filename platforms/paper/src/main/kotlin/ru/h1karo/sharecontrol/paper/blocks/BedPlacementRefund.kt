@@ -24,7 +24,7 @@ internal fun interface SaveBedRefund {
     fun record(
         player: Player,
         refund: PendingBedRefund,
-    ) = Unit
+    ): Boolean = true
 
     fun committed(refund: PendingBedRefund) = Unit
 }
@@ -256,8 +256,9 @@ internal class BedPlacementRefund private constructor(
         // Physics can change the count again between the debit and USE_ITEM.
         val item = ItemData(debitItem.asOne().serializeAsBytes())
         val refund = PendingBedRefund(id, playerId, mainHandSlot, owner, item)
-        debit = refund
-        refunds.record(player, refund)
+        if (refunds.record(player, refund)) {
+            debit = refund
+        }
     }
 
     fun committed(refunds: SaveBedRefund) {

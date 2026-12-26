@@ -48,12 +48,19 @@ internal class BedRefunds(
         external.values.filterNot(evidence::hasSavedDebit).forEach { defer(it) }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     override fun record(
         player: Player,
         refund: PendingBedRefund,
-    ) {
-        evidence.recordDebit(player, refund)
-    }
+    ): Boolean =
+        try {
+            evidence.recordDebit(player, refund)
+            true
+        } catch (failure: RuntimeException) {
+            val message = "Cannot record bed debit ${refund.id} for ${refund.playerId}. Check placement before recovery."
+            plugin.logger.log(Level.SEVERE, message, failure)
+            false
+        }
 
     override fun committed(refund: PendingBedRefund) {
         val player = findPlayer(refund.playerId)
@@ -380,6 +387,10 @@ private fun findCredit(
     val held = if (preferred == OFF_HAND) inventory.itemInOffHand else inventory.getItem(preferred)
     if (held?.isEmpty != false) {
         return SlotCredit(preferred, held?.clone(), item.clone())
+    }
+
+    if (held.amount < minOf(item.maxStackSize, inventory.maxStackSize) && held.isSimilar(item)) {
+        return SlotCredit(preferred, held.clone(), held.clone().also { it.amount += 1 })
     }
 
     return findStorageCredit(inventory, item)
