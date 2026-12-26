@@ -6,6 +6,7 @@ package ru.h1karo.sharecontrol.paper.blocks
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
 import org.bukkit.GameMode
+import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.BlockState
@@ -16,11 +17,15 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.BlockBreakEvent
+import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
@@ -33,6 +38,7 @@ import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
 import java.lang.reflect.Proxy
 import java.util.UUID
@@ -58,9 +64,11 @@ internal class BlockProfileActionGuardTest {
             proxy(PermissionRegistrar::class.java),
         )
     private val marks = proxy(BlockMarks::class.java)
+    private val batches = proxy(BlockMarkBatches::class.java)
     private val pending = PendingBlockChanges { error("No chunk tickets expected") }
     private val logger = Logger.getAnonymousLogger()
     private val cleanup = BlockMarkCleanup(logger, marks, pending)
+    private val restore = RestoreBlockStates(logger)
     private val messages =
         BlockEventMessages(
             logger,
@@ -79,7 +87,7 @@ internal class BlockProfileActionGuardTest {
     @Test
     fun restoresTheVetoOnPlacementInARestrictedCreativeWorld() {
         val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.CREATIVE, true, false) }, settings)
-        val listener = BlockOriginListener(settings, access, marks, pending, cleanup, messages, actions)
+        val listener = originListener(actions)
         val block = proxy(Block::class.java)
         val event =
             BlockPlaceEvent(
@@ -98,17 +106,128 @@ internal class BlockProfileActionGuardTest {
     @Test
     fun restoresTheVetoOnBreakingDuringAProfileTransition() {
         val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, false, true) }, settings)
-        val listener = BlockMiningListener(settings, access, marks, pending, cleanup, messages, actions)
+        val listener = miningListener(actions)
         val event = BlockBreakEvent(proxy(Block::class.java), player(GameMode.SURVIVAL))
 
         assertVetoSurvivesReopening(listener, event)
     }
 
+    @Test
+    fun keepsPreparedCompositePlacementVetoedAfterALateHighestListenerReopensIt() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, true, true) }, settings)
+        val listener = originListener(actions)
+        val event = compositePlace(player(GameMode.SURVIVAL))
+
+        assertVetoSurvivesReopening(listener, event)
+    }
+
+    @Test
+    fun keepsAnInitiallyCancelledQuarantinedCompositePlacementVetoedAfterReopen() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(null, false, true) }, settings)
+        val listener = originListener(actions)
+        val event = compositePlace(player(GameMode.SURVIVAL))
+
+        assertVetoSurvivesReopening(listener, event, initiallyCancelled = true)
+    }
+
+    @Test
+    fun keepsAQuarantinedBedBreakVetoedAfterALateHighestListenerReopensIt() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(null, false, true) }, settings)
+        val listener = miningListener(actions)
+        val bed = proxy(Block::class.java) { method -> if (method == "getType") Material.WHITE_BED else error(method) }
+        val event = BlockBreakEvent(bed, player(GameMode.SURVIVAL))
+
+        assertVetoSurvivesReopening(listener, event)
+    }
+
+    @Test
+    fun allowsOrdinaryBreakForAReadySurvivalProfile() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, true, false) }, settings)
+        val readableMarks =
+            proxy(BlockMarks::class.java) { method ->
+                if (method == "read") BlockMarkReadResult.Unmarked else error("Unexpected call: $method")
+            }
+        val listener = miningListener(actions, readableMarks)
+        val event = BlockBreakEvent(ordinaryStone(), player(GameMode.SURVIVAL))
+
+        TestProfileEvents().use { events ->
+            events.register(listener)
+            events.dispatch(event)
+        }
+
+        assertFalse(event.isCancelled)
+    }
+
+    private fun originListener(actions: ProfileActionGuard): BlockOriginListener {
+        val bedUses =
+            BedItemUses(
+                SaveBedRefund { _, _, _, _, _ -> error("No bed refund expected") },
+                actions,
+                ProfileInventoryUses(),
+            ) { left, right -> left === right }
+        val single = SingleBlockPlacement(logger, marks, pending, cleanup)
+        val multipart = MultipartBlockPlacement(batches, pending, restore, bedUses, messages)
+        return BlockOriginListener(settings, access, pending, single, multipart, messages, actions)
+    }
+
+    private fun miningListener(
+        actions: ProfileActionGuard,
+        blockMarks: BlockMarks = marks,
+    ): BlockMiningListener {
+        val beds =
+            BedBlockMining(
+                batches,
+                pending,
+                restore,
+                BedMarkCleanup({ error("No bed cleanup expected") }, batches, pending),
+            )
+        return BlockMiningListener(settings, access, blockMarks, pending, beds, messages, actions)
+    }
+
+    private fun compositePlace(player: Player): BlockMultiPlaceEvent {
+        val foot = proxy(Block::class.java) { method -> if (method == "getType") Material.STONE else error(method) }
+        val head = proxy(Block::class.java) { method -> if (method == "getType") Material.STONE else error(method) }
+        val replaced =
+            listOf(foot, head).map { block ->
+                proxy(BlockState::class.java) { method -> if (method == "getBlock") block else error(method) }
+            }
+        return BlockMultiPlaceEvent(
+            replaced,
+            proxy(Block::class.java),
+            object : ItemStack() {},
+            player,
+            true,
+            EquipmentSlot.HAND,
+        )
+    }
+
+    private fun ordinaryStone(): Block {
+        val worldId = UUID.randomUUID()
+        val world =
+            proxy(World::class.java) { method ->
+                when (method) {
+                    "getName" -> "restricted"
+                    "getUID" -> worldId
+                    else -> error(method)
+                }
+            }
+        return proxy(Block::class.java) { method ->
+            when (method) {
+                "getWorld" -> world
+                "getX", "getY", "getZ" -> 0
+                "getType" -> Material.STONE
+                else -> error(method)
+            }
+        }
+    }
+
     private fun <T> assertVetoSurvivesReopening(
         listener: Listener,
         event: T,
+        initiallyCancelled: Boolean = false,
     ) where T : Event, T : Cancellable {
         val reopener = ReopenBlockAction()
+        event.isCancelled = initiallyCancelled
         TestProfileEvents().use { events ->
             events.register(listener)
             events.register(reopener)

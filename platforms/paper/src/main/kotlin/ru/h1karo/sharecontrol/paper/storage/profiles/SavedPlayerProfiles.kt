@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.storage.profiles
 
 import net.kyori.adventure.nbt.BinaryTagIO
 import net.kyori.adventure.nbt.ByteArrayBinaryTag
+import net.kyori.adventure.nbt.CompoundBinaryTag
 import org.bukkit.NamespacedKey
 import java.io.IOException
 import java.nio.file.Path
@@ -20,17 +21,46 @@ internal class SavedPlayerProfiles(
         id: UUID,
         key: NamespacedKey,
         expected: ByteArray,
-    ): Boolean =
+    ): Boolean {
+        val actual = readMarker(id, key) as? SavedMarker.Available
+        return actual?.bytes?.contentEquals(expected) == true
+    }
+
+    /** A missing marker is authoritative only when the primary player file could be read. */
+    fun readMarker(
+        id: UUID,
+        key: NamespacedKey,
+    ): SavedMarker =
         try {
             val file = playerDirectory.resolve("$id.dat")
             val player = reader.read(file, BinaryTagIO.Compression.GZIP)
-            val actual = player.getCompound("BukkitValues").get(key.toString()) as? ByteArrayBinaryTag
-            actual?.value()?.contentEquals(expected) == true
+            when (val values = player.get("BukkitValues")) {
+                null -> SavedMarker.Missing
+                is CompoundBinaryTag -> {
+                    when (val marker = values.get(key.toString())) {
+                        null -> SavedMarker.Missing
+                        is ByteArrayBinaryTag -> SavedMarker.Available(marker.value())
+                        else -> SavedMarker.Unavailable
+                    }
+                }
+
+                else -> SavedMarker.Unavailable
+            }
         } catch (_: IOException) {
-            false
+            SavedMarker.Unavailable
         } catch (_: RuntimeException) {
-            false
+            SavedMarker.Unavailable
         }
+
+    sealed interface SavedMarker {
+        data object Missing : SavedMarker
+
+        class Available(
+            val bytes: ByteArray,
+        ) : SavedMarker
+
+        data object Unavailable : SavedMarker
+    }
 
     private companion object {
         val reader: BinaryTagIO.Reader = BinaryTagIO.reader(16L * 1024 * 1024)

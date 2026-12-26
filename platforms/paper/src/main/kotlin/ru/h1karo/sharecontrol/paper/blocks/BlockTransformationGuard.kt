@@ -1,0 +1,79 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.blocks
+
+import org.bukkit.block.Block
+import org.bukkit.block.BlockState
+import org.bukkit.event.Cancellable
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.block.BlockBurnEvent
+import org.bukkit.event.block.BlockFertilizeEvent
+import org.bukkit.event.block.BlockFormEvent
+import org.bukkit.event.block.BlockFromToEvent
+import org.bukkit.event.block.BlockGrowEvent
+import org.bukkit.event.block.BlockSpreadEvent
+import org.bukkit.event.entity.EntityChangeBlockEvent
+import org.bukkit.event.world.StructureGrowEvent
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
+
+/** Paper consumes mutable growth lists after dispatch. Check the final list before any update. */
+internal class BlockTransformationGuard(
+    marks: BlockMarks,
+    private val pending: PendingBlockChanges,
+) : Listener {
+    private val inspect = InspectBlockMark(marks)
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onFlow(event: BlockFromToEvent) = guard(event, sequenceOf(event.block, event.toBlock))
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onBurn(event: BlockBurnEvent) = guard(event, sequenceOf(event.block))
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onGrow(event: BlockGrowEvent) = guard(event, sequenceOf(event.block))
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onForm(event: BlockFormEvent) = guard(event, sequenceOf(event.block))
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onSpread(event: BlockSpreadEvent) = guard(event, sequenceOf(event.source, event.block))
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onStructureGrow(event: StructureGrowEvent) =
+        guard(event, sequenceOf(event.location.block) + event.blocks.asSequence().map(BlockState::getBlock))
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onFertilize(event: BlockFertilizeEvent) =
+        guard(event, sequenceOf(event.block) + event.blocks.asSequence().map(BlockState::getBlock))
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onEntityChange(event: EntityChangeBlockEvent) = guard(event, sequenceOf(event.block))
+
+    private fun guard(
+        event: Cancellable,
+        blocks: Sequence<Block>,
+    ) {
+        if (blocks.any(::requiresProtection)) {
+            event.isCancelled = true
+        }
+    }
+
+    private fun requiresProtection(block: Block): Boolean {
+        val world = block.world
+        val loaded = world.isChunkLoaded(block.x shr CHUNK_SHIFT, block.z shr CHUNK_SHIFT)
+        if (!loaded || block.y !in world.minHeight until world.maxHeight) {
+            return true
+        }
+
+        return pending.contains(block) || inspect(block.position(), block.type.key.key) != BlockMarkReadResult.Unmarked
+    }
+
+    private companion object {
+        const val CHUNK_SHIFT = 4
+    }
+}

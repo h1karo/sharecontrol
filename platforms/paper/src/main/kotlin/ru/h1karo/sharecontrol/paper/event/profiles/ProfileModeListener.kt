@@ -25,12 +25,14 @@ import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import java.util.WeakHashMap
 import java.util.logging.Logger
 
+@Suppress("LongParameterList")
 internal class ProfileModeListener(
     private val profiles: ProfileCoordinator,
     private val settings: PluginSettings,
     private val access: PaperAccess,
     private val messages: MessageService,
     private val logger: Logger,
+    private val inventoryUses: ProfileInventoryUses,
     private val nextTick: (Player, () -> Unit) -> Unit,
 ) : Listener {
     private val forcedSurvival = mutableSetOf<Player>()
@@ -129,7 +131,12 @@ internal class ProfileModeListener(
                 creativeAllowed = creativeAllowed,
                 forceSurvival = forceSurvival,
             )
-        val decision = profiles.prepare(player, admission)
+        val decision =
+            if (player in inventoryUses && player.gameMode != event.newGameMode) {
+                TransitionOutcome.PENDING
+            } else {
+                profiles.prepare(player, admission)
+            }
         if (decision != TransitionOutcome.ALLOWED && decision != TransitionOutcome.STARTED) {
             event.isCancelled = true
             notify(player, ProfileMessages.modeDenied(decision))
@@ -172,6 +179,11 @@ internal class ProfileModeListener(
         if (!settings.restrictsCreative(player) || player.isDead ||
             profiles.state(player.uniqueId).pendingOrQuarantined
         ) {
+            return
+        }
+
+        if (player in inventoryUses) {
+            nextTick(player) { enforceWorld(player) }
             return
         }
 

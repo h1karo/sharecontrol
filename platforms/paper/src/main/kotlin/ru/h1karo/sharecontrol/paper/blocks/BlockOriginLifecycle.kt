@@ -5,14 +5,16 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import com.google.inject.Inject
 import org.bukkit.event.HandlerList
+import org.bukkit.event.Listener
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.access.ActionPermission
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
+import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 
 internal class BlockOriginLifecycle
@@ -22,15 +24,17 @@ internal class BlockOriginLifecycle
         private val plugin: JavaPlugin,
         private val settings: PluginSettings,
         private val access: PaperAccess,
-        private val marks: BlockMarks,
+        private val marks: PaperBlockMarks,
         private val pending: PendingBlockChanges,
         private val messages: MessageService,
         private val actions: ProfileActionGuard,
+        private val profiles: ProfileAccess,
+        private val inventoryUses: ProfileInventoryUses,
     ) : LifecycleComponent {
-        private var origin: BlockOriginListener? = null
-        private var mining: BlockMiningListener? = null
-        private var movement: BlockMovementGuard? = null
+        private val listeners = mutableListOf<Listener>()
         private val registeredActions = mutableListOf<ActionPermission>()
+        private var refunds: BedRefunds? = null
+        private var bedUses: BedItemUses? = null
 
         @Suppress("TooGenericExceptionCaught")
         override fun start() {
@@ -40,21 +44,26 @@ internal class BlockOriginLifecycle
                     registeredActions += action
                 }
 
-                val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
                 val eventMessages = BlockEventMessages(plugin.logger, messages)
-                val originListener =
-                    BlockOriginListener(settings, access, marks, pending, markCleanup, eventMessages, actions)
-                val miningListener =
-                    BlockMiningListener(settings, access, marks, pending, markCleanup, eventMessages, actions)
-                val movementGuard = BlockMovementGuard(marks, pending)
-                origin = originListener
-                mining = miningListener
-                movement = movementGuard
-
+                val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
+                val restore = RestoreBlockStates(plugin.logger)
+                val refunds = BedRefunds(plugin, profiles, actions)
+                this.refunds = refunds
+                val bedUses = BedItemUses(refunds::enqueue, actions, inventoryUses)
+                this.bedUses = bedUses
+                val single = SingleBlockPlacement(plugin.logger, marks, pending, markCleanup)
+                val multipart = MultipartBlockPlacement(marks, pending, restore, bedUses, eventMessages)
+                val cleanup = BedMarkCleanup({ plugin }, marks, pending).also(BedMarkCleanup::trackLoaded)
+                val mining = BedBlockMining(marks, pending, restore, cleanup)
+                listeners += cleanup
+                listeners += BlockOriginListener(settings, access, pending, single, multipart, eventMessages, actions)
+                listeners += refunds
+                listeners += BlockMiningListener(settings, access, marks, pending, mining, eventMessages, actions)
+                listeners += BedUseGuard(mining)
+                listeners += BlockMovementGuard(marks, pending)
+                listeners += BlockTransformationGuard(marks, pending)
                 val manager = plugin.server.pluginManager
-                manager.registerEvents(originListener, plugin)
-                manager.registerEvents(miningListener, plugin)
-                manager.registerEvents(movementGuard, plugin)
+                listeners.forEach { manager.registerEvents(it, plugin) }
             } catch (failure: Throwable) {
                 runCatching { stop() }.exceptionOrNull()?.let { cleanupFailure ->
                     if (cleanupFailure !== failure) {
@@ -67,14 +76,14 @@ internal class BlockOriginLifecycle
 
         override fun stop() {
             try {
-                origin?.let(HandlerList::unregisterAll)
-                mining?.let(HandlerList::unregisterAll)
-                movement?.let(HandlerList::unregisterAll)
+                refunds?.close()
+                listeners.forEach(HandlerList::unregisterAll)
+                bedUses?.finishTick()
                 pending.close()
             } finally {
-                origin = null
-                mining = null
-                movement = null
+                refunds = null
+                bedUses = null
+                listeners.clear()
                 registeredActions.asReversed().forEach(access::unregister)
                 registeredActions.clear()
             }

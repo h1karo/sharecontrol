@@ -32,28 +32,46 @@ internal class PendingBlockChanges
 
         override fun contains(position: BlockPosition): Boolean = position in pending
 
-        @Suppress("TooGenericExceptionCaught")
         fun add(
             block: Block,
             finish: () -> Boolean,
-        ): Boolean {
-            val position = block.position()
-            val chunk = ChunkPosition(block.world, block.x shr CHUNK_SHIFT, block.z shr CHUNK_SHIFT)
-            if (pending.putIfAbsent(position, Change(chunk, finish)) != null) {
-                return false
-            }
+        ): Boolean = add(listOf(block), finish)
 
+        @Suppress("TooGenericExceptionCaught")
+        fun add(
+            blocks: List<Block>,
+            finish: () -> Boolean,
+        ): Boolean {
+            val change = prepare(blocks, finish) ?: return false
+            val (positions, chunks) = change
+            positions.forEach { pending[it] = change }
             return try {
-                if (chunk !in ownedTickets && chunk.world.addPluginChunkTicket(chunk.x, chunk.z, plugin)) {
-                    ownedTickets += chunk
+                for (chunk in chunks) {
+                    if (chunk !in ownedTickets && chunk.world.addPluginChunkTicket(chunk.x, chunk.z, plugin)) {
+                        ownedTickets += chunk
+                    }
                 }
 
                 true
             } catch (failure: RuntimeException) {
-                pending.remove(position)
-                val message = "Cannot keep the chunk at $position loaded for a block change."
+                positions.forEach(pending::remove)
+                val message = "Cannot keep the chunks loaded for a block change at $positions."
                 plugin.logger.log(Level.WARNING, message, failure)
                 false
+            }
+        }
+
+        private fun prepare(
+            blocks: List<Block>,
+            finish: () -> Boolean,
+        ): Change? {
+            val positions = blocks.map(Block::position)
+            val chunks = blocks.map(::chunkPosition).distinct()
+            val invalid = chunks.isEmpty() || positions.toSet().size != positions.size
+            return if (invalid || positions.any { it in pending }) {
+                null
+            } else {
+                Change(positions, chunks, finish)
             }
         }
 
@@ -62,13 +80,13 @@ internal class PendingBlockChanges
                 return
             }
 
-            for ((position, change) in pending.toMap()) {
+            for (change in pending.values.toSet()) {
                 if (change.finish()) {
-                    pending.remove(position)
+                    change.positions.forEach(pending::remove)
                 }
             }
 
-            val occupied = pending.values.mapTo(mutableSetOf(), Change::chunk)
+            val occupied = pending.values.flatMapTo(mutableSetOf(), Change::chunks)
             val released = ownedTickets - occupied
             for (chunk in released) {
                 chunk.world.removePluginChunkTicket(chunk.x, chunk.z, plugin)
@@ -97,9 +115,16 @@ internal class PendingBlockChanges
         )
 
         private data class Change(
-            val chunk: ChunkPosition,
+            val positions: List<BlockPosition>,
+            val chunks: List<ChunkPosition>,
             val finish: () -> Boolean,
         )
+
+        private fun chunkPosition(block: Block): ChunkPosition {
+            val chunkX = block.x shr CHUNK_SHIFT
+            val chunkZ = block.z shr CHUNK_SHIFT
+            return ChunkPosition(block.world, chunkX, chunkZ)
+        }
 
         private companion object {
             const val CHUNK_SHIFT = 4

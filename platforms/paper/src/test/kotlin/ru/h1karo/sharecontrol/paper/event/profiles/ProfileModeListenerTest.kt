@@ -137,6 +137,24 @@ internal class ProfileModeListenerTest {
     }
 
     @Test
+    fun recordsTheSourceOnlyAfterSynchronousInventoryUseCompletes() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            val saved = fixture.records.saved
+            fixture.inventoryUses.begin(fixture.player)
+
+            assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))
+            assertEquals(saved, fixture.records.saved)
+            assertEquals(ProfileState(PlayerMode.SURVIVAL, true, false), fixture.state())
+            assertFalse(fixture.hasScheduledTransition())
+
+            fixture.inventoryUses.end(fixture.player)
+            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))
+            fixture.runNextTick()
+            assertEquals(ProfileState(PlayerMode.ADVENTURE, true, false), fixture.state())
+        }
+    }
+
+    @Test
     fun keepsForcedLoginPendingWhenThePlayerDiesBeforeItSettles() {
         ModeFixture(GameMode.SURVIVAL).use { fixture ->
             fixture.events.register(
@@ -465,6 +483,7 @@ internal class ProfileModeListenerTest {
         private val logger = Logger.getAnonymousLogger()
         private val playerId: UUID = UUID.randomUUID()
         val profiles = ProfileCoordinator(records, logger)
+        val inventoryUses = ProfileInventoryUses()
         private val queue = ArrayDeque<() -> Unit>()
         private var online = true
         var mode = initialMode
@@ -575,7 +594,7 @@ internal class ProfileModeListenerTest {
             PlayerMode.entries.map(ProfilePermissions::forMode).forEach(access::register)
 
             modes =
-                ProfileModeListener(profiles, settings, access, messages(), logger) { _, task ->
+                ProfileModeListener(profiles, settings, access, messages(), logger, inventoryUses) { _, task ->
                     queue.addLast(task)
                 }
             events.register(modes)

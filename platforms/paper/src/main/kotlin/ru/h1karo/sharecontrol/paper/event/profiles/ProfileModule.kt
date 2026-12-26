@@ -69,8 +69,9 @@ internal class ProfileModule : AbstractModule() {
         access: PaperAccess,
         messages: MessageService,
         temporaryItems: ProfileTemporaryItems,
+        inventoryUses: ProfileInventoryUses,
     ): ProfileModeListener =
-        ProfileModeListener(profiles, settings, access, messages, plugin.logger) { player, complete ->
+        ProfileModeListener(profiles, settings, access, messages, plugin.logger, inventoryUses) { player, complete ->
             plugin.server.scheduler.runTask(
                 plugin,
                 Runnable {

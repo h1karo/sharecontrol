@@ -30,6 +30,7 @@ Place eligible stone in Creative next to natural stone and diamond ore. Inspect 
 
 - Verify marks across chunk unload and a normal saved restart.
 - Exercise multipart blocks, replacement, supported explosions, and supported piston movement. Check every affected position and compare marked blocks with ordinary blocks in the same operation.
+- Try placing one Survival white bed with a diamond as its use remainder. Check that the player keeps the bed, receives no diamond and leaves both blocks and marks unchanged. Repeat with an ordinary bed and verify normal consumption.
 - A mark follows a supported movement only after the world operation succeeds. A cancelled or failed operation preserves the source state. If a mechanic can move, transform, or grant a resource from protected state and its mark behavior is not implemented, reject that affected operation before a world change or resource grant. Unrelated world actions continue normally.
 - Test chunk-boundary movement explicitly. If both chunks cannot be handled safely, the operation leaves the structure in place.
 
@@ -39,6 +40,8 @@ Place eligible stone in Creative next to natural stone and diamond ore. Inspect 
 - A cancelled mode change leaves the original inventory in place. A change with an unreadable target profile or occupied temporary interface slots is rejected before inventory mutation.
 - Exercise logout and rejoin during a transition, death, and repeated application of the same transition. Reconciliation restores one consistent profile without duplicating or losing items. Ambiguous data stays available for recovery, and transfer remains blocked until it is resolved.
 - Check every implemented transfer path, including drop, pickup, shared containers, and supported entity or mechanism interactions. A denied transfer leaves both source and destination in the expected state. Ordinary Survival-to-Survival transfers continue to work.
+- On Paper, exercise the final profile veto for single and multi-block placement and dismantling. A late cancellation reversal must preserve the blocks, marks, inventory, drops and experience while the profile is pending or quarantined.
+- Roll back a debited bed placement. Switch profiles before settlement, reconnect in the other mode, fill the owning inventory, cancel an overflow spawn and restart twice. Return to the owning profile and verify exactly one saved credit. Retry old, damaged and unknown debt formats and compare the preserved source bytes.
 - Exercise [chest access](../specs/container-access.md) with a Creative player with and without the relevant bypass and a Survival player. Observe whether the inventory opens in each case.
 
 ## Configuration, administration, messages, and updates gate

@@ -142,6 +142,15 @@ Check the world and awarded rewards after the action completes.
 
 For plugin interoperability, register a fixture listener at HIGHEST after ShareControl.
 
+- Give one position of a proposed white bed an unknown mark version. Attempt placement
+  in Creative and Survival, switching the unreadable half and the player locale. Check
+  for one localized refusal, unchanged blocks and mark bytes, and no item consumption.
+  Repeat with a listener reopening the event. A readable control should emit no refusal.
+  Also make the counterpart unreadable after placement is accepted. Verify both
+  positions roll back and each connected player receives one localized notice, even
+  after waiting for retries. A Survival player gets the consumed bed back.
+  Repeat the late failure with both records initially empty, within one chunk
+  and across a chunk boundary. Allow an ordinary cross-chunk control unchanged.
 - Set both the item-drop flag and a positive XP amount on a permitted marked break. Check
   the final block, stored mark, item entities, XP orbs and miner inventory. Repeat with a
   late cancellation. Mine adjacent ordinary stone and ore with the same tool.
@@ -157,6 +166,76 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   player place first the same material and then a different eligible material in separate
   trials. Inspect the material and UUID after the tick. Compare the original PDC bytes when
   the placement is cancelled.
+- After Paper accepts a Creative white bed but before tick end, replace both halves
+  with identical block data and a distinct matching pair of mark records. Verify that
+  rollback leaves the newer bed and both of its record byte arrays intact.
+- Have a villager sleep on a newly placed Creative bed before settlement. Check that
+  both halves become occupied. Wake the villager after settlement and verify that
+  both records exist, match byte for byte and survive a saved restart.
+- Place a Survival white bed over a replaceable block with a prior mark. Make the other
+  record unreadable after preflight. Disconnect after Paper consumes the bed and before
+  tick-end rollback. Check both restored blocks and the queued refund while offline.
+  Reconnect through Paper's player data loader, then repeat after a saved restart. Verify
+  exactly one matching bed across inventory and drops, and an empty refund queue.
+- Repeat the failed placement with a stack of two beds. Restock one during the first
+  physics callback after the debit, then repeat with restocking after placement returns.
+  Expect three beds in either case. An independent decrement by a placement listener
+  that prevents Paper's debit must receive no compensation.
+- In a single white bed interaction, replace the hand with two red beds before
+  placement. Repeat with two diamonds. Verify that Paper consumes one replacement
+  item, then check for two matching items after rollback, no drops and no queue.
+  Repeat with one red bed in the offhand and a full inventory. Cancel its overflow
+  drop and verify delivery of one red bed across two saved restarts.
+- Switch between Creative and Survival in both directions before the placement
+  decision. Check that the placement is vetoed without changing the stack.
+  Switch after the decision and verify that the marks and debit follow the original
+  mode on success and the original item count is preserved on rollback.
+- Switch modes in `BlockCanBuildEvent` after substituting the hand. Verify that
+  veto leaves the two substituted items intact in either direction. In separate
+  trials change the live item components there, with and without a hand replacement.
+  Force a late rollback and check that both items carry the updated components.
+  Repeat in the synchronous `GenericGameEvent` for `BLOCK_PLACE`, including a
+  second hand replacement that leaves the consumed stack outside the inventory.
+  Repeat with one and two sculk sensors in range. Make the same changes in the
+  last `BlockReceiveGameEvent` and cancel vibration delivery. Verify that every
+  receiver ran. The final inventory plus drops and outstanding refunds must
+  equal the starting items adjusted only for independent additions and removals.
+  Check components as well as counts.
+  Click unlit redstone ore and add a diamond use remainder to a single white
+  bed in the ore's `EntityChangeBlockEvent`. Verify that the player retains
+  that modified bed and receives no diamond. Both positions and their original
+  marks must survive. Also repeat a late rollback with an ordinary component
+  edit and with a replacement stack during the ore interaction.
+  Register a `LOWEST` buildability listener before ShareControl. Replace
+  the current hand with a clone there, with and without a prior substitution
+  at interaction. Test both a placement veto and a late rollback. Keep the
+  initial two matching items without a drop or queued refund in all four cases.
+  Start with two beds stacked to 16. Set the stack limit to 8 from the ore
+  and then to 4 from a vibration receiver. After rollback verify two beds
+  with limit 4. In a separate attempt select a slot with two diamonds from
+  the ore callback and veto placement. Verify both beds and both diamonds.
+  Cancel ore activation and replace the ore with stone in the same callback.
+  Switch to a third slot during buildability. The new stone, both beds and
+  both diamonds must survive the placement veto.
+  Repeat with a second slot change or the second component edit in an
+  earlier `LOWEST` buildability callback. Contrast this with a switch made
+  only at buildability and an independent diamond spend before placement
+  capture. In that case the veto must leave two beds and one diamond.
+  Finally add a diamond use remainder only in the last vibration callback.
+  Roll back the placement and count two beds, no diamonds and no pending debt.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.
+- Dismantle a marked white bed. In a later `BlockDropItemEvent` listener that receives
+  cancelled events, replace one half with stone without physics. Repeat with both positions
+  refilled and with a newer mark on one replacement. After the tick, verify that the
+  replacements and any newer record survive, neither original mark remains and no bed
+  half, item or XP returns. Cancel destruction of the counterpart in a separate trial
+  and verify that both original halves and their marks remain.
+  Repeat the refill with an unreadable record for one tick, then supply a valid stone
+  record. Also replace marked stone with glass while retaining its stone record. In both
+  cases the newer record must survive and the empty position must lose its bed mark.
+- Once both positions are visibly empty during the drops callback, write just the
+  original head data back without physics. Repeat with just the foot. The new block
+  must survive, both original marks must clear and no rewards may spawn.
+  Run this both before and after ShareControl observes the drops callback.
