@@ -1,0 +1,155 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.event.profiles
+
+import org.bukkit.inventory.AnvilInventory
+import org.bukkit.inventory.BeaconInventory
+import org.bukkit.inventory.CartographyInventory
+import org.bukkit.inventory.CraftingInventory
+import org.bukkit.inventory.EnchantingInventory
+import org.bukkit.inventory.GrindstoneInventory
+import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.InventoryView
+import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.LoomInventory
+import org.bukkit.inventory.MerchantInventory
+import org.bukkit.inventory.SmithingInventory
+import org.bukkit.inventory.StonecutterInventory
+
+internal class TemporaryProfileInventory(
+    private val view: InventoryView,
+) {
+    private val top = view.topInventory
+    private val inputs =
+        buildList {
+            view.cursor.present()?.let { add(Input(null, it.clone())) }
+            for (slot in top.temporaryInputSlots()) {
+                top.getItem(slot).present()?.let { add(Input(slot, it.clone())) }
+            }
+        }
+    private var nextInput = 0
+    private var clearFailure: RuntimeException? = null
+    val items: List<ItemStack> = inputs.map(Input::item)
+
+    @Suppress("TooGenericExceptionCaught")
+    fun clearAnd(
+        canRestore: () -> Boolean = { true },
+        preserve: (List<ItemStack>) -> Unit = {},
+        store: () -> Unit,
+    ) {
+        try {
+            clearRemaining()
+            check(inputs.all { read(it.slot).present() == null }) { "A temporary slot was refilled during retention" }
+            store()
+        } catch (failure: RuntimeException) {
+            clearFailure = failure
+            recover(canRestore, preserve, failure)
+            throw failure
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    fun clearRemaining() {
+        try {
+            while (nextInput < inputs.size && clearFailure == null) {
+                val (slot, item) = inputs[nextInput]
+                val current = read(slot)
+                check(current === item || current == item) { "A temporary input changed during retention" }
+                // Removing a crafting input can synchronously close this view again.
+                nextInput++
+                set(slot, null)
+            }
+            clearFailure?.let { throw it }
+        } catch (failure: RuntimeException) {
+            clearFailure = failure
+            throw failure
+        }
+    }
+
+    private fun recover(
+        canRestore: () -> Boolean,
+        preserve: (List<ItemStack>) -> Unit,
+        failure: RuntimeException,
+    ) {
+        val uncertain = mutableListOf<ItemStack>()
+        for ((slot, item) in inputs.take(nextInput)) {
+            // Each write can close the view or let another listener refill a later slot.
+            val restored = runCatching { canRestore() && restoreIfEmpty(slot, item) }
+            recordFailure(failure, restored.exceptionOrNull())
+            if (!restored.getOrDefault(false)) {
+                uncertain += item
+            }
+        }
+
+        if (uncertain.isNotEmpty()) {
+            val result = runCatching { preserve(uncertain) }
+            recordFailure(failure, result.exceptionOrNull())
+        }
+    }
+
+    private fun recordFailure(
+        failure: RuntimeException,
+        secondary: Throwable?,
+    ) {
+        if (secondary != null && secondary !== failure) {
+            failure.addSuppressed(secondary)
+        }
+    }
+
+    private fun restoreIfEmpty(
+        slot: Int?,
+        item: ItemStack,
+    ): Boolean {
+        val current = read(slot)
+        if (current.present() != null) {
+            return false
+        }
+
+        set(slot, item.clone())
+        val restored = read(slot)
+        return restored === item || restored == item
+    }
+
+    private fun read(slot: Int?): ItemStack? = if (slot == null) view.cursor else top.getItem(slot)
+
+    private fun set(
+        slot: Int?,
+        item: ItemStack?,
+    ) {
+        if (slot == null) {
+            view.setCursor(item)
+        } else {
+            top.setItem(slot, item)
+        }
+    }
+
+    private data class Input(
+        val slot: Int?,
+        val item: ItemStack,
+    )
+
+    private fun ItemStack?.present(): ItemStack? = this?.takeUnless(ItemStack::isEmpty)
+}
+
+internal fun Inventory.hasTemporaryProfileSlots() = this is CraftingInventory || !temporaryInputSlots().isEmpty()
+
+// Use native input inventories. A plugin-owned inventory can advertise the same InventoryType.
+private fun Inventory.temporaryInputSlots(): IntRange =
+    when (this) {
+        // In the native crafting inventory, index zero is the result.
+        is CraftingInventory -> 1..matrix.size
+
+        is AnvilInventory,
+        is CartographyInventory,
+        is EnchantingInventory,
+        is GrindstoneInventory,
+        is MerchantInventory,
+        -> 0..1
+
+        is BeaconInventory, is StonecutterInventory -> 0..0
+
+        is LoomInventory, is SmithingInventory -> 0..2
+
+        else -> IntRange.EMPTY
+    }

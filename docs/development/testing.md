@@ -218,8 +218,9 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
 - In a single white bed interaction, replace the hand with two red beds before
   placement. Repeat with two diamonds. Verify that Paper consumes one replacement
   item, then check for two matching items after rollback, no drops and no queue.
-  Repeat with one red bed in the offhand and a full inventory. Cancel its overflow
-  drop and verify delivery of one red bed across two saved restarts.
+  Repeat with one red bed in the offhand and a full inventory. Fill the freed
+  slot before settlement. Verify no world item appears and exactly one red bed
+  returns when space becomes available across two saved restarts.
 - Switch between Creative and Survival in both directions before the placement
   decision. Check that the placement is vetoed without changing the stack.
   Switch after the decision and verify that the marks and debit follow the original

@@ -5,9 +5,12 @@ package ru.h1karo.sharecontrol.paper.command
 
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
+import com.google.inject.Injector
 import com.google.inject.Provides
 import com.google.inject.Singleton
+import com.google.inject.multibindings.Multibinder
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -21,6 +24,7 @@ import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.config.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,14 +38,8 @@ internal class ConfigurationReloadTest {
     ) {
         val yaml = dataDirectory.resolve("config.yml")
         Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect"))
-        val injector =
-            Guice.createInjector(
-                CommandsModule(),
-                MessagesModule(),
-                BaseCommandsModule { "test-build" },
-                ConfigCommandsModule(),
-                configurationModule(dataDirectory),
-            )
+        var reloadNotifications = 0
+        val injector = createInjector(dataDirectory) { reloadNotifications++ }
         val active = injector.getInstance(PaperConfiguration::class.java)
         active.initialize()
         val root = injector.getInstance(RootCommand::class.java)
@@ -54,13 +52,23 @@ internal class ConfigurationReloadTest {
             config.reload-rejected=Error {reason}
             """.trimIndent(),
         )
-        Files.writeString(yaml, settings(mode = "force", breakPolicy = "dismantle-without-rewards", default = "es"))
+        Files.writeString(
+            yaml,
+            settings(
+                mode = "force",
+                breakPolicy = "dismantle-without-rewards",
+                default = "es",
+                creativeAdmission = false,
+            ),
+        )
 
         val messages = injector.getInstance(MessageService::class.java)
         val allowed = RecordingContext(messages, RELOAD_PERMISSION, "sharecontrol.command.version")
         assertTrue(root.execute(allowed, listOf("reload")))
         assertTrue(allowed.replies.last().startsWith("Avisos "))
+        assertEquals(1, reloadNotifications)
         assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, active.current.resolve("world").markedBlockBreak)
+        assertFalse(active.current.admitsCreative("world"))
         assertTrue(root.execute(allowed, listOf("version")))
         assertEquals("Versión test-build.", allowed.replies.last())
 
@@ -74,6 +82,7 @@ internal class ConfigurationReloadTest {
         assertTrue(allowed.replies.last().contains("locale.mode"))
         assertSame(previousSettings, active.current)
         assertSame(previousMessages, active.snapshot())
+        assertFalse(active.current.admitsCreative("world"))
         assertTrue(root.execute(allowed, listOf("version")))
         assertEquals("Versión test-build.", allowed.replies.last())
 
@@ -82,12 +91,72 @@ internal class ConfigurationReloadTest {
         assertTrue(root.execute(denied, listOf("reload")))
         assertEquals(listOf(RELOAD_PERMISSION), denied.checkedPermissions)
         assertTrue(denied.replies.single().startsWith("[ShareControl]"))
+        assertEquals(1, reloadNotifications)
         assertSame(previousSettings, active.current)
         assertSame(previousMessages, active.snapshot())
     }
 
-    private fun configurationModule(dataDirectory: Path): AbstractModule =
+    @Test
+    fun profileReloadListenerRunsOnlyAfterTheUpdateIntervalHasBeenApplied(
+        @TempDir dataDirectory: Path,
+    ) {
+        val yaml = dataDirectory.resolve("config.yml")
+        Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect", creativeAdmission = false))
+        var activeInterval = 0
+        val notifications = mutableListOf<Pair<Boolean, Int>>()
+        lateinit var active: PaperConfiguration
+        val injector =
+            createInjector(dataDirectory) {
+                notifications += active.current.admitsCreative("world") to activeInterval
+            }
+        active = injector.getInstance(PaperConfiguration::class.java)
+        active.initialize()
+        val root = injector.getInstance(RootCommand::class.java)
+        val allowed = RecordingContext(injector.getInstance(MessageService::class.java), RELOAD_PERMISSION)
+
+        active.onUpdates { updates -> Runnable { activeInterval = updates.intervalMinutes } }.use {
+            assertEquals(360, activeInterval)
+            Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
+            assertTrue(root.execute(allowed, listOf("reload")))
+            assertEquals(listOf(true to 5), notifications)
+            val retainedSettings = active.current
+
+            Files.writeString(
+                yaml,
+                settings(mode = "auto", breakPolicy = "protect", creativeAdmission = false, updateInterval = 0),
+            )
+            assertTrue(root.execute(allowed, listOf("reload")))
+            assertTrue(allowed.replies.last().contains("updates.interval-minutes"))
+            assertSame(retainedSettings, active.current)
+            assertEquals(5, activeInterval)
+            assertEquals(listOf(true to 5), notifications)
+        }
+    }
+
+    private fun createInjector(
+        dataDirectory: Path,
+        listener: ConfigurationReloadListener,
+    ): Injector =
+        Guice.createInjector(
+            CommandsModule(),
+            MessagesModule(),
+            BaseCommandsModule { "test-build" },
+            ConfigCommandsModule(),
+            configurationModule(dataDirectory, listener),
+        )
+
+    private fun configurationModule(
+        dataDirectory: Path,
+        listener: ConfigurationReloadListener,
+    ): AbstractModule =
         object : AbstractModule() {
+            override fun configure() {
+                Multibinder
+                    .newSetBinder(binder(), ConfigurationReloadListener::class.java)
+                    .addBinding()
+                    .toInstance(listener)
+            }
+
             @Provides
             @Singleton
             fun configuration(store: MessageCatalogStore): PaperConfiguration =
@@ -101,6 +170,8 @@ internal class ConfigurationReloadTest {
         mode: String,
         breakPolicy: String,
         default: String = "en",
+        creativeAdmission: Boolean = true,
+        updateInterval: Int = 360,
     ): String =
         """
         config-version: 1
@@ -110,7 +181,10 @@ internal class ConfigurationReloadTest {
           mode: $mode
         defaults:
           marked-block-break: $breakPolicy
+          creative-admission: $creativeAdmission
         worlds: {}
+        updates:
+          interval-minutes: $updateInterval
         """.trimIndent()
 
     private class RecordingContext(

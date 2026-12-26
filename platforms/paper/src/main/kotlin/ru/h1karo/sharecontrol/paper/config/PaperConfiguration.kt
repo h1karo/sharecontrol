@@ -124,6 +124,10 @@ internal sealed interface ReloadResult {
     ) : ReloadResult
 }
 
+internal fun interface ConfigurationReloadListener {
+    fun onConfigurationReload()
+}
+
 internal class UpdateScheduleException(
     cause: RuntimeException,
 ) : IllegalStateException("Cannot schedule update checks: ${cause.message}", cause)

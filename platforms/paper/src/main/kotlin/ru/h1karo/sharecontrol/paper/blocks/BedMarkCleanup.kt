@@ -24,15 +24,16 @@ import kotlin.math.abs
 
 /** Keep the dismantled revision with its chunk without holding a ticket while records are unreadable. */
 internal class BedMarkCleanup(
-    private val plugin: JavaPlugin,
+    pluginProvider: () -> JavaPlugin,
     private val batches: BlockMarkBatches,
     private val pending: PendingBlockLookup,
 ) : Listener {
+    private val plugin by lazy(pluginProvider)
     private val records = ChunkMarkData()
-    private val prefix = NamespacedKey(plugin, "bed_cleanup_")
+    private val prefix by lazy { NamespacedKey(plugin, "bed_cleanup_") }
     private val active = mutableSetOf<MarkChunk>()
 
-    init {
+    fun trackLoaded() {
         plugin.server.worlds.forEach { world -> world.loadedChunks.forEach(::track) }
     }
 

@@ -3,116 +3,192 @@
 
 package ru.h1karo.sharecontrol.paper.blocks
 
-import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.io.FileOutputStream
-import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.StandardCopyOption
+import org.bukkit.persistence.PersistentDataContainer
+import org.bukkit.persistence.PersistentDataType
+import ru.h1karo.sharecontrol.core.context.PlayerMode
+import ru.h1karo.sharecontrol.core.profiles.ItemData
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
-import kotlin.io.path.nameWithoutExtension
 
 internal data class PendingBedRefund(
     val id: UUID,
     val playerId: UUID,
     val mainHandSlot: Int?,
-    val item: ItemStack,
-)
+    val mode: PlayerMode?,
+    val item: ItemData,
+) {
+    fun decodeItem(): ItemStack =
+        ItemStack.deserializeBytes(item.bytes()).also {
+            require(!it.isEmpty && it.amount == 1)
+        }
+}
 
-/** One durable record per refund. A cancelled item spawn leaves this record unchanged. */
+/** A rollback after logout belongs to the primary world. A player debit is still required for delivery. */
 internal class BedRefundStore(
-    private val directory: Path,
+    private val data: PersistentDataContainer,
     private val logger: Logger,
 ) {
-    fun load(): List<PendingBedRefund> {
-        if (Files.notExists(directory)) {
-            return emptyList()
+    fun load(): List<PendingBedRefund> =
+        data.keys
+            .filter { it.namespace == prefix.namespace && it.key.startsWith(prefix.key) }
+            .mapNotNull(::read)
+
+    fun write(refund: PendingBedRefund): Boolean {
+        val key = key(refund.id)
+        if (data.has(key)) {
+            return read(key) == refund
         }
 
-        return try {
-            Files.newDirectoryStream(directory, "*.bin").use { files ->
-                files.mapNotNull(::read)
-            }
-        } catch (failure: IOException) {
-            logger.log(Level.SEVERE, "Cannot list bed refunds in $directory.", failure)
-            emptyList()
+        data.set(key, PersistentDataType.BYTE_ARRAY, BedRefundRecordCodec.encode(refund))
+        return true
+    }
+
+    fun hasRollback(id: UUID): Boolean = data.has(key(id))
+
+    fun permitsCredit(
+        refund: PendingBedRefund,
+        external: Boolean,
+    ): Boolean {
+        val key = key(refund.id)
+        val matching = if (external) read(key) == refund else !data.has(key)
+        return matching && !data.has(placedKey(refund.id))
+    }
+
+    fun recordPlacement(refund: PendingBedRefund) {
+        val key = placedKey(refund.id)
+        if (!data.has(key)) {
+            data.set(key, PersistentDataType.BYTE_ARRAY, BedRefundRecordCodec.encode(refund))
         }
     }
 
-    fun write(refund: PendingBedRefund): Boolean =
-        try {
-            val encoded = refund.item.serializeAsBytes()
-            if (encoded.size > MAX_ITEM_BYTES) {
-                throw IOException("Bed refund exceeds the item record size limit")
-            }
+    fun confirmsPlacement(
+        id: UUID,
+        bytes: ByteArray,
+    ): Boolean {
+        val placed = placedKey(id)
+        val committed = !data.has(key(id)) && data.has(placed, PersistentDataType.BYTE_ARRAY)
+        return committed && data.get(placed, PersistentDataType.BYTE_ARRAY)?.contentEquals(bytes) == true
+    }
 
-            Files.createDirectories(directory)
-            val staged = directory.resolve("${refund.id}.tmp")
-            FileOutputStream(staged.toFile()).use { file ->
-                val data = DataOutputStream(file)
-                data.writeInt(if (refund.item.type == Material.WHITE_BED) WHITE_BED_VERSION else CONTEXT_ITEM_VERSION)
-                data.writeLong(refund.playerId.mostSignificantBits)
-                data.writeLong(refund.playerId.leastSignificantBits)
-                data.writeByte(refund.mainHandSlot ?: OFF_HAND)
-                data.write(encoded)
-                data.flush()
-                file.fd.sync()
-            }
-            Files.move(staged, path(refund.id), StandardCopyOption.ATOMIC_MOVE)
-            true
-        } catch (failure: IOException) {
-            logger.log(Level.SEVERE, "Cannot save bed refund ${refund.id}.", failure)
-            false
+    fun retirePlacement(id: UUID) {
+        data.remove(placedKey(id))
+    }
+
+    private fun placedKey(id: UUID): NamespacedKey {
+        val name = "sharecontrol:bed_refund_placed_$id"
+        return requireNotNull(NamespacedKey.fromString(name))
+    }
+
+    fun remove(refund: PendingBedRefund): Boolean {
+        val key = key(refund.id)
+        if (read(key) != refund) {
+            return false
         }
 
-    fun remove(id: UUID): Boolean =
-        try {
-            Files.deleteIfExists(path(id))
-            true
-        } catch (failure: IOException) {
-            logger.log(Level.SEVERE, "Cannot clear the completed bed refund $id.", failure)
-            false
-        }
+        data.remove(key)
+        return true
+    }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun read(path: Path): PendingBedRefund? =
+    private fun read(key: NamespacedKey): PendingBedRefund? =
         try {
-            val id = UUID.fromString(path.nameWithoutExtension)
-            DataInputStream(Files.newInputStream(path)).use { data ->
-                val version = data.readInt()
-                require(version == WHITE_BED_VERSION || version == CONTEXT_ITEM_VERSION) {
-                    "Unsupported bed refund format"
-                }
-                val playerId = UUID(data.readLong(), data.readLong())
-                val slot = data.readByte().toInt()
-                require(slot in OFF_HAND..LAST_HOTBAR_SLOT) { "Invalid hand slot $slot" }
-                val encoded = data.readNBytes(MAX_ITEM_BYTES + 1)
-                require(encoded.size <= MAX_ITEM_BYTES) { "Bed refund exceeds the item record size limit" }
-                val item = ItemStack.deserializeBytes(encoded)
-                require(!item.isEmpty && item.amount == 1) { "Expected one consumed item" }
-                require(version == CONTEXT_ITEM_VERSION || item.type == Material.WHITE_BED) { "Expected a white bed" }
-                PendingBedRefund(id, playerId, slot.takeUnless { it == OFF_HAND }, item)
-            }
-        } catch (failure: IOException) {
-            logger.log(Level.SEVERE, "Cannot read bed refund $path.", failure)
-            null
+            val id = UUID.fromString(key.key.removePrefix(prefix.key))
+            require(key == key(id))
+            val encoded = requireNotNull(data.get(key, PersistentDataType.BYTE_ARRAY))
+            BedRefundRecordCodec.decode(id, encoded)
         } catch (failure: RuntimeException) {
-            logger.log(Level.SEVERE, "Cannot decode bed refund $path.", failure)
+            logger.log(Level.WARNING, "Cannot read bed rollback $key. Preserve the world for recovery.", failure)
             null
         }
 
-    private fun path(id: UUID): Path = directory.resolve("$id.bin")
+    private fun key(id: UUID): NamespacedKey = requireNotNull(NamespacedKey.fromString("$prefix$id"))
 
     private companion object {
-        const val WHITE_BED_VERSION = 1
-        const val CONTEXT_ITEM_VERSION = 2
-        const val MAX_ITEM_BYTES = 2_097_152
-        const val OFF_HAND = -1
-        const val LAST_HOTBAR_SLOT = 8
+        val prefix = requireNotNull(NamespacedKey.fromString("sharecontrol:bed_refund_rollback_"))
     }
 }
+
+internal object BedRefundRecordCodec {
+    const val VERSION = 3
+    private const val HEADER_BYTES = Int.SIZE_BYTES + 2 * Long.SIZE_BYTES + 2 * Byte.SIZE_BYTES
+    private const val CHECKSUM_BYTES = 32
+    private const val MAX_ITEM_BYTES = 2_097_152
+    const val MAX_RECORD_BYTES = HEADER_BYTES + MAX_ITEM_BYTES + CHECKSUM_BYTES
+    private const val OFF_HAND = -1
+    private const val LAST_HOTBAR_SLOT = 8
+
+    fun encode(refund: PendingBedRefund): ByteArray {
+        val item = refund.item.bytes()
+        require(item.size in 1..MAX_ITEM_BYTES) { "Invalid bed refund item record size" }
+        require(refund.mainHandSlot == null || refund.mainHandSlot in 0..LAST_HOTBAR_SLOT)
+
+        val encoded = ByteArray(HEADER_BYTES + item.size + CHECKSUM_BYTES)
+        val data = ByteBuffer.wrap(encoded)
+        data.putInt(VERSION)
+        data.putLong(refund.playerId.mostSignificantBits)
+        data.putLong(refund.playerId.leastSignificantBits)
+        data.put((refund.mainHandSlot ?: OFF_HAND).toByte())
+        data.put(bedRefundModeCode(refund.mode).toByte())
+        data.put(item)
+        data.put(checksum(refund.id, encoded, data.position()))
+        return encoded
+    }
+
+    fun decode(
+        id: UUID,
+        encoded: ByteArray,
+    ): PendingBedRefund {
+        require(encoded.size in (HEADER_BYTES + CHECKSUM_BYTES + 1)..MAX_RECORD_BYTES) { "Invalid bed refund size" }
+        val payloadSize = encoded.size - CHECKSUM_BYTES
+        val expected = encoded.copyOfRange(payloadSize, encoded.size)
+        require(expected.contentEquals(checksum(id, encoded, payloadSize))) { "Bed refund checksum does not match" }
+
+        val data = ByteBuffer.wrap(encoded, 0, payloadSize)
+        require(data.int == VERSION) { "Unsupported bed refund format" }
+        val playerId = UUID(data.long, data.long)
+        val slot = data.get().toInt()
+        require(slot in OFF_HAND..LAST_HOTBAR_SLOT) { "Invalid hand slot $slot" }
+        val mode = decodeMode(data.get().toInt())
+        val item = ByteArray(data.remaining()).also { data.get(it) }
+        return PendingBedRefund(id, playerId, slot.takeUnless { it == OFF_HAND }, mode, ItemData(item))
+    }
+
+    private fun checksum(
+        id: UUID,
+        encoded: ByteArray,
+        payloadSize: Int,
+    ): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(id.toString().toByteArray(Charsets.US_ASCII))
+        digest.update(encoded, 0, payloadSize)
+        return digest.digest()
+    }
+}
+
+private const val MANUAL_MODE = 0
+private const val SURVIVAL_MODE = 1
+private const val CREATIVE_MODE = 2
+private const val ADVENTURE_MODE = 3
+
+internal fun bedRefundModeCode(mode: PlayerMode?): Int =
+    when (mode) {
+        null -> MANUAL_MODE
+        PlayerMode.SURVIVAL -> SURVIVAL_MODE
+        PlayerMode.CREATIVE -> CREATIVE_MODE
+        PlayerMode.ADVENTURE -> ADVENTURE_MODE
+        PlayerMode.SPECTATOR -> error("Spectator cannot own a bed refund")
+    }
+
+private fun decodeMode(code: Int): PlayerMode? =
+    when (code) {
+        MANUAL_MODE -> null
+        SURVIVAL_MODE -> PlayerMode.SURVIVAL
+        CREATIVE_MODE -> PlayerMode.CREATIVE
+        ADVENTURE_MODE -> PlayerMode.ADVENTURE
+        else -> throw IllegalArgumentException("Unknown bed refund mode $code")
+    }

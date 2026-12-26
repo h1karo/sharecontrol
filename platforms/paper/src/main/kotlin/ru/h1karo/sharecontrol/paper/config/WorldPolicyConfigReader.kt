@@ -22,11 +22,14 @@ import java.util.Collections
 import java.util.Locale
 
 /** Immutable configuration for defaults and world-name overrides. */
+@Suppress("LongParameterList")
 class WorldPolicySnapshot private constructor(
     val defaults: BlockRules,
     worldOverrides: Map<String, BlockRules>,
     val creativeAdmissionEnabled: Boolean,
     val locales: LocaleSettings,
+    private val creativeByDefault: Boolean,
+    creativeOverrides: Map<String, Boolean>,
     val updates: UpdateSettings,
 ) {
     private val normalizedWorldOverrides =
@@ -37,8 +40,14 @@ class WorldPolicySnapshot private constructor(
     val worldOverrides: Map<String, BlockRules> =
         Collections.unmodifiableMap(worldOverrides.toMap())
 
+    private val normalizedCreativeOverrides =
+        creativeOverrides.mapKeys { (worldName, _) -> normalizeWorldName(worldName) }
+
     /** Resolve by the configured world name, including worlds loaded after plugin startup. */
     fun resolve(worldName: String): BlockRules = normalizedWorldOverrides[normalizeWorldName(worldName)] ?: defaults
+
+    fun admitsCreative(worldName: String): Boolean =
+        creativeAdmissionEnabled && (normalizedCreativeOverrides[normalizeWorldName(worldName)] ?: creativeByDefault)
 
     companion object {
         private val defaultMaterials =
@@ -57,6 +66,8 @@ class WorldPolicySnapshot private constructor(
                 worldOverrides = emptyMap(),
                 creativeAdmissionEnabled = false,
                 locales = DEFAULT_LOCALES,
+                creativeByDefault = false,
+                creativeOverrides = emptyMap(),
                 updates = UpdateSettings(backgroundChecks = false, notifyOnJoin = false),
             )
 
@@ -64,6 +75,8 @@ class WorldPolicySnapshot private constructor(
             defaults: BlockRules,
             worldOverrides: Map<String, BlockRules>,
             locales: LocaleSettings,
+            creativeByDefault: Boolean,
+            creativeOverrides: Map<String, Boolean>,
             updates: UpdateSettings,
         ): WorldPolicySnapshot =
             WorldPolicySnapshot(
@@ -71,6 +84,8 @@ class WorldPolicySnapshot private constructor(
                 worldOverrides = worldOverrides.toMap(),
                 creativeAdmissionEnabled = true,
                 locales = locales,
+                creativeByDefault = creativeByDefault,
+                creativeOverrides = creativeOverrides,
                 updates = updates,
             )
 
@@ -100,6 +115,7 @@ class WorldPolicyConfigReader {
 
         val defaultsSection = section(root["defaults"], "defaults")
         rejectUnknownKeys(defaultsSection, POLICY_KEYS, "defaults")
+        val creativeByDefault = readCreativeAdmission(defaultsSection, "defaults", true)
         val defaults =
             readPolicy(
                 defaultsSection,
@@ -110,6 +126,7 @@ class WorldPolicyConfigReader {
 
         val overridesSection = section(root["worlds"], "worlds")
         val overrides = linkedMapOf<String, BlockRules>()
+        val creativeOverrides = linkedMapOf<String, Boolean>()
         val normalizedWorldNames = mutableSetOf<String>()
         for ((key, value) in overridesSection) {
             val worldName = key as? String ?: invalid("worlds", "world names must be strings")
@@ -126,15 +143,30 @@ class WorldPolicyConfigReader {
             rejectUnknownKeys(worldSection, POLICY_KEYS, worldPath)
             overrides[worldName] =
                 readPolicy(worldSection, worldPath, defaults.markedBlockBreak, defaults.creativeMaterials)
+            creativeOverrides[worldName] = readCreativeAdmission(worldSection, worldPath, creativeByDefault)
         }
 
         return WorldPolicySnapshot.validated(
             defaults = defaults,
             worldOverrides = overrides,
             locales = readLocaleSettings(root, yaml),
+            creativeByDefault = creativeByDefault,
+            creativeOverrides = creativeOverrides,
             updates = readUpdates(root),
         )
     }
+
+    private fun readCreativeAdmission(
+        section: Map<*, *>,
+        path: String,
+        inherited: Boolean,
+    ): Boolean =
+        if ("creative-admission" in section) {
+            section["creative-admission"] as? Boolean
+                ?: invalid("$path.creative-admission", "expected a boolean")
+        } else {
+            inherited
+        }
 
     @Suppress("TooGenericExceptionCaught")
     private fun parseRoot(
@@ -316,17 +348,12 @@ class WorldPolicyConfigReader {
         invalid(pathKey(path, unknownKey.toString()), "unknown configuration key")
     }
 
-    private fun invalid(
-        path: String,
-        detail: String,
-    ): Nothing = throw WorldPolicyConfigException(path, detail)
-
     private companion object {
         const val CONFIG_VERSION = 1
         val ROOT_KEYS = setOf("config-version", "locale", "defaults", "worlds", "updates")
         val UPDATE_KEYS = setOf("background-checks", "interval-minutes", "notify-on-join")
         val LOCALE_KEYS = setOf("console", "default", "mode")
-        val POLICY_KEYS = setOf("marked-block-break", "creative-materials")
+        val POLICY_KEYS = setOf("marked-block-break", "creative-materials", "creative-admission")
 
         fun yamlParser(resolver: Resolver): Yaml {
             val options = LoaderOptions()
@@ -338,6 +365,11 @@ class WorldPolicyConfigReader {
 }
 
 private val DEFAULT_LOCALES = LocaleSettings(console = Locale.ENGLISH, default = Locale.ENGLISH, mode = LocaleMode.AUTO)
+
+private fun invalid(
+    path: String,
+    detail: String,
+): Nothing = throw WorldPolicyConfigException(path, detail)
 
 private object LocaleResolver : Resolver() {
     override fun resolve(

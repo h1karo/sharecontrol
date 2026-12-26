@@ -48,11 +48,15 @@ when the chunk loads, including after a saved restart.
 
 If a bed placement fails after Paper accepts it, restore the previous blocks at positions
 that still contain the expected bed parts. Preserve any newer world edit. If Paper consumed
-an item from a Survival player for that placement, return one matching item to the player.
+an item from a Survival player for that placement, return one matching item to the debited
+profile. The debt keeps its original owner through mode changes, disconnects and restarts.
 This includes an item another plugin substituted in the hand during the interaction.
-If the inventory has no room and the item cannot drop, release the block positions and
-keep the refund on disk. Deliver it when the player next has inventory space, including
-after a saved server restart.
+Release the block positions independently of delivery. The refund stays on disk until
+the owning profile is active and usable and the credited inventory has been saved.
+With a full inventory the item waits for space in that profile. No item appears in
+the world. The player save must confirm the debit and the rollback must be known
+before delivery. An older debt file or a missing credit receipt alone cannot establish
+a debit. Ambiguous records require [operator recovery](../operations/profile-recovery.md).
 
 If both records become unreadable and the complete bed still looks identical,
 Paper cannot distinguish the placement from a replacement. ShareControl waits

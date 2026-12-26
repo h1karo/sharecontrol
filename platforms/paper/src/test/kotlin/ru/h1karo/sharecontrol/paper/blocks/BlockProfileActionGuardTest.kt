@@ -1,0 +1,347 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.blocks
+
+import com.destroystokyo.paper.event.server.ServerTickEndEvent
+import com.google.inject.AbstractModule
+import com.google.inject.Guice
+import org.bukkit.GameMode
+import org.bukkit.Material
+import org.bukkit.World
+import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
+import org.bukkit.block.BlockState
+import org.bukkit.entity.Player
+import org.bukkit.event.Cancellable
+import org.bukkit.event.Event
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.block.Action
+import org.bukkit.event.block.BlockBreakEvent
+import org.bukkit.event.block.BlockMultiPlaceEvent
+import org.bukkit.event.block.BlockPlaceEvent
+import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.PlayerInventory
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.BlockMarks
+import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
+import ru.h1karo.sharecontrol.core.profiles.ProfileMode
+import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
+import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
+import java.lang.reflect.Proxy
+import java.util.UUID
+import java.util.logging.Logger
+
+internal class BlockProfileActionGuardTest {
+    private val settings =
+        object : PluginSettings {
+            override val current =
+                WorldPolicyConfigReader().read(
+                    """
+                    config-version: 1
+                    defaults: {}
+                    worlds:
+                      restricted:
+                        creative-admission: false
+                    """.trimIndent(),
+                )
+        }
+    private val access =
+        PaperAccess(
+            { _, _ -> error("No block permission check expected") },
+            proxy(PermissionRegistrar::class.java),
+        )
+    private val marks = proxy(BlockMarks::class.java)
+    private val batches = proxy(BlockMarkBatches::class.java)
+    private val pending = PendingBlockChanges { error("No chunk tickets expected") }
+    private val logger = Logger.getAnonymousLogger()
+    private val cleanup = BlockMarkCleanup(logger, marks, pending)
+    private val restore = RestoreBlockStates(logger)
+    private val messages =
+        BlockEventMessages(
+            logger,
+            Guice
+                .createInjector(
+                    MessagesModule(),
+                    object : AbstractModule() {
+                        override fun configure() {
+                            bind(MessageSnapshotProvider::class.java)
+                                .toInstance(MessageSnapshotProvider { error("No block message expected") })
+                        }
+                    },
+                ).getInstance(MessageService::class.java),
+        )
+
+    @Test
+    fun restoresTheVetoOnPlacementInARestrictedCreativeWorld() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.CREATIVE, true, false) }, settings)
+        val listener = originListener(actions)
+        val block = proxy(Block::class.java)
+        val event =
+            BlockPlaceEvent(
+                block,
+                proxy(BlockState::class.java),
+                block,
+                object : ItemStack() {},
+                player(GameMode.CREATIVE),
+                true,
+                EquipmentSlot.HAND,
+            )
+
+        assertVetoSurvivesReopening(listener, event)
+    }
+
+    @Test
+    fun restoresTheVetoOnBreakingDuringAProfileTransition() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, false, true) }, settings)
+        val listener = miningListener(actions)
+        val event = BlockBreakEvent(proxy(Block::class.java), player(GameMode.SURVIVAL))
+
+        assertVetoSurvivesReopening(listener, event)
+    }
+
+    @Test
+    fun keepsPreparedCompositePlacementVetoedAfterALateHighestListenerReopensIt() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, true, true) }, settings)
+        val listener = originListener(actions)
+        val event = compositePlace(player(GameMode.SURVIVAL))
+
+        assertVetoSurvivesReopening(listener, event)
+    }
+
+    @Test
+    fun keepsAnInitiallyCancelledQuarantinedCompositePlacementVetoedAfterReopen() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(null, false, true) }, settings)
+        val listener = originListener(actions)
+        val event = compositePlace(player(GameMode.SURVIVAL))
+
+        assertVetoSurvivesReopening(listener, event, initiallyCancelled = true)
+    }
+
+    @Test
+    fun keepsAQuarantinedBedBreakVetoedAfterALateHighestListenerReopensIt() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(null, false, true) }, settings)
+        val listener = miningListener(actions)
+        val bed = proxy(Block::class.java) { method -> if (method == "getType") Material.WHITE_BED else error(method) }
+        val event = BlockBreakEvent(bed, player(GameMode.SURVIVAL))
+
+        assertVetoSurvivesReopening(listener, event)
+    }
+
+    @Test
+    fun allowsOrdinaryBreakForAReadySurvivalProfile() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, true, false) }, settings)
+        val readableMarks =
+            proxy(BlockMarks::class.java) { method ->
+                if (method == "read") BlockMarkReadResult.Unmarked else error("Unexpected call: $method")
+            }
+        val inventoryUses = ProfileInventoryUses()
+        val listener = miningListener(actions, readableMarks, inventoryUses)
+        val event = BlockBreakEvent(ordinaryStone(), player(GameMode.SURVIVAL))
+
+        TestProfileEvents().use { events ->
+            events.register(listener)
+            events.dispatch(event)
+        }
+
+        assertFalse(event.isCancelled)
+        assertTrue(event.player in inventoryUses)
+        inventoryUses.onTickEnd(ServerTickEndEvent(1, 0.0, 0L))
+        assertFalse(event.player in inventoryUses)
+    }
+
+    @Test
+    fun keepsAnOrdinaryUseReservedUntilTheEndOfTheTick() {
+        assertPlacementUseReservation(Action.RIGHT_CLICK_BLOCK, Material.STONE, ordinaryStone())
+    }
+
+    @Test
+    fun reservesTheActualHandAfterAnInteractionSubstitutesThePlacementItem() {
+        assertPlacementUseReservation(Action.RIGHT_CLICK_BLOCK, Material.LILY_PAD, ordinaryStone(), Material.STICK)
+        assertPlacementUseReservation(Action.RIGHT_CLICK_AIR, Material.LILY_PAD, null, Material.STICK)
+    }
+
+    private fun assertPlacementUseReservation(
+        action: Action,
+        material: Material,
+        clicked: Block?,
+        originalMaterial: Material = material,
+    ) {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, true, false) }, settings)
+        val inventoryUses = ProfileInventoryUses()
+        val itemUses =
+            PlacementItemUses(
+                SaveBedRefund { error("No bed refund expected") },
+                actions,
+                inventoryUses,
+                sameStack = { left, right -> left === right },
+                isBlockItem = { it?.type == material },
+            )
+        val player = player(GameMode.SURVIVAL, fixtureStack(material))
+        val event =
+            PlayerInteractEvent(
+                player,
+                action,
+                fixtureStack(originalMaterial),
+                clicked,
+                BlockFace.UP,
+                EquipmentSlot.HAND,
+            )
+
+        originListener(actions, itemUses).beforePlacement(event)
+        assertTrue(player in inventoryUses)
+        inventoryUses.onTickEnd(ServerTickEndEvent(1, 0.0, 0L))
+        assertFalse(player in inventoryUses)
+    }
+
+    private fun originListener(
+        actions: ProfileActionGuard,
+        itemUses: PlacementItemUses =
+            PlacementItemUses(
+                SaveBedRefund { error("No bed refund expected") },
+                actions,
+                ProfileInventoryUses(),
+                sameStack = { left, right -> left === right },
+                isBlockItem = { error("No interaction expected") },
+            ),
+    ): BlockOriginListener {
+        val single = SingleBlockPlacement(logger, marks, pending, cleanup)
+        val multipart = MultipartBlockPlacement(batches, pending, restore, itemUses, messages)
+        return BlockOriginListener(settings, access, pending, single, multipart, messages, actions)
+    }
+
+    private fun miningListener(
+        actions: ProfileActionGuard,
+        blockMarks: BlockMarks = marks,
+        inventoryUses: ProfileInventoryUses = ProfileInventoryUses(),
+    ): BlockMiningListener {
+        val beds =
+            BedBlockMining(
+                batches,
+                pending,
+                restore,
+                BedMarkCleanup({ error("No bed cleanup expected") }, batches, pending),
+            )
+        return BlockMiningListener(settings, access, blockMarks, pending, beds, messages, actions, inventoryUses)
+    }
+
+    private fun compositePlace(player: Player): BlockMultiPlaceEvent {
+        val foot = proxy(Block::class.java) { method -> if (method == "getType") Material.STONE else error(method) }
+        val head = proxy(Block::class.java) { method -> if (method == "getType") Material.STONE else error(method) }
+        val replaced =
+            listOf(foot, head).map { block ->
+                proxy(BlockState::class.java) { method -> if (method == "getBlock") block else error(method) }
+            }
+        return BlockMultiPlaceEvent(
+            replaced,
+            proxy(Block::class.java),
+            object : ItemStack() {},
+            player,
+            true,
+            EquipmentSlot.HAND,
+        )
+    }
+
+    private fun ordinaryStone(): Block {
+        val worldId = UUID.randomUUID()
+        val world =
+            proxy(World::class.java) { method ->
+                when (method) {
+                    "getName" -> "restricted"
+                    "getUID" -> worldId
+                    else -> error(method)
+                }
+            }
+        return proxy(Block::class.java) { method ->
+            when (method) {
+                "getWorld" -> world
+                "getX", "getY", "getZ" -> 0
+                "getType" -> Material.STONE
+                else -> error(method)
+            }
+        }
+    }
+
+    private fun <T> assertVetoSurvivesReopening(
+        listener: Listener,
+        event: T,
+        initiallyCancelled: Boolean = false,
+    ) where T : Event, T : Cancellable {
+        val reopener = ReopenBlockAction()
+        event.isCancelled = initiallyCancelled
+        TestProfileEvents().use { events ->
+            events.register(listener)
+            events.register(reopener)
+            events.dispatch(event)
+        }
+
+        assertTrue(reopener.sawCancellation)
+        assertTrue(event.isCancelled)
+    }
+
+    private fun player(
+        mode: GameMode,
+        held: ItemStack? = null,
+    ): Player {
+        val world = proxy(World::class.java) { method -> if (method == "getName") "restricted" else error(method) }
+        val inventory =
+            proxy(PlayerInventory::class.java) { method ->
+                if (method == "getItem") held else error(method)
+            }
+        val id = UUID.randomUUID()
+        return proxy(Player::class.java) {
+            when (it) {
+                "getUniqueId" -> id
+                "getGameMode" -> mode
+                "getWorld" -> world
+                "getInventory" -> inventory
+                else -> error(it)
+            }
+        }
+    }
+
+    private fun fixtureStack(material: Material): ItemStack =
+        object : ItemStack() {
+            override fun getType(): Material = material
+
+            override fun isEmpty(): Boolean = false
+        }
+
+    private class ReopenBlockAction : Listener {
+        var sawCancellation = false
+            private set
+
+        @EventHandler(priority = EventPriority.HIGHEST)
+        fun onPlace(event: BlockPlaceEvent) = reopen(event)
+
+        @EventHandler(priority = EventPriority.HIGHEST)
+        fun onBreak(event: BlockBreakEvent) = reopen(event)
+
+        private fun reopen(event: Cancellable) {
+            sawCancellation = event.isCancelled
+            event.isCancelled = false
+        }
+    }
+
+    private fun <T> proxy(
+        type: Class<T>,
+        read: (String) -> Any? = { error("Unexpected call: $it") },
+    ): T = type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ -> read(method.name) })
+}

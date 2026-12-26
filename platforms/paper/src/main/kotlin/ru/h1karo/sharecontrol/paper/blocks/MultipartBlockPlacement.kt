@@ -26,11 +26,10 @@ internal class MultipartBlockPlacement(
     private val batches: BlockMarkBatches,
     private val pending: PendingBlockChanges,
     private val restore: RestoreBlockStates,
-    private val refunds: BedRefunds,
+    val itemUses: PlacementItemUses,
     private val messages: BlockEventMessages,
 ) {
     private val commit = CommitBlockMarkBatch(batches)
-    val bedUses = BedItemUses(refunds)
 
     fun permits(
         event: BlockMultiPlaceEvent,
@@ -42,7 +41,7 @@ internal class MultipartBlockPlacement(
         val blocks = previous.map { it.block }
         val snapshot = snapshot(blocks, onDenied) ?: return false
         return when {
-            bedUses.requiresVeto(event) -> {
+            itemUses.requiresVeto(event) -> {
                 false
             }
 
@@ -108,7 +107,7 @@ internal class MultipartBlockPlacement(
     ): Boolean {
         val placed = previous.map { BlockStateRestore(it, it.block.blockData) }
         val remaining = placed.toMutableList()
-        val refund = if (mark == null) bedUses.refund(event) else null
+        val refund = if (mark == null) itemUses.refund(event) else null
         var rollbackReason: BlockMarkBatchRejection? = null
         var unresolvedTicks = 0
         return pending.add(previous.map(BlockState::getBlock)) {
@@ -116,9 +115,18 @@ internal class MultipartBlockPlacement(
                 return@add true
             }
 
-            val reason = rollbackReason ?: rejection(placed, snapshot, rules, mark) ?: return@add true
+            val reason = rollbackReason ?: rejection(placed, snapshot, rules, mark)
+            if (reason == null) {
+                refund?.committed(itemUses.refunds)
+                return@add true
+            }
+
             if (rollbackReason == null) {
                 rollbackReason = reason
+                if (refund != null) {
+                    val reference = "Bed rollback ${refund.id} for ${event.player.uniqueId}"
+                    messages.logger.warning("$reference at ${snapshot.marks.keys} ($reason).")
+                }
                 if (reason == BlockMarkBatchRejection.UNAVAILABLE && event.player.isConnected) {
                     messages.sendNotice(event.player, RulesMessages.markUnavailable())
                 }
@@ -129,7 +137,7 @@ internal class MultipartBlockPlacement(
                 return@add finishUnresolved(snapshot, unresolvedTicks)
             }
 
-            restore(remaining, reason.name) && (refund?.enqueueIfConsumed(refunds) ?: true)
+            restore(remaining, reason.name) && (refund?.let(itemUses::enqueue) ?: true)
         }
     }
 

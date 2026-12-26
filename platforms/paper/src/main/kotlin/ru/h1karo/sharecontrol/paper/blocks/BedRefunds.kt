@@ -11,117 +11,432 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.profileMode
+import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerProfiles
+import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerProfiles.SavedMarker
+import java.lang.ref.WeakReference
 import java.util.UUID
+import java.util.logging.Level
 
-/** Delivers bed compensation on the server thread independently of the block reservation. */
+/** Owns bed refunds on the server thread independently of the block reservation. */
 internal class BedRefunds(
     private val plugin: JavaPlugin,
-) : Listener {
-    private val store = BedRefundStore(plugin.dataFolder.toPath().resolve("bed-refunds"), plugin.logger)
-    private val pending = store.load().associateByTo(mutableMapOf(), PendingBedRefund::id)
+    private val profiles: ProfileAccess,
+    private val actions: ProfileActionGuard,
+    private val findPlayer: (UUID) -> Player? = plugin.server::getPlayer,
+) : Listener,
+    SaveBedRefund {
+    // An offline rollback may follow the quit save. Never rewrite a disconnected player.
+    private val primary = requireNotNull(plugin.server.getWorld(NamespacedKey.minecraft("overworld")))
+    private val store = BedRefundStore(primary.persistentDataContainer, plugin.logger)
+    private val external = store.load().associateByTo(mutableMapOf(), PendingBedRefund::id)
+    private val pending = external.toMutableMap()
+    private val evidence = BedRefundEvidence(plugin)
+    private val delivery = BedRefundDelivery(plugin, evidence)
     private val delivering = mutableSetOf<UUID>()
+    private val checkpointRetries = mutableSetOf<UUID>()
+    private val reported = mutableSetOf<UUID>()
+    private val suspended = mutableSetOf<UUID>()
+    private var closed = false
 
-    /** A true result transfers the refund to durable storage even if delivery is blocked. */
-    fun enqueue(
-        id: UUID,
-        playerId: UUID,
-        mainHandSlot: Int?,
-        item: ItemStack,
-    ): Boolean {
-        if (id in pending) {
-            return true
+    init {
+        external.values.filterNot(evidence::hasSavedDebit).forEach { defer(it) }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    override fun record(
+        player: Player,
+        refund: PendingBedRefund,
+    ): Boolean =
+        try {
+            evidence.recordDebit(player, refund)
+            true
+        } catch (failure: RuntimeException) {
+            val message = "Cannot record bed debit ${refund.id} for ${refund.playerId}. Check placement."
+            plugin.logger.log(Level.SEVERE, message, failure)
+            false
         }
 
-        val refund = PendingBedRefund(id, playerId, mainHandSlot, item)
-        val saved = store.write(refund)
-        if (saved) {
-            pending[id] = refund
-            deliver(refund, allowDrop = true)
+    override fun committed(refund: PendingBedRefund) {
+        val player = findPlayer(refund.playerId)
+        if (player != null && player.isConnected) {
+            evidence.clear(player, refund.id)
+        } else {
+            store.recordPlacement(refund)
+        }
+    }
+
+    override fun enqueue(refund: PendingBedRefund): Boolean {
+        val existing = pending[refund.id]
+        return if (existing != null) existing == refund else publish(refund)
+    }
+
+    private fun publish(refund: PendingBedRefund): Boolean {
+        val player = findPlayer(refund.playerId)
+        val online = player != null && player.isConnected
+        if (!online || !evidence.checkpoint(player, refund)) {
+            if (!store.write(refund)) {
+                return false
+            }
+
+            external[refund.id] = refund
+            if (online) {
+                checkpointRetries.add(refund.id)
+                defer(refund)
+            } else if (!evidence.hasSavedDebit(refund)) {
+                defer(refund)
+            }
         }
 
-        return saved
+        pending[refund.id] = refund
+        if (refund.mode == null) {
+            plugin.logger.warning("Bed refund ${refund.id} for ${refund.playerId} requires manual recovery.")
+        } else if (refund.id !in external) {
+            deliver(refund)
+        }
+
+        return true
+    }
+
+    fun close() {
+        closed = true
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
         val player = event.player
-        val refunds = pending.values.filter { it.playerId == player.uniqueId }
-        for (refund in refunds) {
-            deliver(refund, allowDrop = true)
+        evidence.reconcilePlacements(player, store)
+        for (refund in evidence.pendingRollbacks(player)) {
+            pending.putIfAbsent(refund.id, refund)
+        }
+
+        for (refund in pending.values.filter { it.playerId == player.uniqueId }) {
+            checkpointRetries.remove(refund.id)
+            suspended.remove(refund.id)
+            reported.remove(refund.id)
+
+            // Check once even if the player cannot receive items or has no storage space.
+            val externalRollback = refund.id in external
+            if (refund.mode == null || !evidence.confirmsDebit(player, refund, externalRollback)) {
+                defer(refund)
+            } else {
+                deliver(refund)
+            }
         }
     }
 
     @EventHandler
     fun onTickEnd(event: ServerTickEndEvent) {
-        if (event.tickNumber % RETRY_INTERVAL != 0 || pending.isEmpty()) {
-            return
-        }
-
-        for (refund in pending.values.toList()) {
-            deliver(refund, allowDrop = false)
+        if (event.tickNumber % RETRY_INTERVAL == 0) {
+            for (refund in pending.values.toList()) {
+                deliver(refund)
+            }
         }
     }
 
-    private fun deliver(
-        refund: PendingBedRefund,
-        allowDrop: Boolean,
-    ) {
-        val player = plugin.server.getPlayer(refund.playerId)?.takeIf { it.isConnected } ?: return
-        if (!delivering.add(refund.id)) {
+    private fun recipient(refund: PendingBedRefund): Player? {
+        val mode = refund.mode?.takeUnless { closed } ?: return null
+
+        val state = profiles.state(refund.playerId)
+        val ready = state.usableProfile && !state.pendingOrQuarantined && state.activeMode == mode
+        return findPlayer(refund.playerId)?.takeIf { player ->
+            val connectedProfile = player.isConnected && !player.isDead && player.gameMode.profileMode() == mode
+            ready && connectedProfile && !actions.blocks(player)
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun deliver(refund: PendingBedRefund) {
+        if (refund.id in suspended || !delivering.add(refund.id)) {
             return
         }
 
         try {
-            val receipt = NamespacedKey(plugin, "bed_refund_${refund.id}")
-            val records = player.persistentDataContainer
-            if (records.has(receipt) || giveItem(refund, player, allowDrop)) {
-                if (store.remove(refund.id)) {
-                    pending.remove(refund.id)
-                    records.remove(receipt)
+            val player = recipient(refund) ?: return
+            val saved = !checkpointRetries.remove(refund.id) || evidence.checkpoint(player, refund)
+            val offlineRollback = refund.id in external
+            val result =
+                if (saved && store.permitsCredit(refund, offlineRollback)) {
+                    delivery.attempt(refund, player, offlineRollback)
                 } else {
-                    // Keep the receipt with the inventory if removal of the queue record failed.
-                    records.set(receipt, PersistentDataType.BYTE, 1)
-                    player.saveData()
+                    DeliveryResult.DEFERRED
                 }
+            val confirmed = result == DeliveryResult.CONFIRMED
+            if (confirmed && (!offlineRollback || store.remove(refund))) {
+                external.remove(refund.id)
+                pending.remove(refund.id)
+                reported.remove(refund.id)
+                delivery.complete(refund.id, player)
+            } else if (result != DeliveryResult.FULL) {
+                defer(refund)
             }
+        } catch (failure: RuntimeException) {
+            defer(refund, failure)
         } finally {
             delivering.remove(refund.id)
         }
     }
 
-    private fun giveItem(
+    private fun defer(
         refund: PendingBedRefund,
-        player: Player,
-        allowDrop: Boolean,
-    ): Boolean {
-        val inventory = player.inventory
-        val slot = refund.mainHandSlot
-        val held = if (slot == null) inventory.itemInOffHand else inventory.getItem(slot)
-        if (held?.isEmpty != false) {
-            if (slot == null) {
-                inventory.setItemInOffHand(refund.item.clone())
-            } else {
-                inventory.setItem(slot, refund.item.clone())
-            }
-
-            return true
-        }
-
-        val added = inventory.addItem(refund.item.clone()).isEmpty()
-        return if (!added && allowDrop) {
-            val dropped =
-                player.world.dropItem(player.location, refund.item.clone()) { drop ->
-                    drop.owner = player.uniqueId
-                }
-            dropped.isValid
+        failure: RuntimeException? = null,
+    ) {
+        if (reported.add(refund.id)) {
+            val message = "Unverified bed refund ${refund.id} for ${refund.playerId}. Check world and player saves."
+            plugin.logger.log(Level.WARNING, message, failure)
         } else {
-            added
+            // Permit one retry for a transient save error, then wait for the next login.
+            suspended.add(refund.id)
         }
     }
 
     private companion object {
         const val RETRY_INTERVAL = 20
     }
+}
+
+private enum class DeliveryResult {
+    CONFIRMED,
+    FULL,
+    DEFERRED,
+}
+
+private class BedRefundDelivery(
+    private val plugin: JavaPlugin,
+    private val evidence: BedRefundEvidence,
+) {
+    private val saved = SavedPlayerProfiles(plugin.server.levelDirectory)
+    private val decoded = mutableMapOf<UUID, ItemStack>()
+    private val rollbacks = mutableMapOf<UUID, Rollback>()
+    private val interruptedRollbacks = mutableSetOf<UUID>()
+
+    fun attempt(
+        refund: PendingBedRefund,
+        player: Player,
+        offlineRollback: Boolean,
+    ): DeliveryResult {
+        val key = receiptKey(refund.id)
+        return when {
+            refund.id in interruptedRollbacks -> {
+                DeliveryResult.DEFERRED
+            }
+
+            // A confirmed player save can precede a failed debt deletion or a restart.
+            player.persistentDataContainer.has(key) -> {
+                if (evidence.confirmsDebit(player, refund, offlineRollback)) {
+                    reconcileReceipt(refund, player, key)
+                } else {
+                    DeliveryResult.DEFERRED
+                }
+            }
+
+            else -> {
+                attemptNewCredit(refund, player, key, offlineRollback)
+            }
+        }
+    }
+
+    private fun attemptNewCredit(
+        refund: PendingBedRefund,
+        player: Player,
+        key: NamespacedKey,
+        offlineRollback: Boolean,
+    ): DeliveryResult {
+        val item = decoded.getOrPut(refund.id, refund::decodeItem)
+        val credit = findCredit(refund.mainHandSlot, player.inventory, item)
+        return when {
+            credit == null -> DeliveryResult.FULL
+            !evidence.confirmsDebit(player, refund, offlineRollback) -> DeliveryResult.DEFERRED
+            !canGrant(refund, player, key) -> DeliveryResult.DEFERRED
+            else -> grant(refund, player, key, credit)
+        }
+    }
+
+    fun complete(
+        id: UUID,
+        player: Player,
+    ) {
+        decoded.remove(id)
+        rollbacks.remove(id)
+        evidence.clear(player, id)
+        player.persistentDataContainer.remove(receiptKey(id))
+    }
+
+    private fun reconcileReceipt(
+        refund: PendingBedRefund,
+        player: Player,
+        key: NamespacedKey,
+    ): DeliveryResult {
+        val receipt = player.persistentDataContainer.get(key, PersistentDataType.BYTE_ARRAY)
+        if (receipt == null || !isReceipt(refund, receipt)) {
+            return DeliveryResult.DEFERRED
+        }
+
+        val confirmed =
+            when (val marker = saved.readMarker(refund.playerId, key)) {
+                is SavedMarker.Available -> {
+                    marker.bytes.contentEquals(receipt)
+                }
+
+                SavedMarker.Missing -> {
+                    player.saveData()
+                    saved.contains(refund.playerId, key, receipt)
+                }
+
+                SavedMarker.Unavailable -> {
+                    false
+                }
+            }
+        return if (confirmed) DeliveryResult.CONFIRMED else DeliveryResult.DEFERRED
+    }
+
+    private fun canGrant(
+        refund: PendingBedRefund,
+        player: Player,
+        key: NamespacedKey,
+    ): Boolean =
+        when (val marker = saved.readMarker(refund.playerId, key)) {
+            SavedMarker.Missing -> {
+                rollbacks.remove(refund.id)
+                true
+            }
+
+            is SavedMarker.Available -> {
+                resumeRolledBackGrant(refund, player, key, marker.bytes)
+            }
+
+            SavedMarker.Unavailable -> {
+                false
+            }
+        }
+
+    private fun resumeRolledBackGrant(
+        refund: PendingBedRefund,
+        player: Player,
+        key: NamespacedKey,
+        savedReceipt: ByteArray,
+    ): Boolean {
+        val rollback = rollbacks[refund.id]
+        if (rollback == null || rollback.player.get() !== player || !savedReceipt.contentEquals(rollback.receipt)) {
+            return false
+        }
+
+        // A save may have succeeded before confirmation failed. Persist the rollback before regranting.
+        player.saveData()
+        val reverted = saved.readMarker(refund.playerId, key) == SavedMarker.Missing
+        if (reverted) {
+            rollbacks.remove(refund.id)
+        }
+
+        return reverted
+    }
+
+    private fun grant(
+        refund: PendingBedRefund,
+        player: Player,
+        key: NamespacedKey,
+        credit: SlotCredit,
+    ): DeliveryResult {
+        val receipt = byteArrayOf(RECEIPT_VERSION, bedRefundModeCode(refund.mode).toByte(), credit.slot.toByte())
+        val records = player.persistentDataContainer
+        var confirmed = false
+        try {
+            records.set(key, PersistentDataType.BYTE_ARRAY, receipt)
+            player.inventory.setRefundSlot(credit.slot, credit.after)
+            player.saveData()
+            confirmed = saved.contains(refund.playerId, key, receipt)
+        } finally {
+            if (!confirmed) {
+                // Suspend retries until both the original slot and marker state are restored.
+                interruptedRollbacks.add(refund.id)
+                player.inventory.setRefundSlot(credit.slot, credit.before)
+                records.remove(key)
+                rollbacks[refund.id] = Rollback(WeakReference(player), receipt)
+                interruptedRollbacks.remove(refund.id)
+            }
+        }
+
+        return if (confirmed) DeliveryResult.CONFIRMED else DeliveryResult.DEFERRED
+    }
+
+    private fun receiptKey(id: UUID): NamespacedKey = NamespacedKey(plugin, "bed_refund_receipt_$id")
+
+    private class Rollback(
+        val player: WeakReference<Player>,
+        val receipt: ByteArray,
+    )
+}
+
+private class SlotCredit(
+    val slot: Int,
+    val before: ItemStack?,
+    val after: ItemStack,
+)
+
+private fun findCredit(
+    mainHandSlot: Int?,
+    inventory: PlayerInventory,
+    item: ItemStack,
+): SlotCredit? {
+    val preferred = mainHandSlot ?: OFF_HAND
+    val held = if (preferred == OFF_HAND) inventory.itemInOffHand else inventory.getItem(preferred)
+    if (held?.isEmpty != false) {
+        return SlotCredit(preferred, held?.clone(), item.clone())
+    }
+
+    val limit = minOf(item.maxStackSize, inventory.maxStackSize)
+    return if (held.amount < limit && held.isSimilar(item)) {
+        SlotCredit(preferred, held.clone(), held.clone().also { it.amount += 1 })
+    } else {
+        findStorageCredit(inventory, item)
+    }
+}
+
+private fun findStorageCredit(
+    inventory: PlayerInventory,
+    item: ItemStack,
+): SlotCredit? {
+    val storage = inventory.storageContents
+    val limit = minOf(item.maxStackSize, inventory.maxStackSize)
+    val partial = storage.indexOfFirst { it != null && it.amount < limit && it.isSimilar(item) }
+    if (partial >= 0) {
+        val before = requireNotNull(storage[partial]).clone()
+        val after = before.clone().also { it.amount += 1 }
+        return SlotCredit(partial, before, after)
+    }
+
+    val empty = storage.indexOfFirst { it?.isEmpty != false }
+    return if (empty >= 0) SlotCredit(empty, storage[empty]?.clone(), item.clone()) else null
+}
+
+private fun PlayerInventory.setRefundSlot(
+    slot: Int,
+    item: ItemStack?,
+) {
+    if (slot == OFF_HAND) {
+        setItemInOffHand(item)
+    } else {
+        setItem(slot, item)
+    }
+}
+
+private const val OFF_HAND = -1
+private const val LAST_STORAGE_SLOT = 35
+private const val RECEIPT_SIZE = 3
+private const val RECEIPT_VERSION: Byte = 1
+
+private fun isReceipt(
+    refund: PendingBedRefund,
+    receipt: ByteArray,
+): Boolean {
+    if (receipt.size != RECEIPT_SIZE || receipt[0] != RECEIPT_VERSION) {
+        return false
+    }
+
+    return receipt[1].toInt() == bedRefundModeCode(refund.mode) && receipt.last().toInt() in OFF_HAND..LAST_STORAGE_SLOT
 }

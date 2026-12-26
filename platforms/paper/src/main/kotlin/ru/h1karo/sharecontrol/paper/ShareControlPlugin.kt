@@ -15,6 +15,7 @@ import ru.h1karo.sharecontrol.paper.command.BlockMarkCommandsModule
 import ru.h1karo.sharecontrol.paper.command.ConfigCommandsModule
 import ru.h1karo.sharecontrol.paper.command.LocaleCommandsModule
 import ru.h1karo.sharecontrol.paper.config.ConfigurationModule
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileModule
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicyModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
@@ -47,6 +48,7 @@ class ShareControlPlugin : JavaPlugin() {
             ConfigurationModule(),
             MessagesModule(),
             WorldPolicyModule(),
+            ProfileModule(),
             BlockOriginModule(),
             BaseCommandsModule { pluginMeta.version },
             BlockMarkCommandsModule(),
