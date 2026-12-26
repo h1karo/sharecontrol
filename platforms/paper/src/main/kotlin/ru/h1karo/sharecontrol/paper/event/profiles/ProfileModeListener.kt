@@ -157,7 +157,7 @@ internal class ProfileModeListener(
                 forceSurvival = forceSurvival,
             )
         val decision =
-            if (player in inventoryUses && player.gameMode != event.newGameMode) {
+            if (player.gameMode != event.newGameMode && inventoryUses.blocksSwitch(player)) {
                 TransitionOutcome.PENDING
             } else {
                 profiles.prepare(player, admission)

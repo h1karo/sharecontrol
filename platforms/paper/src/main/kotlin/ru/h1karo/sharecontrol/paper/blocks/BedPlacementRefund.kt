@@ -114,7 +114,8 @@ internal class PlacementItemUses(
 
     fun requiresVeto(event: BlockMultiPlaceEvent): Boolean {
         val capture = captures[event] ?: return false
-        return capture.hasRemainder || capture.mode != capture.debitMode || capture.mode != event.player.gameMode
+        val changed = capture.mode != capture.debitMode || capture.mode != event.player.gameMode
+        return capture.hasRemainder || changed || inventoryUses.placementConflicted(event.player)
     }
 
     fun beforePlacement(event: PlayerInteractEvent) {
@@ -133,7 +134,7 @@ internal class PlacementItemUses(
 
         val owner = actions.readyMode(player)
         if (owner != null) {
-            reserve(player)
+            inventoryUses.beginPlacement(player)
         }
         if (receiver?.type == Material.WHITE_BED) {
             interactions[player.uniqueId] =

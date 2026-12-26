@@ -19,6 +19,22 @@ internal class ProfileInventoryUses
     @Inject
     constructor() : Listener {
         private val players = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
+        private val conflicts = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
+
+        fun beginPlacement(player: Player) {
+            conflicts.remove(player)
+            begin(player)
+        }
+
+        fun blocksSwitch(player: Player): Boolean {
+            val reserved = player in players
+            if (reserved) {
+                conflicts += player
+            }
+            return reserved
+        }
+
+        fun placementConflicted(player: Player): Boolean = player in conflicts
 
         fun begin(player: Player) {
             players += player
@@ -33,6 +49,7 @@ internal class ProfileInventoryUses
         }
 
         fun clear() {
+            conflicts.clear()
             players.clear()
         }
     }
