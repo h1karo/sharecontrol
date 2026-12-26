@@ -105,13 +105,8 @@ class LocaleMaintenance internal constructor(
         tag: String,
         scope: LocaleApprovalScope,
     ): List<LocaleReportLine> =
-        withTarget(tag) { target ->
-            val document =
-                try {
-                    readInstalledCatalog(target.path)
-                } catch (failure: IOException) {
-                    return@withTarget failedApproval(target, scope, fileFailure(target.path, failure))
-                }
+        withTarget(tag, scope) { target ->
+            val document = readInstalledCatalog(target.path)
             val loaded =
                 try {
                     metadata.read()
@@ -254,17 +249,23 @@ class LocaleMaintenance internal constructor(
 
     private fun withTarget(
         tag: String,
+        approvalScope: LocaleApprovalScope? = null,
         action: (LocaleTarget) -> List<LocaleReportLine>,
     ): List<LocaleReportLine> {
         val locale = parseLocaleTag(tag) ?: return listOf(report("invalid-tag", "tag" to tag))
         val canonicalTag = locale.toLanguageTag()
-        var path = directory.resolve("$canonicalTag.properties")
+        val path = directory.resolve("$canonicalTag.properties")
+        var target = LocaleTarget(path, canonicalTag, locale.toLocaleKey(), locale.language)
         return try {
-            path = installedCatalogPath(directory, locale)
-            val target = LocaleTarget(path, canonicalTag, locale.toLocaleKey(), locale.language)
+            target = target.copy(path = installedCatalogPath(directory, locale))
             action(target)
         } catch (failure: IOException) {
-            listOf(fileFailure(path, failure))
+            val diagnostic = fileFailure(target.path, failure)
+            if (approvalScope == null) {
+                listOf(diagnostic)
+            } else {
+                failedApproval(target, approvalScope, diagnostic)
+            }
         }
     }
 

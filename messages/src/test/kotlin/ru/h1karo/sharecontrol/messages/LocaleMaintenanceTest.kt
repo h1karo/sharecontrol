@@ -324,6 +324,28 @@ internal class LocaleMaintenanceTest {
         assertEquals("2", all.last().arguments["diagnostics"])
     }
 
+    @Test
+    fun failedLocaleDiscoveryReportsTheRequestedApprovalScope() {
+        val service = start("base.usage" to "Usage")
+        val history = root.resolve("locale-history.properties")
+        val before = Files.readAllBytes(history)
+        val blocked = Files.writeString(root.resolve("locales"), "owner data")
+
+        val scopes = mapOf(LocaleApprovalScope.All to "--all", LocaleApprovalScope.Domain("base") to "--domain base")
+        for ((scope, name) in scopes) {
+            val result = service.approve("es", scope)
+            assertEquals(listOf("file-error", "approved"), result.map { it.key })
+            val summary = result.last().arguments
+            assertEquals(name, summary["scope"])
+            assertEquals("0", summary["count"])
+            assertEquals("1", summary["diagnostics"])
+            assertEquals("/sc locale check es", summary["command"])
+        }
+
+        assertEquals("owner data", Files.readString(blocked))
+        assertArrayEquals(before, Files.readAllBytes(history))
+    }
+
     private fun start(vararg references: Pair<String, String>): LocaleMaintenance {
         val templates = references.toMap().mapValues { (_, text) -> ReferenceTemplate(text, argumentNames(text)) }
         return LocaleMaintenance(root, templates).also(LocaleMaintenance::recordStartedReference)
