@@ -76,7 +76,7 @@ internal class EntityActions
                 target is AbstractVillager -> target.isAdult
                 target is Player -> true
                 target is Boat -> target.opensStorage(player)
-                target is AbstractHorse -> target.opensStorage(player)
+                target is AbstractHorse -> target.opensMenu(player.isSneaking)
                 else -> false
             }
         }
@@ -125,8 +125,7 @@ internal class EntityActions
         }
     }
 
-private fun AbstractHorse.opensStorage(player: Player): Boolean =
-    isAdult && isTamed && passengers.isEmpty() && player.isSneaking
+private fun AbstractHorse.opensMenu(sneaking: Boolean): Boolean = isAdult && isTamed && passengers.isEmpty() && sneaking
 
 private fun Boat.opensStorage(player: Player): Boolean =
     this is InventoryHolder && (player.isSneaking || passengers.isNotEmpty() || isUnderWater)
