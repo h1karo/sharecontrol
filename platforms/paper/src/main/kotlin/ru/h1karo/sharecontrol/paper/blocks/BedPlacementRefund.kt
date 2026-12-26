@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.GameMode
 import org.bukkit.Material
+import org.bukkit.event.Event
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
@@ -27,6 +28,7 @@ private object PaperStackIdentity {
 /** Paper calls useOn on the receiver, but UseOnContext takes the slot after interaction. */
 internal class BedInteraction(
     val hand: EquipmentSlot,
+    val mainHandSlot: Int?,
     val receiver: ItemStack,
     val initial: ItemStack,
     val detached: Boolean,
@@ -46,15 +48,23 @@ internal class BedItemUses(
     fun refund(event: BlockMultiPlaceEvent): BedPlacementRefund? = captures[event]
 
     fun beforePlacement(event: PlayerInteractEvent) {
-        val item = event.item ?: return
-        val hand = event.hand ?: return
-        val context = event.player.inventory.getItem(hand)
-        interactions[event.player.uniqueId] = BedInteraction(hand, item, context.clone(), !identity.same(item, context))
+        val player = event.player
+        interactions.remove(player.uniqueId)
+        val item = event.item
+        val hand = event.hand
+        if (item?.type == Material.WHITE_BED && hand != null && event.useItemInHand() != Event.Result.DENY) {
+            val context = player.inventory.getItem(hand)
+            val slot = player.inventory.heldItemSlot.takeIf { hand == EquipmentSlot.HAND }
+            interactions[player.uniqueId] =
+                BedInteraction(hand, slot, item, context.clone(), !identity.same(item, context))
+        }
     }
 
     fun captureItem(event: BlockMultiPlaceEvent) {
         val interaction = interactions.remove(event.player.uniqueId)
-        BedPlacementRefund.capture(event, interaction)?.let { captures[event] = it }
+        if (event.blockPlaced.type == Material.WHITE_BED) {
+            BedPlacementRefund.capture(event, interaction)?.let { captures[event] = it }
+        }
     }
 
     fun finishDispatch(event: BlockMultiPlaceEvent) {
@@ -92,8 +102,10 @@ internal class BedPlacementRefund private constructor(
     private var consumed = earlyDebit
 
     fun expectsDebit(event: BlockMultiPlaceEvent): Boolean {
-        val hand = event.player.inventory.getItem(event.hand)
-        return earlyDebit || (liveStack == initial && PaperStackIdentity.same(liveStack, hand))
+        // Switching the selected hotbar slot does not detach the receiver from its original slot.
+        val inventory = event.player.inventory
+        val stack = if (mainHandSlot == null) inventory.itemInOffHand else inventory.getItem(mainHandSlot)
+        return earlyDebit || (liveStack == initial && stack != null && PaperStackIdentity.same(liveStack, stack))
     }
 
     fun observeItemUse() {
@@ -112,17 +124,15 @@ internal class BedPlacementRefund private constructor(
             interaction: BedInteraction?,
         ): BedPlacementRefund? {
             val stack = event.itemInHand
-            val use =
-                interaction?.takeIf { it.hand == event.hand }
-                    ?: BedInteraction(event.hand, stack, stack.clone(), false)
-            val initial = use.initial
+            val use = interaction?.takeIf { it.hand == event.hand }
+            val initial = use?.initial ?: stack.clone()
             if (initial.type != Material.WHITE_BED || initial.isEmpty || event.player.gameMode == GameMode.CREATIVE) {
                 return null
             }
 
             val player = event.player
-            val slot = if (event.hand == EquipmentSlot.HAND) player.inventory.heldItemSlot else null
-            return BedPlacementRefund(player.uniqueId, slot, use.receiver, initial, use.detached)
+            val slot = use?.mainHandSlot ?: player.inventory.heldItemSlot.takeIf { event.hand == EquipmentSlot.HAND }
+            return BedPlacementRefund(player.uniqueId, slot, use?.receiver ?: stack, initial, use?.detached == true)
         }
     }
 }

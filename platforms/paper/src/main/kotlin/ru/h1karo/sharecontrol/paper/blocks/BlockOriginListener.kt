@@ -39,7 +39,7 @@ internal class BlockOriginListener(
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun beforePlacement(event: PlayerInteractEvent) {
-        if (event.action == Action.RIGHT_CLICK_BLOCK && event.material == Material.WHITE_BED) {
+        if (event.action == Action.RIGHT_CLICK_BLOCK) {
             multipart.bedUses.beforePlacement(event)
         }
     }
