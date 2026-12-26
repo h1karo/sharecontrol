@@ -26,7 +26,7 @@ internal class MultipartBlockPlacement(
     private val batches: BlockMarkBatches,
     private val pending: PendingBlockChanges,
     private val restore: RestoreBlockStates,
-    val bedUses: BedItemUses,
+    val itemUses: PlacementItemUses,
     private val messages: BlockEventMessages,
 ) {
     private val commit = CommitBlockMarkBatch(batches)
@@ -41,7 +41,7 @@ internal class MultipartBlockPlacement(
         val blocks = previous.map { it.block }
         val snapshot = snapshot(blocks, onDenied) ?: return false
         return when {
-            bedUses.requiresVeto(event) -> {
+            itemUses.requiresVeto(event) -> {
                 false
             }
 
@@ -107,7 +107,7 @@ internal class MultipartBlockPlacement(
     ): Boolean {
         val placed = previous.map { BlockStateRestore(it, it.block.blockData) }
         val remaining = placed.toMutableList()
-        val refund = if (mark == null) bedUses.refund(event) else null
+        val refund = if (mark == null) itemUses.refund(event) else null
         var rollbackReason: BlockMarkBatchRejection? = null
         var unresolvedTicks = 0
         return pending.add(previous.map(BlockState::getBlock)) {
@@ -128,7 +128,7 @@ internal class MultipartBlockPlacement(
                 return@add finishUnresolved(snapshot, unresolvedTicks)
             }
 
-            restore(remaining, reason.name) && (refund?.let(bedUses::enqueue) ?: true)
+            restore(remaining, reason.name) && (refund?.let(itemUses::enqueue) ?: true)
         }
     }
 

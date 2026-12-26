@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent
 import org.bukkit.NamespacedKey
+import org.bukkit.entity.Entity
 import org.bukkit.entity.Item
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
@@ -57,17 +58,19 @@ internal class BedRefunds(
     ): Boolean {
         val refund = encode(id, playerId, mainHandSlot, item, mode) ?: return false
         val existing = pending[id]
-        if (existing != null) {
-            return existing == refund
-        }
+        return if (existing != null) existing == refund else publish(refund)
+    }
 
+    private fun publish(refund: PendingBedRefund): Boolean {
         if (!store.write(refund)) {
             return false
         }
 
-        pending[id] = refund
+        pending[refund.id] = refund
         if (refund.mode == null) {
-            plugin.logger.warning("Bed refund $id for $playerId has no confirmed debit profile and requires recovery.")
+            plugin.logger.warning(
+                "Bed refund ${refund.id} for ${refund.playerId} has no confirmed debit profile and requires recovery.",
+            )
         } else {
             deliver(refund, allowProjection = true)
         }
@@ -114,15 +117,22 @@ internal class BedRefunds(
 
         val allowed = !event.isCancelled
         event.isCancelled = true
-        if (!allowed) {
-            return
+        if (allowed) {
+            collectProjection(event.item, event.entity)
         }
+    }
 
-        val encodedId = event.item.persistentDataContainer.get(debtKey, PersistentDataType.STRING) ?: return
-        val id = parseId(encodedId) ?: return
-        val refund = pending[id] ?: return
+    private fun collectProjection(
+        item: Item,
+        entity: Entity,
+    ) {
+        val refund =
+            item.persistentDataContainer
+                .get(debtKey, PersistentDataType.STRING)
+                ?.let(::parseId)
+                ?.let(pending::get) ?: return
         val player = recipient(refund) ?: return
-        if (projections[id] == event.item && player === event.entity && player.world == event.item.world) {
+        if (projections[refund.id] == item && player === entity && player.world == item.world) {
             deliver(refund, allowProjection = false)
         }
     }
@@ -142,19 +152,13 @@ internal class BedRefunds(
     }
 
     private fun recipient(refund: PendingBedRefund): Player? {
-        val mode = refund.mode ?: return null
-        if (closed) {
-            return null
-        }
-
-        val player = plugin.server.getPlayer(refund.playerId) ?: return null
-        if (!player.isConnected || player.isDead || player.gameMode.profileMode() != mode) {
-            return null
-        }
+        val mode = refund.mode?.takeUnless { closed } ?: return null
 
         val state = profiles.state(refund.playerId)
         val ready = state.usableProfile && !state.pendingOrQuarantined && state.activeMode == mode
-        return player.takeIf { ready && !actions.blocks(it) }
+        return plugin.server.getPlayer(refund.playerId)?.takeIf { player ->
+            ready && player.isConnected && !player.isDead && player.gameMode.profileMode() == mode && !actions.blocks(player)
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -169,14 +173,19 @@ internal class BedRefunds(
         try {
             val player = recipient(refund) ?: return
             when (delivery.attempt(refund, player, allowProjection)) {
-                DeliveryResult.CONFIRMED -> complete(refund, player)
+                DeliveryResult.CONFIRMED -> {
+                    complete(refund, player)
+                }
+
                 DeliveryResult.FULL -> {
                     if (allowProjection) {
                         showProjection(refund, player)
                     }
                 }
 
-                DeliveryResult.DEFERRED -> discardProjection(refund.id)
+                DeliveryResult.DEFERRED -> {
+                    discardProjection(refund.id)
+                }
             }
         } catch (failure: RuntimeException) {
             discardProjection(refund.id)
@@ -274,28 +283,31 @@ private class BedRefundDelivery(
         player: Player,
         allowProjection: Boolean,
     ): DeliveryResult {
-        if (refund.id in interruptedRollbacks) {
-            return DeliveryResult.DEFERRED
-        }
-
         val key = receiptKey(refund.id)
-        val records = player.persistentDataContainer
-        if (records.has(key)) {
-            // A confirmed player save can precede a failed debt deletion or a restart.
-            return reconcileReceipt(refund, player, key)
-        }
+        return when {
+            refund.id in interruptedRollbacks -> DeliveryResult.DEFERRED
 
+            // A confirmed player save can precede a failed debt deletion or a restart.
+            player.persistentDataContainer.has(key) -> reconcileReceipt(refund, player, key)
+
+            else -> attemptNewCredit(refund, player, key, allowProjection)
+        }
+    }
+
+    private fun attemptNewCredit(
+        refund: PendingBedRefund,
+        player: Player,
+        key: NamespacedKey,
+        allowProjection: Boolean,
+    ): DeliveryResult {
         val item = decoded.getOrPut(refund.id, refund::decodeItem)
         val credit = findCredit(refund.mainHandSlot, player.inventory, item)
-        if (credit == null && !allowProjection) {
-            return DeliveryResult.FULL
+        return when {
+            credit == null && !allowProjection -> DeliveryResult.FULL
+            !canGrant(refund, player, key) -> DeliveryResult.DEFERRED
+            credit != null -> grant(refund, player, key, credit)
+            else -> DeliveryResult.FULL
         }
-
-        if (!canGrant(refund, player, key)) {
-            return DeliveryResult.DEFERRED
-        }
-
-        return credit?.let { grant(refund, player, key, it) } ?: DeliveryResult.FULL
     }
 
     fun complete(
@@ -319,13 +331,18 @@ private class BedRefundDelivery(
 
         val confirmed =
             when (val marker = saved.readMarker(refund.playerId, key)) {
-                is SavedMarker.Available -> marker.bytes.contentEquals(receipt)
+                is SavedMarker.Available -> {
+                    marker.bytes.contentEquals(receipt)
+                }
+
                 SavedMarker.Missing -> {
                     player.saveData()
                     saved.contains(refund.playerId, key, receipt)
                 }
 
-                SavedMarker.Unavailable -> false
+                SavedMarker.Unavailable -> {
+                    false
+                }
             }
         return if (confirmed) DeliveryResult.CONFIRMED else DeliveryResult.DEFERRED
     }
@@ -341,8 +358,13 @@ private class BedRefundDelivery(
                 true
             }
 
-            is SavedMarker.Available -> resumeRolledBackGrant(refund, player, key, marker.bytes)
-            SavedMarker.Unavailable -> false
+            is SavedMarker.Available -> {
+                resumeRolledBackGrant(refund, player, key, marker.bytes)
+            }
+
+            SavedMarker.Unavailable -> {
+                false
+            }
         }
 
     private fun resumeRolledBackGrant(
@@ -351,8 +373,8 @@ private class BedRefundDelivery(
         key: NamespacedKey,
         savedReceipt: ByteArray,
     ): Boolean {
-        val rollback = rollbacks[refund.id] ?: return false
-        if (rollback.player.get() !== player || !savedReceipt.contentEquals(rollback.receipt)) {
+        val rollback = rollbacks[refund.id]
+        if (rollback == null || rollback.player.get() !== player || !savedReceipt.contentEquals(rollback.receipt)) {
             return false
         }
 
@@ -419,6 +441,13 @@ private fun findCredit(
         return SlotCredit(preferred, held?.clone(), item.clone())
     }
 
+    return findStorageCredit(inventory, item)
+}
+
+private fun findStorageCredit(
+    inventory: PlayerInventory,
+    item: ItemStack,
+): SlotCredit? {
     val storage = inventory.storageContents
     val limit = minOf(item.maxStackSize, inventory.maxStackSize)
     val partial = storage.indexOfFirst { it != null && it.amount < limit && it.isSimilar(item) }

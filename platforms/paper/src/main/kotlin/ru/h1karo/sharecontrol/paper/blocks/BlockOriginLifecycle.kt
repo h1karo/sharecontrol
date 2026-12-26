@@ -34,7 +34,7 @@ internal class BlockOriginLifecycle
         private val listeners = mutableListOf<Listener>()
         private val registeredActions = mutableListOf<ActionPermission>()
         private var refunds: BedRefunds? = null
-        private var bedUses: BedItemUses? = null
+        private var itemUses: PlacementItemUses? = null
 
         @Suppress("TooGenericExceptionCaught")
         override fun start() {
@@ -49,10 +49,10 @@ internal class BlockOriginLifecycle
                 val restore = RestoreBlockStates(plugin.logger)
                 val refunds = BedRefunds(plugin, profiles, actions)
                 this.refunds = refunds
-                val bedUses = BedItemUses(refunds::enqueue, actions, inventoryUses)
-                this.bedUses = bedUses
+                val itemUses = PlacementItemUses(refunds::enqueue, actions, inventoryUses)
+                this.itemUses = itemUses
                 val single = SingleBlockPlacement(plugin.logger, marks, pending, markCleanup)
-                val multipart = MultipartBlockPlacement(marks, pending, restore, bedUses, eventMessages)
+                val multipart = MultipartBlockPlacement(marks, pending, restore, itemUses, eventMessages)
                 val cleanup = BedMarkCleanup({ plugin }, marks, pending).also(BedMarkCleanup::trackLoaded)
                 val mining = BedBlockMining(marks, pending, restore, cleanup)
                 listeners += cleanup
@@ -78,11 +78,11 @@ internal class BlockOriginLifecycle
             try {
                 refunds?.close()
                 listeners.forEach(HandlerList::unregisterAll)
-                bedUses?.finishTick()
+                itemUses?.finishTick()
                 pending.close()
             } finally {
                 refunds = null
-                bedUses = null
+                itemUses = null
                 listeners.clear()
                 registeredActions.asReversed().forEach(access::unregister)
                 registeredActions.clear()

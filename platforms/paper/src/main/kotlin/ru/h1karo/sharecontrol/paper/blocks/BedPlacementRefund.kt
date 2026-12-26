@@ -33,11 +33,15 @@ private object PaperStackIdentity {
         Class
             .forName("org.bukkit.craftbukkit.inventory.CraftItemStack")
             .getMethod("unwrap", ItemStack::class.java)
+    private val item = unwrap.returnType.getMethod("getItem")
+    private val blockItem = Class.forName("net.minecraft.world.item.BlockItem")
 
     fun same(
         first: ItemStack,
         second: ItemStack,
     ): Boolean = unwrap.invoke(null, first) === unwrap.invoke(null, second)
+
+    fun isBlockItem(stack: ItemStack): Boolean = blockItem.isInstance(item.invoke(unwrap.invoke(null, stack)))
 }
 
 /** Paper calls useOn on the receiver, but UseOnContext takes the slot after interaction. */
@@ -80,19 +84,20 @@ internal class BedInteraction(
     }
 }
 
-/** Track the stack before placement listeners run, through dispatch and Paper's subsequent item use. */
-internal class BedItemUses(
+/** Protect the source profile through native placement and attribute confirmed bed debits. */
+internal class PlacementItemUses(
     private val refunds: SaveBedRefund,
     private val actions: ProfileActionGuard,
     private val inventoryUses: ProfileInventoryUses,
     // Resolve the Paper bridge during listener setup, before accepting any placement.
     private val sameStack: (ItemStack, ItemStack) -> Boolean = PaperStackIdentity::same,
+    private val isBlockItem: (ItemStack) -> Boolean = { PaperStackIdentity.isBlockItem(it) },
 ) {
     private val captures = mutableMapOf<BlockMultiPlaceEvent, Capture>()
     private val interactions = mutableMapOf<UUID, BedInteraction>()
     private val itemUses = mutableMapOf<UUID, BedPlacementRefund>()
     private val cancelled = mutableSetOf<BedPlacementRefund>()
-    private val heldPlayers = mutableSetOf<Player>()
+    private val heldPlayers = mutableMapOf<Player, Material>()
     private val awaitingItemUse = mutableSetOf<Player>()
 
     private class Capture(
@@ -116,12 +121,17 @@ internal class BedItemUses(
         interactions.remove(player.uniqueId)
         val item = event.item
         val hand = event.hand
-        if (item?.type == Material.WHITE_BED && hand != null && event.useItemInHand() != Event.Result.DENY) {
-            val owner = actions.readyMode(player)
-            if (owner != null) {
-                heldPlayers += player
-                inventoryUses.begin(player)
-            }
+        val usesItem = event.useItemInHand() != Event.Result.DENY
+        if (item == null || item.isEmpty || hand == null || !usesItem || !isBlockItem(item)) {
+            return
+        }
+
+        val owner = actions.readyMode(player)
+        if (owner != null) {
+            heldPlayers[player] = item.type
+            inventoryUses.begin(player)
+        }
+        if (item.type == Material.WHITE_BED) {
             interactions[player.uniqueId] =
                 BedInteraction(player.gameMode, hand, player, item, event.clickedBlock, owner, sameStack)
         }
@@ -168,7 +178,7 @@ internal class BedItemUses(
         }
     }
 
-    fun finishDispatch(event: BlockMultiPlaceEvent) {
+    fun finishBedDispatch(event: BlockMultiPlaceEvent) {
         val capture = captures.remove(event) ?: return
         val refund = capture.refund
         if (event.isCancelled || !event.canBuild()) {
@@ -178,7 +188,6 @@ internal class BedItemUses(
             }
         } else {
             val player = event.player
-            awaitingItemUse += player
             if (refund != null && refund.expectsDebit(event)) {
                 refund.bindStagedProfile(actions.readyMode(player))
                 itemUses[player.uniqueId] = refund
@@ -186,9 +195,21 @@ internal class BedItemUses(
         }
     }
 
-    fun confirmItemUse(player: Player) {
-        itemUses.remove(player.uniqueId)?.observeItemUse()
-        if (awaitingItemUse.remove(player) && heldPlayers.remove(player)) {
+    fun awaitConfirmedDebit(player: Player) {
+        if (player in heldPlayers) {
+            awaitingItemUse += player
+        }
+    }
+
+    fun confirmItemUse(
+        player: Player,
+        material: Material,
+    ) {
+        if (material == Material.WHITE_BED) {
+            itemUses.remove(player.uniqueId)?.observeItemUse()
+        }
+        if (heldPlayers[player] == material && awaitingItemUse.remove(player)) {
+            heldPlayers.remove(player)
             inventoryUses.end(player)
         }
     }
@@ -197,7 +218,7 @@ internal class BedItemUses(
         interactions.clear()
         itemUses.clear()
         awaitingItemUse.clear()
-        heldPlayers.forEach(inventoryUses::end)
+        heldPlayers.keys.forEach(inventoryUses::end)
         heldPlayers.clear()
         cancelled.removeAll(::enqueue)
     }
@@ -256,14 +277,15 @@ internal class BedPlacementRefund private constructor(
 
             val slot =
                 interaction?.mainHandSlot ?: player.inventory.heldItemSlot.takeIf { event.hand == EquipmentSlot.HAND }
-            val refund = BedPlacementRefund(
-                player.uniqueId,
-                slot,
-                interaction?.receiver ?: stack,
-                interaction?.beforeUse ?: initial,
-                initial,
-                interaction?.detached == true,
-            )
+            val refund =
+                BedPlacementRefund(
+                    player.uniqueId,
+                    slot,
+                    interaction?.receiver ?: stack,
+                    interaction?.beforeUse ?: initial,
+                    initial,
+                    interaction?.detached == true,
+                )
             if (interaction?.detached == true) {
                 refund.owner = interaction.debitProfile
             }

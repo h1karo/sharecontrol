@@ -9,6 +9,7 @@ import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockState
 import org.bukkit.entity.Player
 import org.bukkit.event.Cancellable
@@ -16,9 +17,11 @@ import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.block.Action
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPlaceEvent
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -158,13 +161,46 @@ internal class BlockProfileActionGuardTest {
         assertFalse(event.isCancelled)
     }
 
+    @Test
+    fun keepsAnOrdinaryUseReservedUntilItsOwnPlacementAndDebit() {
+        val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, true, false) }, settings)
+        val inventoryUses = ProfileInventoryUses()
+        val itemUses =
+            PlacementItemUses(
+                SaveBedRefund { _, _, _, _, _ -> error("No bed refund expected") },
+                actions,
+                inventoryUses,
+                sameStack = { left, right -> left === right },
+                isBlockItem = { it.type == Material.STONE },
+            )
+        val player = player(GameMode.SURVIVAL)
+        val item =
+            object : ItemStack() {
+                override fun getType(): Material = Material.STONE
+
+                override fun isEmpty(): Boolean = false
+            }
+        val event = PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, item, ordinaryStone(), BlockFace.UP, EquipmentSlot.HAND)
+
+        itemUses.beforePlacement(event)
+        assertTrue(player in inventoryUses)
+        itemUses.confirmItemUse(player, Material.STONE)
+        assertTrue(player in inventoryUses)
+        itemUses.awaitConfirmedDebit(player)
+        itemUses.confirmItemUse(player, Material.COBBLESTONE)
+        assertTrue(player in inventoryUses)
+        itemUses.confirmItemUse(player, Material.STONE)
+        assertFalse(player in inventoryUses)
+    }
+
     private fun originListener(actions: ProfileActionGuard): BlockOriginListener {
         val bedUses =
-            BedItemUses(
+            PlacementItemUses(
                 SaveBedRefund { _, _, _, _, _ -> error("No bed refund expected") },
                 actions,
                 ProfileInventoryUses(),
-            ) { left, right -> left === right }
+                sameStack = { left, right -> left === right },
+            )
         val single = SingleBlockPlacement(logger, marks, pending, cleanup)
         val multipart = MultipartBlockPlacement(batches, pending, restore, bedUses, messages)
         return BlockOriginListener(settings, access, pending, single, multipart, messages, actions)

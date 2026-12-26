@@ -48,7 +48,7 @@ internal class BlockOriginListener(
     @EventHandler(priority = EventPriority.MONITOR)
     fun beforePlacement(event: PlayerInteractEvent) {
         if (event.action == Action.RIGHT_CLICK_BLOCK) {
-            multipart.bedUses.beforePlacement(event)
+            multipart.itemUses.beforePlacement(event)
         }
     }
 
@@ -57,7 +57,7 @@ internal class BlockOriginListener(
         val player = event.entity as? Player ?: return
         // A listener can replace the clicked ore while cancelling its activation.
         if (event.to == Material.REDSTONE_ORE || event.to == Material.DEEPSLATE_REDSTONE_ORE) {
-            multipart.bedUses.afterSupportInteraction(player, event.block)
+            multipart.itemUses.afterSupportInteraction(player, event.block)
         }
     }
 
@@ -65,7 +65,7 @@ internal class BlockOriginListener(
     fun beforeConsumption(event: GenericGameEvent) {
         if (!event.isAsynchronous && event.event == GameEvent.BLOCK_PLACE) {
             val player = event.entity as? Player ?: return
-            multipart.bedUses.beforeConsumption(player)
+            multipart.itemUses.beforeConsumption(player)
         }
     }
 
@@ -73,14 +73,14 @@ internal class BlockOriginListener(
     fun onVibration(event: BlockReceiveGameEvent) {
         if (event.event == GameEvent.BLOCK_PLACE) {
             val player = event.entity as? Player ?: return
-            multipart.bedUses.beforeConsumption(player)
+            multipart.itemUses.beforeConsumption(player)
         }
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun capturePlacementItem(event: BlockPlaceEvent) {
         if (event is BlockMultiPlaceEvent) {
-            multipart.bedUses.captureItem(event)
+            multipart.itemUses.captureItem(event)
         }
     }
 
@@ -100,16 +100,19 @@ internal class BlockOriginListener(
             denial?.let { eventMessages.sendNotice(event.player, it) }
         }
 
+        if (!event.isCancelled && event.canBuild()) {
+            multipart.itemUses.awaitConfirmedDebit(event.player)
+        }
         if (event is BlockMultiPlaceEvent) {
-            multipart.bedUses.finishDispatch(event)
+            multipart.itemUses.finishBedDispatch(event)
         }
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun observePlacementDebit(event: PlayerStatisticIncrementEvent) {
-        // Paper awards ITEM_USED after applying the accepted placement's stack change.
-        if (event.statistic == Statistic.USE_ITEM && event.material == Material.WHITE_BED) {
-            multipart.bedUses.confirmItemUse(event.player)
+        // Paper awards USE_ITEM after applying the accepted placement's stack change.
+        if (event.statistic == Statistic.USE_ITEM) {
+            event.material?.let { multipart.itemUses.confirmItemUse(event.player, it) }
         }
     }
 
@@ -173,7 +176,7 @@ internal class BlockOriginListener(
     @EventHandler
     @Suppress("UNUSED_PARAMETER")
     fun onTickEnd(event: ServerTickEndEvent) {
-        multipart.bedUses.finishTick()
+        multipart.itemUses.finishTick()
         pending.settle()
     }
 }

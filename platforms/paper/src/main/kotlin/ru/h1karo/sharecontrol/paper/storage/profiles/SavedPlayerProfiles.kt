@@ -35,7 +35,10 @@ internal class SavedPlayerProfiles(
             val file = playerDirectory.resolve("$id.dat")
             val player = reader.read(file, BinaryTagIO.Compression.GZIP)
             when (val values = player.get("BukkitValues")) {
-                null -> SavedMarker.Missing
+                null -> {
+                    SavedMarker.Missing
+                }
+
                 is CompoundBinaryTag -> {
                     when (val marker = values.get(key.toString())) {
                         null -> SavedMarker.Missing
@@ -44,7 +47,9 @@ internal class SavedPlayerProfiles(
                     }
                 }
 
-                else -> SavedMarker.Unavailable
+                else -> {
+                    SavedMarker.Unavailable
+                }
             }
         } catch (_: IOException) {
             SavedMarker.Unavailable
