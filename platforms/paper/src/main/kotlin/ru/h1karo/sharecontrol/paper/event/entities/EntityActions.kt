@@ -133,15 +133,18 @@ private fun deferInteraction(
         // Incoming leads are visible only at the unleash event. Boarding has its own mount event.
         target is Boat -> item.type == Material.SHEARS || target.opensStorage(player)
         item.hasMobAction(target) -> false
-        target is AbstractVillager -> target.isAdult
-        target is Player -> true
-        target is Camel -> target.isAdult && player.isSneaking
-        target is AbstractHorse -> target.opensMenu(player.isSneaking)
-        target is AbstractNautilus -> target.isAdult && target.isTamed && player.isSneaking
-        else -> false
+        else -> target.offersMenu(player.isSneaking)
     }
 
-private fun AbstractHorse.opensMenu(sneaking: Boolean): Boolean = isAdult && isTamed && passengers.isEmpty() && sneaking
+private fun Entity.offersMenu(sneaking: Boolean): Boolean =
+    when (this) {
+        is AbstractVillager -> isAdult
+        is Player -> true
+        is Camel -> isAdult && sneaking
+        is AbstractHorse -> isAdult && isTamed && passengers.isEmpty() && sneaking
+        is AbstractNautilus -> isAdult && isTamed && sneaking
+        else -> false
+    }
 
 private fun Boat.opensStorage(player: Player): Boolean =
     this is InventoryHolder && (player.isSneaking || passengers.isNotEmpty() || isUnderWater)
