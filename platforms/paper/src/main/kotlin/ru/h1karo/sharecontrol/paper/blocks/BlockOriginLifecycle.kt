@@ -58,7 +58,17 @@ internal class BlockOriginLifecycle
                 listeners += cleanup
                 listeners += BlockOriginListener(settings, access, pending, single, multipart, eventMessages, actions)
                 listeners += refunds
-                listeners += BlockMiningListener(settings, access, marks, pending, mining, eventMessages, actions)
+                listeners +=
+                    BlockMiningListener(
+                        settings,
+                        access,
+                        marks,
+                        pending,
+                        mining,
+                        eventMessages,
+                        actions,
+                        inventoryUses,
+                    )
                 listeners += BedUseGuard(mining)
                 listeners += BlockMovementGuard(marks, pending)
                 listeners += BlockTransformationGuard(marks, pending)

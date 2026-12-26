@@ -15,8 +15,6 @@ import org.bukkit.inventory.ItemStack
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
-import java.util.Collections
-import java.util.IdentityHashMap
 import java.util.UUID
 
 internal fun interface SaveBedRefund {
@@ -99,8 +97,6 @@ internal class PlacementItemUses(
     private val interactions = mutableMapOf<UUID, BedInteraction>()
     private val itemUses = mutableMapOf<UUID, BedPlacementRefund>()
     private val cancelled = mutableSetOf<BedPlacementRefund>()
-    private val heldPlayers = IdentityHashMap<Player, Material>()
-    private val awaitingItemUse = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
 
     private class Capture(
         val mode: GameMode,
@@ -132,7 +128,6 @@ internal class PlacementItemUses(
 
         val owner = actions.readyMode(player)
         if (owner != null) {
-            heldPlayers[player] = item.type
             inventoryUses.begin(player)
         }
         if (item.type == Material.WHITE_BED) {
@@ -199,31 +194,13 @@ internal class PlacementItemUses(
         }
     }
 
-    fun awaitConfirmedDebit(player: Player) {
-        if (player in heldPlayers) {
-            awaitingItemUse += player
-        }
-    }
-
-    fun confirmItemUse(
-        player: Player,
-        material: Material,
-    ) {
-        if (material == Material.WHITE_BED) {
-            itemUses.remove(player.uniqueId)?.observeItemUse()
-        }
-        if (heldPlayers[player] == material && awaitingItemUse.remove(player)) {
-            heldPlayers.remove(player)
-            inventoryUses.end(player)
-        }
+    fun confirmBedDebit(player: Player) {
+        itemUses.remove(player.uniqueId)?.observeItemUse()
     }
 
     fun finishTick() {
         interactions.clear()
         itemUses.clear()
-        awaitingItemUse.clear()
-        heldPlayers.keys.forEach(inventoryUses::end)
-        heldPlayers.clear()
         cancelled.removeAll(::enqueue)
     }
 }

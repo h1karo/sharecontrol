@@ -3,26 +3,36 @@
 
 package ru.h1karo.sharecontrol.paper.event.profiles
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent
 import com.google.inject.Inject
 import com.google.inject.Singleton
 import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
 import java.util.Collections
 import java.util.IdentityHashMap
 
-/** Prevents a profile snapshot while Paper is still applying a synchronous inventory debit. */
+/** Prevents a profile snapshot while Paper is still changing items during a block action. */
 @Singleton
 internal class ProfileInventoryUses
     @Inject
-    constructor() {
+    constructor() : Listener {
         private val players = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
 
         fun begin(player: Player) {
             players += player
         }
 
-        fun end(player: Player) {
-            players -= player
+        operator fun contains(player: Player): Boolean = player in players
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        @Suppress("UNUSED_PARAMETER")
+        fun onTickEnd(event: ServerTickEndEvent) {
+            clear()
         }
 
-        operator fun contains(player: Player): Boolean = player in players
+        fun clear() {
+            players.clear()
+        }
     }

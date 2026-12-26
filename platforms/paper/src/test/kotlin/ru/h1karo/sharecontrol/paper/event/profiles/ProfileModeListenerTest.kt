@@ -147,7 +147,7 @@ internal class ProfileModeListenerTest {
             assertEquals(ProfileState(PlayerMode.SURVIVAL, true, false), fixture.state())
             assertFalse(fixture.hasScheduledTransition())
 
-            fixture.inventoryUses.end(fixture.player)
+            fixture.inventoryUses.clear()
             assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))
             fixture.runNextTick()
             assertEquals(ProfileState(PlayerMode.ADVENTURE, true, false), fixture.state())

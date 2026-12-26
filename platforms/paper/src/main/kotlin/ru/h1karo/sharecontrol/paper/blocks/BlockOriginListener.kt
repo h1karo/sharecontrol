@@ -47,7 +47,7 @@ internal class BlockOriginListener(
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun beforePlacement(event: PlayerInteractEvent) {
-        if (event.action == Action.RIGHT_CLICK_BLOCK) {
+        if (event.action == Action.RIGHT_CLICK_BLOCK || event.action == Action.RIGHT_CLICK_AIR) {
             multipart.itemUses.beforePlacement(event)
         }
     }
@@ -100,9 +100,6 @@ internal class BlockOriginListener(
             denial?.let { eventMessages.sendNotice(event.player, it) }
         }
 
-        if (!event.isCancelled && event.canBuild()) {
-            multipart.itemUses.awaitConfirmedDebit(event.player)
-        }
         if (event is BlockMultiPlaceEvent) {
             multipart.itemUses.finishBedDispatch(event)
         }
@@ -111,8 +108,8 @@ internal class BlockOriginListener(
     @EventHandler(priority = EventPriority.LOWEST)
     fun observePlacementDebit(event: PlayerStatisticIncrementEvent) {
         // Paper awards USE_ITEM after applying the accepted placement's stack change.
-        if (event.statistic == Statistic.USE_ITEM) {
-            event.material?.let { multipart.itemUses.confirmItemUse(event.player, it) }
+        if (event.statistic == Statistic.USE_ITEM && event.material == Material.WHITE_BED) {
+            multipart.itemUses.confirmBedDebit(event.player)
         }
     }
 

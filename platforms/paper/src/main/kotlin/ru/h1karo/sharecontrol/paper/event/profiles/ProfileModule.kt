@@ -86,6 +86,7 @@ internal class ProfileModule : AbstractModule() {
 
 internal class ProfileLifecycle
     @Inject
+    @Suppress("LongParameterList")
     constructor(
         private val plugin: JavaPlugin,
         mode: ProfileModeListener,
@@ -93,8 +94,9 @@ internal class ProfileLifecycle
         temporaryItems: ProfileTemporaryItems,
         items: ProfileItemGuard,
         world: ProfileWorldGuard,
+        private val inventoryUses: ProfileInventoryUses,
     ) : LifecycleComponent {
-        private val listeners = listOf(mode, death, temporaryItems, items, world)
+        private val listeners = listOf(mode, death, temporaryItems, items, world, inventoryUses)
 
         @Suppress("TooGenericExceptionCaught")
         override fun start() {
@@ -114,5 +116,6 @@ internal class ProfileLifecycle
 
         override fun stop() {
             listeners.forEach(HandlerList::unregisterAll)
+            inventoryUses.clear()
         }
     }

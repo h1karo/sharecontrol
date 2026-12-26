@@ -3,6 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.blocks
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
 import org.bukkit.GameMode
@@ -150,7 +151,8 @@ internal class BlockProfileActionGuardTest {
             proxy(BlockMarks::class.java) { method ->
                 if (method == "read") BlockMarkReadResult.Unmarked else error("Unexpected call: $method")
             }
-        val listener = miningListener(actions, readableMarks)
+        val inventoryUses = ProfileInventoryUses()
+        val listener = miningListener(actions, readableMarks, inventoryUses)
         val event = BlockBreakEvent(ordinaryStone(), player(GameMode.SURVIVAL))
 
         TestProfileEvents().use { events ->
@@ -159,10 +161,22 @@ internal class BlockProfileActionGuardTest {
         }
 
         assertFalse(event.isCancelled)
+        assertTrue(event.player in inventoryUses)
+        inventoryUses.onTickEnd(ServerTickEndEvent(1, 0.0, 0L))
+        assertFalse(event.player in inventoryUses)
     }
 
     @Test
-    fun keepsAnOrdinaryUseReservedUntilItsOwnPlacementAndDebit() {
+    fun keepsAnOrdinaryUseReservedUntilTheEndOfTheTick() {
+        assertPlacementUseReservation(Action.RIGHT_CLICK_BLOCK, Material.STONE, ordinaryStone())
+        assertPlacementUseReservation(Action.RIGHT_CLICK_AIR, Material.LILY_PAD, null)
+    }
+
+    private fun assertPlacementUseReservation(
+        action: Action,
+        material: Material,
+        clicked: Block?,
+    ) {
         val actions = ProfileActionGuard(ProfileAccess { ProfileState(ProfileMode.SURVIVAL, true, false) }, settings)
         val inventoryUses = ProfileInventoryUses()
         val itemUses =
@@ -171,52 +185,50 @@ internal class BlockProfileActionGuardTest {
                 actions,
                 inventoryUses,
                 sameStack = { left, right -> left === right },
-                isBlockItem = { it.type == Material.STONE },
+                isBlockItem = { it.type == material },
             )
         val player = player(GameMode.SURVIVAL)
         val item =
             object : ItemStack() {
-                override fun getType(): Material = Material.STONE
+                override fun getType(): Material = material
 
                 override fun isEmpty(): Boolean = false
             }
         val event =
             PlayerInteractEvent(
                 player,
-                Action.RIGHT_CLICK_BLOCK,
+                action,
                 item,
-                ordinaryStone(),
+                clicked,
                 BlockFace.UP,
                 EquipmentSlot.HAND,
             )
 
-        itemUses.beforePlacement(event)
+        originListener(actions, itemUses).beforePlacement(event)
         assertTrue(player in inventoryUses)
-        itemUses.confirmItemUse(player, Material.STONE)
-        assertTrue(player in inventoryUses)
-        itemUses.awaitConfirmedDebit(player)
-        itemUses.confirmItemUse(player, Material.COBBLESTONE)
-        assertTrue(player in inventoryUses)
-        itemUses.confirmItemUse(player, Material.STONE)
+        inventoryUses.onTickEnd(ServerTickEndEvent(1, 0.0, 0L))
         assertFalse(player in inventoryUses)
     }
 
-    private fun originListener(actions: ProfileActionGuard): BlockOriginListener {
-        val bedUses =
+    private fun originListener(
+        actions: ProfileActionGuard,
+        itemUses: PlacementItemUses =
             PlacementItemUses(
                 SaveBedRefund { _, _, _, _, _ -> error("No bed refund expected") },
                 actions,
                 ProfileInventoryUses(),
                 sameStack = { left, right -> left === right },
-            )
+            ),
+    ): BlockOriginListener {
         val single = SingleBlockPlacement(logger, marks, pending, cleanup)
-        val multipart = MultipartBlockPlacement(batches, pending, restore, bedUses, messages)
+        val multipart = MultipartBlockPlacement(batches, pending, restore, itemUses, messages)
         return BlockOriginListener(settings, access, pending, single, multipart, messages, actions)
     }
 
     private fun miningListener(
         actions: ProfileActionGuard,
         blockMarks: BlockMarks = marks,
+        inventoryUses: ProfileInventoryUses = ProfileInventoryUses(),
     ): BlockMiningListener {
         val beds =
             BedBlockMining(
@@ -225,7 +237,7 @@ internal class BlockProfileActionGuardTest {
                 restore,
                 BedMarkCleanup({ error("No bed cleanup expected") }, batches, pending),
             )
-        return BlockMiningListener(settings, access, blockMarks, pending, beds, messages, actions)
+        return BlockMiningListener(settings, access, blockMarks, pending, beds, messages, actions, inventoryUses)
     }
 
     private fun compositePlace(player: Player): BlockMultiPlaceEvent {
