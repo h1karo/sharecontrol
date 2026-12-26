@@ -348,11 +348,6 @@ class WorldPolicyConfigReader {
         invalid(pathKey(path, unknownKey.toString()), "unknown configuration key")
     }
 
-    private fun invalid(
-        path: String,
-        detail: String,
-    ): Nothing = throw WorldPolicyConfigException(path, detail)
-
     private companion object {
         const val CONFIG_VERSION = 1
         val ROOT_KEYS = setOf("config-version", "locale", "defaults", "worlds", "updates")
@@ -370,6 +365,11 @@ class WorldPolicyConfigReader {
 }
 
 private val DEFAULT_LOCALES = LocaleSettings(console = Locale.ENGLISH, default = Locale.ENGLISH, mode = LocaleMode.AUTO)
+
+private fun invalid(
+    path: String,
+    detail: String,
+): Nothing = throw WorldPolicyConfigException(path, detail)
 
 private object LocaleResolver : Resolver() {
     override fun resolve(
