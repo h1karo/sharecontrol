@@ -181,17 +181,13 @@ internal class ReleasePlatformManifestTest {
         root.getAsJsonArray("artifacts").forEachIndexed { index, element ->
             val artifact = element.asJsonObject
             val file = artifact.get("file").asString
-            val digest =
-                if (jarFile?.fileName?.toString() == file) {
-                    sha256(jarFile)
-                } else {
-                    artifact.get("sha256").asString
-                }
+            val matchingJar = jarFile?.takeIf { it.fileName?.toString() == file }
+            val digest = matchingJar?.let(::sha256) ?: artifact.get("sha256").asString
             assets.add(
                 uploadedAsset(
                     name = file,
                     id = index + 2L,
-                    size = if (jarFile?.fileName?.toString() == file) Files.size(jarFile) else 5,
+                    size = matchingJar?.let(Files::size) ?: 5,
                     digest = "sha256:$digest",
                 ),
             )
