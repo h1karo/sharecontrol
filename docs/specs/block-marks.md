@@ -38,6 +38,11 @@ either half, and an allowed dismantle removes both halves without a bed item or 
 Players cannot sleep in a marked bed or activate it in a dimension where beds explode.
 Ordinary Survival beds may span a chunk boundary.
 
+If another block replaces a dismantled half while a record is unreadable, the server
+keeps the replacement and saves the pending cleanup in that chunk. Once both records
+are readable, it removes only records matching the dismantled bed. Cleanup resumes
+when the chunk loads, including after a saved restart.
+
 If a bed placement fails after Paper accepts it, restore the previous blocks at positions
 that still contain the expected bed parts. Preserve any newer world edit. If Paper consumed
 a Survival player's bed for that placement, return one matching item to the player.

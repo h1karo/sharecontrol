@@ -6,18 +6,15 @@ package ru.h1karo.sharecontrol.paper.blocks
 import org.bukkit.Material
 import org.bukkit.block.Block
 import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchChange
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchSnapshot
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
-import java.util.logging.Logger
 
 internal class BedBlockMining(
     private val batches: BlockMarkBatches,
     private val pending: PendingBlockChanges,
     private val restore: RestoreBlockStates,
-    private val logger: Logger,
+    private val cleanup: BedMarkCleanup,
 ) {
     fun inspect(block: Block): BedRead {
         val structure = BedStructure.discover(block) ?: return BedRead.Unavailable
@@ -65,49 +62,13 @@ internal class BedBlockMining(
         bed: BedRead.Marked,
         removalConfirmed: Boolean,
     ): Boolean {
-        if (!removalConfirmed) {
-            return restore(bed.remaining, "removal of both bed parts could not be confirmed")
-        }
-
-        return clearRemovedBed(bed)
-    }
-
-    private fun clearRemovedBed(bed: BedRead.Marked): Boolean {
         val blocks = bed.structure.parts
-        val current = snapshot(bed.structure) ?: return recover(bed, "unavailable marks")
-        // A refill may already have its own revision. Clear only the dismantled pair's records.
-        val changes =
-            blocks.associate { block ->
-                val position = block.position()
-                val replacement = current.marks[position]?.takeUnless { it == bed.mark }
-                position to BlockMarkBatchChange(block.type.key.key, replacement)
-            }
-        return when (val result = batches.writeBatch(current, changes)) {
-            BlockMarkBatchWriteResult.Applied, BlockMarkBatchWriteResult.Unchanged -> true
-            is BlockMarkBatchWriteResult.Rejected -> recover(bed, result.reason.name)
+        return when {
+            !removalConfirmed -> restore(bed.remaining, "removal of both bed parts could not be confirmed")
+            cleanup.clear(blocks, bed.mark) -> true
+            blocks.all { it.type.isAir } -> restore(bed.remaining, "cannot clear bed marks")
+            else -> cleanup.defer(bed)
         }
-    }
-
-    private fun recover(
-        bed: BedRead.Marked,
-        reason: String,
-    ): Boolean {
-        if (bed.structure.parts.all { it.type.isAir } && bed.cleanupFailures == 0) {
-            return restore(bed.remaining, reason)
-        }
-
-        // A refill rules out world rollback, even if the replacement disappears during retry.
-        bed.cleanupFailures++
-        val exhausted = bed.cleanupFailures > CLEAR_RETRIES
-        if (exhausted) {
-            val positions = bed.structure.parts.map(Block::position)
-            logger.severe("Cannot clear bed revision ${bed.mark.revision} at $positions after retries ($reason).")
-        }
-        return exhausted
-    }
-
-    private companion object {
-        const val CLEAR_RETRIES = 3
     }
 }
 
@@ -120,6 +81,5 @@ internal sealed interface BedRead {
         val mark: BlockMark,
         val structure: BedStructure,
         val remaining: MutableList<BlockStateRestore>,
-        var cleanupFailures: Int = 0,
     ) : BedRead
 }
