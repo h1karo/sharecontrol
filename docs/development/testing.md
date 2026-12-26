@@ -194,6 +194,8 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   veto leaves the two substituted items intact in either direction. In separate
   trials change the live item components there, with and without a hand replacement.
   Force a late rollback and check that both items carry the updated components.
+  Repeat in the synchronous `GenericGameEvent` for `BLOCK_PLACE`, including a
+  second hand replacement that leaves the consumed stack outside the inventory.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.

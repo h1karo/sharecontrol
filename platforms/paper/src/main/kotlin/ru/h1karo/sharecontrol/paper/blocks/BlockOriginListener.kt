@@ -4,17 +4,19 @@
 package ru.h1karo.sharecontrol.paper.blocks
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent
+import org.bukkit.GameEvent
 import org.bukkit.Material
 import org.bukkit.Statistic
+import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
-import org.bukkit.event.block.BlockCanBuildEvent
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerStatisticIncrementEvent
+import org.bukkit.event.world.GenericGameEvent
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
@@ -46,9 +48,10 @@ internal class BlockOriginListener(
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
-    fun beforeConsumption(event: BlockCanBuildEvent) {
-        if (event.isBuildable && event.material == Material.WHITE_BED) {
-            multipart.bedUses.beforeConsumption(event)
+    fun beforeConsumption(event: GenericGameEvent) {
+        if (!event.isAsynchronous && event.event == GameEvent.BLOCK_PLACE) {
+            val player = event.entity as? Player ?: return
+            multipart.bedUses.beforeConsumption(player)
         }
     }
 

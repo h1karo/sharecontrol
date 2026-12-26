@@ -5,8 +5,8 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.GameMode
 import org.bukkit.Material
+import org.bukkit.entity.Player
 import org.bukkit.event.Event
-import org.bukkit.event.block.BlockCanBuildEvent
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
@@ -41,8 +41,7 @@ internal class BedInteraction(
     var debitItem = context.clone()
         private set
 
-    fun beforeConsumption(event: BlockCanBuildEvent) {
-        val player = event.player ?: return
+    fun beforeConsumption(player: Player) {
         debitMode = player.gameMode
         val inventory = player.inventory
         val slot = if (mainHandSlot == null) inventory.itemInOffHand else inventory.getItem(mainHandSlot)
@@ -93,12 +92,9 @@ internal class BedItemUses(
         }
     }
 
-    fun beforeConsumption(event: BlockCanBuildEvent) {
-        val player = event.player ?: return
-        val interaction = interactions[player.uniqueId]
-        if (interaction != null && interaction.hand == event.hand) {
-            interaction.beforeConsumption(event)
-        }
+    fun beforeConsumption(player: Player) {
+        // Paper 273 fires BLOCK_PLACE synchronously after the buildability check, just before consume.
+        interactions[player.uniqueId]?.beforeConsumption(player)
     }
 
     fun captureItem(event: BlockMultiPlaceEvent) {
@@ -106,7 +102,6 @@ internal class BedItemUses(
         if (event.blockPlaced.type == Material.WHITE_BED) {
             // Paper computes consumption before dispatching BlockMultiPlaceEvent.
             val mode = interaction?.mode ?: event.player.gameMode
-            // BlockCanBuildEvent can change the context stack and the cost before ItemStack.consume.
             val debitMode = interaction?.debitMode ?: mode
             val refund = if (debitMode == GameMode.CREATIVE) null else BedPlacementRefund.capture(event, interaction)
             captures[event] = Capture(mode, debitMode, refund)
