@@ -141,7 +141,10 @@ internal class ProfileModeListener(
             loginModeRequests.remove(player)
         }
 
-        profiles.finish(player)
+        // Respawn restores protected effects before reconciliation clears them for the target.
+        if (!player.isDead) {
+            profiles.finish(player)
+        }
     }
 
     private fun PlayerGameModeChangeEvent.isInitialModeAssignment(): Boolean =

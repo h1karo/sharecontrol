@@ -121,6 +121,36 @@ internal class ProfileModeListenerTest {
     }
 
     @Test
+    fun keepsForcedLoginPendingWhenThePlayerDiesBeforeItSettles() {
+        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.MONITOR)
+                    fun dieDuringReplay(event: PlayerGameModeChangeEvent) {
+                        if (event.cause == Cause.PLUGIN && event.newGameMode == GameMode.ADVENTURE) {
+                            fixture.dead = true
+                        }
+                    }
+                },
+            )
+
+            fixture.disconnect()
+            assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.DEFAULT_GAMEMODE))
+            fixture.rejoin()
+
+            assertEquals(GameMode.ADVENTURE, fixture.mode)
+            assertTrue(fixture.state().pendingOrQuarantined)
+            val journal = requireNotNull(fixture.records.saved?.transition)
+            assertEquals(TransitionPhase.PREPARED, journal.phase)
+
+            fixture.dead = false
+            fixture.profiles.finish(fixture.player)
+            assertEquals(ProfileState(PlayerMode.ADVENTURE, true, false), fixture.state())
+            assertNull(fixture.records.saved?.transition)
+        }
+    }
+
+    @Test
     fun doesNotReplayAForcedLoginAssignmentCancelledByAnotherPlugin() {
         ModeFixture(GameMode.ADVENTURE).use { fixture ->
             val saved = fixture.records.saved
@@ -350,6 +380,7 @@ internal class ProfileModeListenerTest {
             private set
         private var world = world("ordinary")
         var activeItem = false
+        var dead = false
         var reportEffectsAfterRemoval = false
         private var effectReads = 0
         private val inventory =
@@ -396,6 +427,7 @@ internal class ProfileModeListenerTest {
                     "locale" -> Locale.ENGLISH
                     "closeInventory", "sendMessage" -> Unit
                     "clearActiveItem" -> activeItem = false
+                    "isDead" -> dead
                     else -> error("Unexpected player call: $method")
                 }
             }

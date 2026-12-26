@@ -55,7 +55,8 @@ internal class LiveProfile(
             return true
         }
 
-        return view.topInventory.contents.any { it.present() != null } && view.type in temporaryInterfaces
+        val top = view.topInventory
+        return top.contents.any { it.present() != null } && top.type in temporaryInterfaces
     }
 
     /** Deserialize the entire snapshot before any slot changes. */
