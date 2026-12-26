@@ -100,7 +100,7 @@ internal class BedRefundEvidence(
             }
 
             if (store.confirmsPlacement(id, bytes)) {
-                data.remove(key)
+                saved.retireDebit(player, key, bytes)
                 store.retirePlacement(id)
             } else {
                 plugin.logger.warning("Unmatched bed debit $id for ${player.uniqueId}. Check the placement outcome.")
@@ -144,6 +144,26 @@ internal class BedRefundEvidence(
     private fun debitKey(id: UUID): NamespacedKey = NamespacedKey(plugin, "bed_refund_debit_$id")
 
     private fun dueKey(id: UUID): NamespacedKey = NamespacedKey(plugin, "${duePrefix.key}$id")
+}
+
+// Keep the world confirmation until the primary player file no longer contains the debit.
+private fun SavedPlayerProfiles.retireDebit(
+    player: Player,
+    key: NamespacedKey,
+    bytes: ByteArray,
+) {
+    val data = player.persistentDataContainer
+    data.remove(key)
+    var confirmed = false
+    try {
+        player.saveData()
+        confirmed = readMarker(player.uniqueId, key) == SavedPlayerProfiles.SavedMarker.Missing
+        check(confirmed) { "Cannot confirm retirement of a completed placement" }
+    } finally {
+        if (!confirmed && !data.has(key)) {
+            data.set(key, PersistentDataType.BYTE_ARRAY, bytes)
+        }
+    }
 }
 
 private fun Player.hasEvidence(
