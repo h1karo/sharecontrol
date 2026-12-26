@@ -149,6 +149,8 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   Also make the counterpart unreadable after placement is accepted. Verify both
   positions roll back and each connected player receives one localized notice, even
   after waiting for retries. A Survival player gets the consumed bed back.
+  Repeat the late failure with both records initially empty, within one chunk
+  and across a chunk boundary. Allow an ordinary cross-chunk control unchanged.
 - Set both the item-drop flag and a positive XP amount on a permitted marked break. Check
   the final block, stored mark, item entities, XP orbs and miner inventory. Repeat with a
   late cancellation. Mine adjacent ordinary stone and ore with the same tool.
@@ -207,3 +209,4 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
 - Once both positions are visibly empty during the drops callback, write just the
   original head data back without physics. Repeat with just the foot. The new block
   must survive, both original marks must clear and no rewards may spawn.
+  Run this both before and after ShareControl observes the drops callback.
