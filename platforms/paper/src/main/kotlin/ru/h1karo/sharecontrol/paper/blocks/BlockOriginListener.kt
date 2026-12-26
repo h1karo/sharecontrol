@@ -12,10 +12,10 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
-import org.bukkit.event.block.BlockCanBuildEvent
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.block.BlockReceiveGameEvent
+import org.bukkit.event.entity.EntityChangeBlockEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerStatisticIncrementEvent
 import org.bukkit.event.world.GenericGameEvent
@@ -49,11 +49,12 @@ internal class BlockOriginListener(
         }
     }
 
-    @EventHandler(priority = EventPriority.LOWEST)
-    fun observeBedBuild(event: BlockCanBuildEvent) {
-        if (event.material == Material.WHITE_BED) {
-            val player = event.player ?: return
-            multipart.bedUses.observeBuild(player)
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun afterSupportInteraction(event: EntityChangeBlockEvent) {
+        val player = event.entity as? Player ?: return
+        val block = event.block
+        if (block.type == Material.REDSTONE_ORE || block.type == Material.DEEPSLATE_REDSTONE_ORE) {
+            multipart.bedUses.afterSupportInteraction(player, block)
         }
     }
 

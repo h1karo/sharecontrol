@@ -214,6 +214,12 @@ For plugin interoperability, register a fixture listener at HIGHEST after ShareC
   and then to 4 from a vibration receiver. After rollback verify two beds
   with limit 4. In a separate attempt select a slot with two diamonds from
   the ore callback and veto placement. Verify both beds and both diamonds.
+  Repeat with a second slot change or the second component edit in an
+  earlier `LOWEST` buildability callback. Contrast this with a switch made
+  only at buildability and an independent diamond spend before placement
+  capture. In that case the veto must leave two beds and one diamond.
+  Finally add a diamond use remainder only in the last vibration callback.
+  Roll back the placement and count two beds, no diamonds and no pending debt.
 - Refill a successfully mined position with water or ordinary stone before the tick ends.
   Verify the replacement stays and the mined mark clears. If a newer Creative placement has
   already written a record, verify its material and attribution survive.

@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.GameMode
 import org.bukkit.Material
+import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
 import org.bukkit.event.block.BlockMultiPlaceEvent
@@ -30,72 +31,32 @@ private object PaperStackIdentity {
 internal class BedInteraction(
     val mode: GameMode,
     val hand: EquipmentSlot,
-    mainHandSlot: Int?,
+    player: Player,
     val receiver: ItemStack,
-    private val context: ItemStack,
-    detached: Boolean,
+    val support: Block?,
+    sameStack: (ItemStack, ItemStack) -> Boolean,
 ) {
-    private val atInteraction = receiver.clone()
-    private var atBuild = atInteraction
-    private var buildSlot = mainHandSlot
-    private var alternate: AlternateSlot? = null
-    var mainHandSlot = mainHandSlot
-        private set
-    private var candidate = context
-    var detached = detached
-        private set
-    val beforeUse: ItemStack
-        get() =
-            when (receiver) {
-                atInteraction -> atInteraction
-                debitItem -> debitItem
-                else -> atBuild
-            }
+    val mainHandSlot = player.inventory.heldItemSlot.takeIf { hand == EquipmentSlot.HAND }
+    private val context = player.inventory.getItem(hand)
+    val detached = !sameStack(receiver, context)
+    val beforeUse = receiver.clone()
     var debitMode = mode
         private set
     var debitItem = context.clone()
         private set
 
-    fun observeBuild(player: Player) {
-        // Paper saved this receiver before any buildability callbacks. The observation
-        // alone cannot establish that the stack currently in hand will be charged.
-        atBuild = receiver.clone()
-        if (hand == EquipmentSlot.HAND) {
-            buildSlot = player.inventory.heldItemSlot
-        }
-    }
-
     fun beforeConsumption(player: Player) {
         debitMode = player.gameMode
         val inventory = player.inventory
-        val original = mainHandSlot
-        candidate = if (original == null) inventory.itemInOffHand else inventory.getItem(original) ?: ItemStack.empty()
-        alternate = buildSlot?.takeIf { it != original }?.let { AlternateSlot(it, inventory.getItem(it)) }
-        detached = !PaperStackIdentity.same(receiver, candidate)
-        debitItem = candidate.clone()
+        val slot = if (mainHandSlot == null) inventory.itemInOffHand else inventory.getItem(mainHandSlot)
+        // A second replacement can detach the context itself before Paper consumes from it.
+        debitItem =
+            if (detached && (slot == null || !PaperStackIdentity.same(context, slot))) {
+                ItemStack.empty()
+            } else {
+                context.clone()
+            }
     }
-
-    fun resolveSlot() {
-        val other = alternate ?: return
-        if (other.live.amount < other.before.amount) {
-            mainHandSlot = other.slot
-            candidate = other.live
-            debitItem = other.before
-            detached = true
-        }
-    }
-
-    private class AlternateSlot(
-        val slot: Int,
-        item: ItemStack?,
-    ) {
-        val live = item ?: ItemStack.empty()
-        val before = live.clone()
-    }
-
-    // A replacement may precede context creation (support interaction) or follow it
-    // (buildability or vibration). Only the former is debited before placement dispatch.
-    fun hasEarlyDebit(): Boolean = PaperStackIdentity.same(candidate, context) || candidate.amount < debitItem.amount
 }
 
 /** Track the stack before placement listeners run, through dispatch and Paper's subsequent item use. */
@@ -129,15 +90,22 @@ internal class BedItemUses(
         val item = event.item
         val hand = event.hand
         if (item?.type == Material.WHITE_BED && hand != null && event.useItemInHand() != Event.Result.DENY) {
-            val context = player.inventory.getItem(hand)
-            val slot = player.inventory.heldItemSlot.takeIf { hand == EquipmentSlot.HAND }
             interactions[player.uniqueId] =
-                BedInteraction(player.gameMode, hand, slot, item, context, !identity.same(item, context))
+                BedInteraction(player.gameMode, hand, player, item, event.clickedBlock, identity::same)
         }
     }
 
-    fun observeBuild(player: Player) {
-        interactions[player.uniqueId]?.observeBuild(player)
+    fun afterSupportInteraction(
+        player: Player,
+        block: Block,
+    ) {
+        val intent = interactions[player.uniqueId] ?: return
+        if (intent.support == block) {
+            // The clicked ore runs before UseOnContext. Buildability runs after it and
+            // cannot distinguish a context debit from an unrelated inventory edit.
+            interactions[player.uniqueId] =
+                BedInteraction(intent.mode, intent.hand, player, intent.receiver, null, identity::same)
+        }
     }
 
     fun beforeConsumption(player: Player) {
@@ -153,7 +121,7 @@ internal class BedItemUses(
             val debitMode = interaction?.debitMode ?: mode
             val refund = if (debitMode == GameMode.CREATIVE) null else BedPlacementRefund.capture(event, interaction)
             // Paper grants the receiver's remainder after USE_ITEM. It cannot be reclaimed safely on rollback.
-            val receiver = interaction?.receiver ?: event.itemInHand
+            val receiver = interaction?.beforeUse ?: event.itemInHand
             val hasRemainder =
                 debitMode != GameMode.CREATIVE && receiver.hasItemMeta() && receiver.itemMeta.hasUseRemainder()
             captures[event] = Capture(mode, debitMode, hasRemainder, refund)
@@ -218,14 +186,11 @@ internal class BedPlacementRefund private constructor(
             interaction: BedInteraction?,
         ): BedPlacementRefund? {
             val stack = event.itemInHand
-            interaction?.resolveSlot()
             val initial = interaction?.debitItem ?: stack.clone()
             val player = event.player
             // A listener can replace the hand with another material. Paper still places the white
             // bed from the receiver but consumes the item from the detached context.
-            val refundable =
-                if (interaction?.detached == true) interaction.hasEarlyDebit() else initial.type == Material.WHITE_BED
-            if (initial.isEmpty || !refundable) {
+            if (initial.isEmpty || (interaction?.detached != true && initial.type != Material.WHITE_BED)) {
                 return null
             }
 
