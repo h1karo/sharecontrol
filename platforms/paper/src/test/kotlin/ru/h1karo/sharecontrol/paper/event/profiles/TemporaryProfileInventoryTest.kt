@@ -92,8 +92,14 @@ internal class TemporaryProfileInventoryTest {
         val top =
             proxy(CraftingInventory::class.java) { method, arguments ->
                 when (method) {
-                    "getMatrix" -> contents.copyOfRange(1, contents.size)
-                    "getItem" -> contents[arguments[0] as Int]
+                    "getMatrix" -> {
+                        contents.copyOfRange(1, contents.size)
+                    }
+
+                    "getItem" -> {
+                        contents[arguments[0] as Int]
+                    }
+
                     "setItem" -> {
                         val slot = arguments[0] as Int
                         contents[slot] = arguments[1] as ItemStack?
@@ -103,7 +109,10 @@ internal class TemporaryProfileInventoryTest {
                             assertEquals(0, stored)
                         }
                     }
-                    else -> error("Unexpected crafting operation: $method")
+
+                    else -> {
+                        error("Unexpected crafting operation: $method")
+                    }
                 }
             }
         temporary = TemporaryProfileInventory(view(top, null) { })
@@ -129,13 +138,22 @@ internal class TemporaryProfileInventoryTest {
     ): InventoryView =
         proxy(InventoryView::class.java) { method, arguments ->
             when (method) {
-                "getTopInventory" -> top
-                "getCursor" -> cursor
+                "getTopInventory" -> {
+                    top
+                }
+
+                "getCursor" -> {
+                    cursor
+                }
+
                 "setCursor" -> {
                     assertNull(arguments.single())
                     clearCursor()
                 }
-                else -> error("Unexpected view operation: $method")
+
+                else -> {
+                    error("Unexpected view operation: $method")
+                }
             }
         }
 

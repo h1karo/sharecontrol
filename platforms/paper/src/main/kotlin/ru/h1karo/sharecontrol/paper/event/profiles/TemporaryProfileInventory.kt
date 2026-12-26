@@ -21,12 +21,13 @@ internal class TemporaryProfileInventory(
     private val view: InventoryView,
 ) {
     private val top = view.topInventory
-    private val inputs = buildList {
-        view.cursor.present()?.let { add(Input(null, it.clone())) }
-        for (slot in top.temporaryInputSlots()) {
-            top.getItem(slot).present()?.let { add(Input(slot, it.clone())) }
+    private val inputs =
+        buildList {
+            view.cursor.present()?.let { add(Input(null, it.clone())) }
+            for (slot in top.temporaryInputSlots()) {
+                top.getItem(slot).present()?.let { add(Input(slot, it.clone())) }
+            }
         }
-    }
     private var nextInput = 0
     private var clearFailure: RuntimeException? = null
     val items: List<ItemStack> = inputs.map(Input::item)
@@ -95,17 +96,20 @@ internal fun Inventory.hasTemporaryProfileSlots(): Boolean =
     this is CraftingInventory || !temporaryInputSlots().isEmpty()
 
 // Use native input inventories. A plugin-owned inventory can advertise the same InventoryType.
-private fun Inventory.temporaryInputSlots(): IntRange =
-    when (this) {
-        // In the native crafting inventory, index zero is the result.
-        is CraftingInventory -> 1..matrix.size
-        is AnvilInventory,
-        is CartographyInventory,
-        is EnchantingInventory,
-        is GrindstoneInventory,
-        is MerchantInventory,
-        -> 0..1
-        is BeaconInventory, is StonecutterInventory -> 0..0
-        is LoomInventory, is SmithingInventory -> 0..2
-        else -> IntRange.EMPTY
-    }
+private fun Inventory.temporaryInputSlots(): IntRange = when (this) {
+    // In the native crafting inventory, index zero is the result.
+    is CraftingInventory -> 1..matrix.size
+
+    is AnvilInventory,
+    is CartographyInventory,
+    is EnchantingInventory,
+    is GrindstoneInventory,
+    is MerchantInventory,
+    -> 0..1
+
+    is BeaconInventory, is StonecutterInventory -> 0..0
+
+    is LoomInventory, is SmithingInventory -> 0..2
+
+    else -> IntRange.EMPTY
+}
