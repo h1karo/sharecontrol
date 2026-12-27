@@ -1,0 +1,127 @@
+name: Promote RC
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Numbered candidate tag (vX.Y.Z-rc.N)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: promote-rc
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: Verify the selected candidate
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'h1karo/sharecontrol' &&
+      github.ref == 'refs/heads/release' && github.ref_protected && github.workflow_sha == github.sha
+    runs-on: ubuntu-latest
+    outputs:
+      selection: ${{ steps.source.outputs.selection }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: source
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { selectCandidate } = await import(process.cwd() + '/.github/scripts/release/promotion.mjs')
+            const selection = await selectCandidate(github, context)
+            core.setOutput('selection', JSON.stringify(selection))
+            core.setOutput('run', selection.source.runId)
+            core.setOutput('ids', selection.source.artifacts.map(file => file.id).join(','))
+      - name: Download the original candidate files for review
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+          artifact-ids: ${{ steps.source.outputs.ids }}
+          path: verified
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify the bytes and show the inventory before approval
+        uses: actions/github-script@v9
+        env:
+          SELECTION: ${{ steps.source.outputs.selection }}
+        with:
+          script: |
+            const { summarize } = await import(process.cwd() + '/.github/scripts/release/promotion.mjs')
+            await summarize(github, context, core, JSON.parse(process.env.SELECTION))
+
+  publish:
+    name: Tag and publish the approved candidate
+    needs: select
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'h1karo/sharecontrol' &&
+      github.ref == 'refs/heads/release' && github.ref_protected && github.workflow_sha == github.sha
+    environment: release-qualification
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SELECTION: ${{ needs.select.outputs.selection }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Recheck the approved source and qualification
+        id: source
+        uses: actions/github-script@v9
+        env:
+          SHARECONTROL_QUALIFICATION_B64: ${{ secrets.SHARECONTROL_QUALIFICATION_B64 }}
+        with:
+          script: |
+            const { authorize } = await import(process.cwd() + '/.github/scripts/release/promotion.mjs')
+            const source = await authorize(github, context, JSON.parse(process.env.SELECTION))
+            core.setOutput('run', source.runId)
+            core.setOutput('ids', source.artifacts.map(file => file.id).join(','))
+      - name: Download only the approved candidate files
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+          artifact-ids: ${{ steps.source.outputs.ids }}
+          path: verified
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify all files and bind the approved object and report to this run
+        if: github.run_attempt == '1'
+        uses: actions/github-script@v9
+        env:
+          SHARECONTROL_QUALIFICATION_B64: ${{ secrets.SHARECONTROL_QUALIFICATION_B64 }}
+        with:
+          script: |
+            const { recordApproval } = await import(process.cwd() + '/.github/scripts/release/promotion.mjs')
+            await recordApproval(github, context, JSON.parse(process.env.SELECTION))
+      - name: Save the approval digest for retries of this run
+        id: receipt
+        if: github.run_attempt == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/promotion-object.txt
+          archive: false
+          overwrite: false
+          if-no-files-found: error
+      - name: Verify the qualification and bytes, create the tag and publish
+        uses: actions/github-script@v9
+        env:
+          APPROVAL_ARTIFACT_ID: ${{ steps.receipt.outputs.artifact-id }}
+          SHARECONTROL_QUALIFICATION_B64: ${{ secrets.SHARECONTROL_QUALIFICATION_B64 }}
+        with:
+          script: |
+            const { promote } = await import(process.cwd() + '/.github/scripts/release/promotion.mjs')
+            const object = await promote(github, context, JSON.parse(process.env.SELECTION))
+            core.info('Verified stable tag object: ' + object)

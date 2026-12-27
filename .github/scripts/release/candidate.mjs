@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { readAdapters } from '../../../scripts/release/adapters.mjs';
 import { verifyAnnotation } from './qualification.mjs';
 
-const workflow = '.github/workflows/release.yml';
+export const workflow = '.github/workflows/release.yml';
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -13,11 +13,17 @@ export function qualificationLine(report) {
     return `Qualification-SHA256: ${digest(JSON.stringify(report))}`;
 }
 
+export function candidateVersion(tag) {
+    if (typeof tag !== 'string' || !/^v(?:[3-9]|[1-9]\d+)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-rc\.[1-9]\d*$/u.test(tag)) {
+        throw new Error('Expected one numbered vX.Y.Z-rc.N candidate');
+    }
+    return tag.slice(1, tag.indexOf('-'));
+}
+
 function checkIdentity(source, commit, version) {
     if (source?.workflow !== workflow || !positive(source.workflowId) || !positive(source.runId) ||
         source.attempt !== 1 || source.commit !== commit || !/^[a-f0-9]{40}$/u.test(source.tagObject) ||
-        !/^v(?:[3-9]|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-rc\.[1-9]\d*$/u.test(source.tag) ||
-        source.tag.split('-')[0] !== `v${version}`) {
+        !/^[a-f0-9]{40}$/u.test(commit) || candidateVersion(source.tag) !== version) {
         throw new Error('Invalid candidate identity');
     }
 }
@@ -27,6 +33,7 @@ async function checkInventory(artifacts) {
     if (!isDeepStrictEqual(artifacts.map(file => file.name), expected) ||
         new Set(artifacts.map(file => file.id)).size !== expected.length ||
         artifacts.some(file => !positive(file.id) || !positive(file.size) || !/^[a-f0-9]{64}$/u.test(file.sha256) ||
+            !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/u.test(file.expiresAt) ||
             !(Date.parse(file.expiresAt) > Date.now()))) {
         throw new Error('Incomplete, ambiguous or expired candidate artifacts');
     }
@@ -45,7 +52,8 @@ export async function verifyDownloads(directory, source, commit, version) {
     }
 }
 
-export async function readSource(github, context, identity, completed) {
+export async function readSource(github, context, identity, completed, releaseHead) {
+    checkIdentity(identity, identity.commit, candidateVersion(identity.tag));
     const { repo } = context;
     const actions = github.rest.actions;
     const { data: producer } = await actions.getWorkflow({ ...repo, workflow_id: 'release.yml' });
@@ -61,7 +69,9 @@ export async function readSource(github, context, identity, completed) {
     const candidate = await verifyAnnotation(github, repo, identity.tag, identity.commit);
     if (candidate.sha !== identity.tagObject) throw new Error('Candidate tag moved');
     const { data: branch } = await github.rest.git.getRef({ ...repo, ref: 'heads/release' });
-    if (branch.object.type !== 'commit') throw new Error('Expected the release branch');
+    if (branch.object.type !== 'commit' || (releaseHead && branch.object.sha !== releaseHead)) {
+        throw new Error('Expected the current release branch');
+    }
     const { data: history } = await github.rest.repos.compareCommitsWithBasehead({
         ...repo, basehead: `${identity.commit}...${branch.object.sha}`, per_page: 1,
     });
@@ -90,7 +100,7 @@ export async function prepareTag(github, context, core) {
     // A peeled event identifies only the commit. The maintainer compares this object with the pre-push record.
     core.info(`Validated tag object: ${TAG_OBJECT}`);
     if (TAG === `v${RELEASE_VERSION}`) {
-        core.setOutput('route', 'stable');
+        core.info('Stable tag pushes cannot publish. Use Promote RC on release.');
         return;
     }
     const { data } = await github.rest.actions.getWorkflow({ ...repo, workflow_id: 'release.yml' });
@@ -102,23 +112,4 @@ export async function prepareTag(github, context, core) {
     checkIdentity(identity, TESTED_COMMIT, RELEASE_VERSION);
     core.setOutput('source', JSON.stringify(identity));
     core.setOutput('route', 'candidate');
-}
-
-export async function verifyPromotion(github, context) {
-    const { TAG, TAG_OBJECT, TESTED_COMMIT, RELEASE_VERSION, SHARECONTROL_QUALIFICATION } = process.env;
-    if (!SHARECONTROL_QUALIFICATION) throw new Error('Missing gameplay qualification report');
-    const report = JSON.parse(SHARECONTROL_QUALIFICATION);
-    if (TAG !== `v${RELEASE_VERSION}` || report.commit !== TESTED_COMMIT || report.version !== RELEASE_VERSION) {
-        throw new Error('Stable tag and qualification disagree');
-    }
-    checkIdentity(report.source, TESTED_COMMIT, RELEASE_VERSION);
-    const { artifacts, ...identity } = report.source;
-    const current = await readSource(github, context, identity, true);
-    if (!isDeepStrictEqual(artifacts, current.artifacts)) throw new Error('Candidate inventory changed');
-    const annotation = await verifyAnnotation(github, context.repo, TAG, TESTED_COMMIT);
-    const lines = annotation.message.split(/\r?\n/u).filter(line => /^\s*qualification-sha256\s*:/iu.test(line));
-    if (annotation.sha !== TAG_OBJECT || lines.length !== 1 || lines[0] !== qualificationLine(report)) {
-        throw new Error('Stable annotation does not bind this qualification');
-    }
-    return current;
 }

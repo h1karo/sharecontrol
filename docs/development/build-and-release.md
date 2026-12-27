@@ -61,6 +61,7 @@ gh api "repos/$GH_REPO/actions/runs/$RUN/artifacts"
 gh api "repos/$GH_REPO/actions/workflows/release.yml"
 test "$(git rev-parse HEAD)" = "$(jq -r .commit "$WORK/source.json")"
 test "$(git rev-parse "refs/tags/$(jq -r .tag "$WORK/source.json")")" = "$(jq -r .tagObject "$WORK/source.json")"
+gh api "repos/$GH_REPO/git/tags/$(jq -r .tagObject "$WORK/source.json")" --jq .tagger.date > "$WORK/tagger-date.txt"
 mkdir "$WORK/downloads"
 for name in ShareControl-Paper26.3.jar{,.evidence.json,.manifest.json}; do
   id=$(jq -er --arg name "$name" '.artifacts[] | select(.name == $name) | .id' "$WORK/source.json")
@@ -74,10 +75,45 @@ These three uploads are raw files. The report tool checks each size and digest, 
 
 ### Require matching gameplay results
 
-Follow the [qualification procedure](../../qualification/README.md) for every recorded environment. Review the primary evidence, the source inventory and every gate. Run the offline rehearsal before considering a stable tag. Reserve the `release-qualification` environment for the exact tag `v3.0.0` only. Require review by `h1karo` and allow self-review for single-maintainer operation. Review and change that tag policy before any later stable version. Keep `SHARECONTROL_QUALIFICATION` only at environment scope. Check for pending deployments and inspect any existing value before replacing it. Treat changes as release-sensitive. Store only the reviewed report below 48 KiB, verify it by read-back and keep detailed evidence separately.
+Follow the [qualification procedure](../../qualification/README.md) for every recorded environment. Review the primary evidence, source inventory, exclusions and all eleven gates. Run the offline rehearsal and retain the printed `Qualification-SHA256` digest. The digest covers the parsed JSON including key order and the full source inventory. Keep private evidence outside the repository.
 
-### Workflow and retries
+Configure the existing `release-qualification` environment with a selected **branch** rule for exactly `release`. Keep required reviewer `h1karo` and the single-maintainer self-review choice. When migrating from the old tag trigger, stop pending publications first. Keep selected rules enforced while replacing the old tag rule. Confirm there is no tag or wildcard grant before enabling promotion. A tag at an older commit can still run its historical workflow. Never approve that job or rerun the producer.
 
-Only after a separate release decision, create the annotated stable tag `v3.0.0` on the same commit. Use the title `ShareControl 3.0.0`, a blank line, the same configuration declaration and the exact `Qualification-SHA256:` line printed by the successful report check. This binds the parsed JSON including key order and the full source inventory. Push only this tag. Record the stable tag object before pushing and compare it with the validated object in the preparation log and live ref before approving the protected job. It checks the successful source run, both live tags and release ancestry, downloads those IDs once, verifies the files and report, and rechecks the source before writes. No stable build runs. The draft includes generated notes, a link to the original checks, the tested JAR, checksum and combined manifest. Check the published downloads with `sha256sum --check ShareControl-Paper26.3.jar.sha256`.
+Store the reviewed file as the environment secret `SHARECONTROL_QUALIFICATION_B64`. Leave that secret unset at repository and organization scope. The historical `SHARECONTROL_QUALIFICATION` variable is unused. Do not copy new reports into it. Configuration variables can appear in Actions logs. The single-line standard Base64 transport avoids passing [structured secret data](https://docs.github.com/en/actions/reference/security/secure-use#use-secrets-for-sensitive-information) to the runner. GitHub encrypts the secret. Base64 alone provides no confidentiality.
 
-Retry only the failed publication job with unchanged inputs. It resumes the same draft and preserves matching assets. Stop on any conflict. Never replace published bytes, move or reuse a tag, or rerun a candidate. If the run changes, an artifact expires or a correction is needed, qualify a fresh candidate such as `v3.0.0-rc.2` from the reviewed revision. If a stable tag already exists, stop for a new release decision. GitHub checks refs and writes releases in separate requests, so keep tags and the release branch protected throughout.
+For each approved report, check there are no pending deployments, confirm the destination environment and verify the exact UTF-8 file and its hash locally. Keep the encoded value off the terminal and command line. In Bash with GNU coreutils and an authorized GitHub CLI session, set or rotate the secret from the reviewed file.
+
+```bash
+set -euo pipefail
+test -s "$WORK/qualification.json"
+test "$(wc -c < "$WORK/qualification.json")" -lt 36864
+base64 --wrap=0 < "$WORK/qualification.json" |
+  gh secret set SHARECONTROL_QUALIFICATION_B64 --repo h1karo/sharecontrol --env release-qualification
+gh secret list --repo h1karo/sharecontrol --env release-qualification
+```
+
+Keep the raw file below 36 KiB so its encoding fits the 48 KiB secret limit. GitHub returns the secret name and update time, never its value. Record the local file digest, qualification digest and installation time. Stop if uncertain about the source or a pending run. Do not change the secret during promotion or retry.
+
+### Promote a candidate
+
+1. After a separate release decision, open **Actions → Promote RC → Run workflow** on the protected default branch `release`. Enter just one tag such as `v3.0.0-rc.1`. The target is automatically `v3.0.0`. Create only numbered RC tags manually. Stable pushes cannot select the publication job in the current [Release workflow](../../.github/workflows/release.yml).
+2. Inspect the read-only job summary. Compare the selected RC, tag object, commit, version, original successful Release push and attempt 1, workflow ID and path, artifact IDs, names, sizes, digests and expiry with the reviewed inventory. Check the dispatcher commit is the current protected tip and the candidate is in its history. Investigate any existing stable object. Confirm the installed report came from this qualification.
+3. In **Review deployments**, choose `release-qualification`. Reject or cancel before approval on any discrepancy. This creates no stable tag or draft. A later RC on a different commit can still use the same version after fresh qualification, secret rotation and a new dispatch. Approve only when ready to publish immediately.
+4. The [approved job](../../.github/workflows/promote-rc.yml) rechecks the selection and report, downloads the exact original IDs and validates all bytes, server evidence, manifests and checksums. Before any Git or release write, the first attempt saves an immutable `promotion-object.txt` artifact on this Promote RC run. This file stays outside the verified downloads. It contains a single SHA-256 digest binding the run ID, dispatcher commit, expected Git tag object ID and exact UTF-8 bytes of the approved report. After checking that record, the job creates the annotated tag object and ref on the RC commit, then verifies them and publishes in the same job. No candidate code runs with write credentials. There is no rebuild or dependency on a second tag event. The annotation contains `ShareControl 3.0.0`, a blank line, the configuration declaration and the exact qualification digest line.
+5. Check the stable ref, annotation, original checks link and generated notes. Download the JAR, checksum and combined manifest. Run `sha256sum --check ShareControl-Paper26.3.jar.sha256` and compare with the accepted inventory.
+
+### Recover an interrupted promotion
+
+Only one promotion runs at a time. GitHub handles tag objects, refs, drafts, asset uploads and publication as separate requests. An interruption can leave an unreferenced object, a stable ref without a release, a partial draft or a published release whose response was lost. There is no rollback. Inspect live state and preserve the original report and tags.
+
+After publication, the job checks the response and reads the release, complete asset list and Git refs again. If it reports a discrepancy, the release may already be public. Stop and compare the release ID, tag, channel, notes, file sizes and digests with the approved inventory. Reconcile the refs and release manually before considering a retry. The job makes no further writes and never repairs a published release.
+
+The stable tag uses the Actions bot as tagger and copies the original RC tagger date in UTC (`candidateTaggedAt` in the summary). This lets every dispatch derive the same Git object ID for the same qualification. A different object with the same message is a conflict. For the actual approval and tag creation times, check the deployment review history and the protected Actions job. Check the release's `published_at` for publication time.
+
+- **No stable ref.** A lost response from tag object creation can leave an unreachable object. A job retry stops even if the record exists. Reconcile outstanding requests, review the report and inventory again, then request a new dispatch and approval.
+- **Exact stable ref present.** Retry only the failed publication job with unchanged inputs and a fresh review when requested. It requires the original Promote RC run's unexpired record to match the recomputed tag object and the live ref. It never uploads a new record on retry. It reuses the exact tag and draft, skips verified assets and leaves an already complete release alone.
+- **Missing, expired or conflicting record.** Stop and investigate. A record from a different run cannot authorize a retry. Reconcile the original approval, report, live refs and release state before deciding on a new dispatch. Never replace published bytes, move or delete a tag, rerun a candidate or retarget an occupied stable version.
+
+If `release` advances, start a new reviewed dispatch from its tip after reconciling prior writes. The built-in token [cannot publish a target that adds or changes workflow files](https://docs.github.com/en/rest/releases/releases#create-a-release) relative to that branch. Adding only the new dispatcher on `release` lets the earlier candidate pass the workflow comparison. Only a live promotion can confirm GitHub's serialization of the tag object and permission to create the [ref on the earlier commit](https://docs.github.com/en/rest/git/refs#create-a-reference). Stop on a different object ID or denied write. Never change the target commit or broaden credentials to bypass a failure.
+
+If the workflow comparison fails, the original run changes or an artifact expires, stop. Qualify a fresh numbered candidate when the stable name is still free. An occupied name requires a separate release decision.
