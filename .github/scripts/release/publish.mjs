@@ -1,10 +1,9 @@
-import { verifyDownloads, verifyPromotion } from './candidate.mjs';
 import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readAdapters } from '../../../scripts/release/adapters.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { prepareManifest, verifiedArtifact } from './manifest.mjs';
-import { configuration, verifyAnnotation, verifyConfiguration, verifyQualification } from './qualification.mjs';
+import { configuration, verifyAnnotation, verifyConfiguration } from './qualification.mjs';
 
 const manifestName = 'sharecontrol-release.json';
 const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->';
@@ -73,8 +72,11 @@ export async function prepareDownloadedArtifacts(adapters, directory, version, {
 }
 
 function verifyReleaseMarker(release, runUrl) {
-    if (runUrl && !release.body?.includes(`[Server checks and JAR checksums](${runUrl})`)) {
-        throw new Error('Missing candidate verification link');
+    // GitHub ignores target_commitish when a tag exists. Verify the live annotation instead.
+    if (runUrl && (release.name !== release.tag_name ||
+        typeof release.draft !== 'boolean' || release.prerelease !== false ||
+        !release.body?.includes(`[Server checks and JAR checksums](${runUrl})`))) {
+        throw new Error('Release does not match the selected candidate');
     }
     const markers = release.body?.match(/<!--\s*sharecontrol-release-schema:[\s\S]*?(?:-->|$)/gu);
     if (markers?.length !== 1 || markers[0] !== schemaMarker || release.prerelease) {
@@ -87,12 +89,12 @@ function isEmptyStarter(asset) {
     return asset.state === 'starter' && asset.size === 0;
 }
 
-async function assetsToUpload(github, release, expectedAssets) {
-    const remoteAssets = await github.listAssets(release.id);
-    if (release.draft) {
+async function assetsToUpload(github, release, expectedAssets, remoteAssets) {
+    remoteAssets ??= await github.listAssets(release.id);
+    if (release.draft || github.runUrl) {
         const expectedNames = new Set(expectedAssets.map(asset => asset.name));
         for (const { name } of remoteAssets) {
-            if ((/\.(?:jar|sha256)$/iu.test(name) || name.toLowerCase() === manifestName) && !expectedNames.has(name)) {
+            if ((github.runUrl || /\.(?:jar|sha256)$/iu.test(name) || name.toLowerCase() === manifestName) && !expectedNames.has(name)) {
                 throw new Error(`Unexpected draft release asset: ${name}`);
             }
         }
@@ -120,6 +122,25 @@ async function assetsToUpload(github, release, expectedAssets) {
     return pending;
 }
 
+async function verifyRemainingAssets(github, release, expected, remaining = []) {
+    if (!isDeepStrictEqual(await assetsToUpload(github, release, expected), remaining)) {
+        throw new Error(`Some assets are missing or changed for ${release.tag_name}`);
+    }
+}
+
+function verifyTarget(github, release, tag, target) {
+    if (release.id !== target.id || release.tag_name !== tag || release.draft !== target.draft) {
+        throw new Error('Release or draft status changed during promotion');
+    }
+    verifyReleaseMarker(release, github.runUrl);
+}
+
+async function verifyLiveRelease(github, tag, target) {
+    const current = await github.releaseById(target.id);
+    verifyTarget(github, current, tag, target);
+    await verifyRemainingAssets(github, current, target.expected, target.remaining);
+}
+
 export async function findReleaseId(github, tag, commit) {
     const release = await github.findRelease(tag);
     await github.verifyTag(tag, commit);
@@ -140,17 +161,20 @@ export async function publishById(github, id, tag, commit, expected) {
 
     // Inspect the entire target before recovering or uploading any asset.
     const pending = await assetsToUpload(github, release, expected);
+    if (github.runUrl && !release.draft && pending.length) throw new Error('Incomplete published release');
     await github.verifyTag(tag, commit);
-    for (const { asset, starterId } of pending) {
+    for (const [index, { asset, starterId }] of pending.entries()) {
+        const target = { id, draft: true, expected, remaining: pending.slice(index) };
         if (starterId !== undefined) {
+            if (github.runUrl) await github.verifyTag(tag, commit, target);
             const current = await github.assetInfo(starterId);
             if (current.name !== asset.name || !isEmptyStarter(current)) {
                 throw new Error(`Release asset ${asset.name} changed during upload recovery`);
             }
-            if (github.runUrl) await github.verifyTag(tag, commit);
             await github.deleteAsset(starterId);
+            target.remaining[0] = { asset };
         }
-        if (github.runUrl) await github.verifyTag(tag, commit);
+        if (github.runUrl) await github.verifyTag(tag, commit, target);
         await github.uploadAsset(id, asset);
     }
 
@@ -159,28 +183,36 @@ export async function publishById(github, id, tag, commit, expected) {
         throw new Error(`Release tag or draft status changed for ${tag}`);
     }
     verifyReleaseMarker(current, github.runUrl);
-    if ((await assetsToUpload(github, current, expected)).length > 0) {
-        throw new Error(`Some assets are missing from the release for ${tag}`);
-    }
-    await github.verifyTag(tag, commit);
-    if (current.draft) await github.publishDraft(current);
+    await verifyRemainingAssets(github, current, expected);
+    await github.verifyTag(tag, commit, { id, draft: current.draft, expected });
+    if (current.draft) await github.publishDraft(current, expected);
 }
 
-export function githubRepository(client, context, directory, source) {
+export function githubRepository(client, context, directory, promotion) {
     const repo = context.repo;
     const api = client.rest.repos;
-    const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${source?.runId ?? context.runId}`;
+    const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${promotion?.source.runId ?? context.runId}`;
     const github = {
-        runUrl: source && runUrl,
-        async verifyTag(tag, commit) {
-            if (source) await verifyPromotion(client, context);
-            else await verifyAnnotation(client, repo, tag, commit);
+        runUrl: promotion && runUrl,
+        async verifyTag(tag, commit, target) {
+            if (!promotion) return verifyAnnotation(client, repo, tag, commit);
+            await promotion.verifySource();
+            // The long producer audit may have outlived the previous asset list.
+            if (target) await verifyLiveRelease(github, tag, target);
+            await promotion.verifyRefs();
         },
         async findRelease(tag) {
             const releases = await client.paginate(api.listReleases, { ...repo, per_page: 100 });
             const matches = releases.filter(release => release.tag_name === tag);
             if (matches.length > 1) throw new Error(`Multiple releases use ${tag}`);
             return matches[0];
+        },
+        async requireUnusedName(tag) {
+            await promotion.verifySource();
+            if (await github.findRelease(tag) || await findDraftCandidate(client, repo, tag) !== undefined) {
+                throw new Error('Release already exists without the expected stable tag');
+            }
+            await promotion.verifyRefs();
         },
         async openDraft(tag, commit) {
             // A draft may be absent from the REST release list while GraphQL can find its ID.
@@ -224,9 +256,25 @@ export function githubRepository(client, context, directory, source) {
                 headers: { 'content-type': 'application/octet-stream', 'content-length': data.length },
             });
         },
-        async publishDraft(release) {
-            const { data } = await api.updateRelease({ ...repo, release_id: release.id, draft: false });
-            if (data.draft !== false) throw new Error(`GitHub did not publish release ${release.id}`);
+        async publishDraft({ id, tag_name: tag }, expected) {
+            try {
+                const { data } = await api.updateRelease({ ...repo, release_id: id, draft: false });
+                if (!promotion) {
+                    if (data.draft !== false) throw new Error(`GitHub did not publish release ${id}`);
+                    return;
+                }
+                // Publication may have succeeded. From here on only inspect the result.
+                const target = { id, draft: false, expected };
+                verifyTarget(github, data, tag, target);
+                if (!Array.isArray(data.assets) || (await assetsToUpload(github, data, expected, data.assets)).length) {
+                    throw new Error('Incomplete publication response');
+                }
+                await verifyLiveRelease(github, tag, target);
+                await promotion.verifyRefs();
+            } catch (error) {
+                if (!promotion) throw error;
+                throw new Error(`Publication may have completed. Reconcile release ${id}, its assets and refs manually.`);
+            }
         },
     };
     return github;
@@ -259,15 +307,4 @@ async function findDraftCandidate(client, { owner, repo }, tag) {
         cursor = pageInfo.hasNextPage ? pageInfo.endCursor : null;
     } while (cursor !== null);
     return id;
-}
-
-export async function publish({ github, context, directory = 'verified' }) {
-    const { TAG, TESTED_COMMIT, RELEASE_VERSION } = process.env;
-    if (TAG !== `v${RELEASE_VERSION}`) throw new Error('Validated release version does not match the tag');
-    const expected = await prepareDownloadedArtifacts(await readAdapters(), directory, RELEASE_VERSION, { requireManifest: true });
-    const { artifacts } = JSON.parse(await readFile(join(directory, manifestName), 'utf8'));
-    verifyQualification(process.env.SHARECONTROL_QUALIFICATION, TESTED_COMMIT, RELEASE_VERSION, artifacts);
-    const source = await verifyPromotion(github, context);
-    await verifyDownloads(directory, source, TESTED_COMMIT, RELEASE_VERSION);
-    await publishPreparedRelease(githubRepository(github, context, directory, source), TAG, TESTED_COMMIT, expected);
 }

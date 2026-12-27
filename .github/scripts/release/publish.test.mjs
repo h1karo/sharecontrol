@@ -20,9 +20,9 @@ const paper280 = {
 };
 const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->\n\nConfiguration: current 1, supported 1';
 const tagApi = {
-    getRef: async () => ({ data: { object: { type: 'tag', sha: 'abc' } } }),
+    getRef: async () => ({ data: { ref: `refs/tags/${tag}`, object: { type: 'tag', sha: 'c'.repeat(40) } } }),
     getTag: async () => ({ data: {
-        tag, object: { type: 'commit', sha: commit }, message: 'Configuration: current 1, supported 1',
+        tag, sha: 'c'.repeat(40), object: { type: 'commit', sha: commit }, message: 'Configuration: current 1, supported 1',
     } }),
 };
 const evidenceName = `${paper.jar}.evidence.json`;

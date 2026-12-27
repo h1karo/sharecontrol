@@ -13,22 +13,34 @@ export function verifyConfiguration(message) {
     }
 }
 
-export async function verifyAnnotation(client, repo, tag, commit) {
-    const { data: ref } = await client.rest.git.getRef({ ...repo, ref: `tags/${tag}` });
-    if (ref.object.type !== 'tag') throw new Error('Expected an annotated release tag');
+export async function verifyAnnotation(client, repo, tag, commit, ref) {
+    ref ??= (await client.rest.git.getRef({ ...repo, ref: `tags/${tag}` })).data;
+    if (ref.ref !== `refs/tags/${tag}` || ref.object.type !== 'tag' || !/^[a-f0-9]{40}$/u.test(ref.object.sha)) {
+        throw new Error('Expected an annotated release tag');
+    }
     const { data } = await client.rest.git.getTag({ ...repo, tag_sha: ref.object.sha });
-    if (data.tag !== tag || data.object.type !== 'commit' || data.object.sha !== commit) {
+    if (data.sha !== ref.object.sha || data.tag !== tag || data.object.type !== 'commit' ||
+        !/^[a-f0-9]{40}$/u.test(data.object.sha) || (commit !== undefined && data.object.sha !== commit)) {
         throw new Error('Annotation does not identify the tested commit');
     }
     verifyConfiguration(data.message);
-    return { sha: ref.object.sha, message: data.message };
+    return { sha: ref.object.sha, message: data.message, commit: data.object.sha, taggedAt: data.tagger?.date };
+}
+
+export function parseQualification(input) {
+    if (!input) throw new Error('Missing gameplay qualification report');
+    if (Buffer.byteLength(input) >= 48 * 1024) throw new Error('Qualification exceeds 48 KiB');
+    try {
+        return JSON.parse(input);
+    } catch {
+        // A SyntaxError can include a private excerpt of the report.
+        throw new Error('Invalid qualification JSON');
+    }
 }
 
 // Compare with normalized evidence from the verified downloads, never with a second build.
 export function verifyQualification(input, commit, version, artifacts) {
-    if (!input) throw new Error('Missing gameplay qualification report');
-    if (Buffer.byteLength(input) >= 48 * 1024) throw new Error('Qualification exceeds 48 KiB');
-    const report = JSON.parse(input);
+    const report = parseQualification(input);
     if (!/^[0-9a-f]{40}$/u.test(commit) || report?.commit !== commit || report.version !== version ||
         !Array.isArray(report.results) || report.results.length !== artifacts.length) {
         throw new Error('Qualification must cover this commit, version and every artifact');
