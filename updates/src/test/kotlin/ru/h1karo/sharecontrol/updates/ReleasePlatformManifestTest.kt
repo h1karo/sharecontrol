@@ -126,6 +126,10 @@ internal class ReleasePlatformManifestTest {
         assertEquals(evidence.get("sha256").asString, artifact.sha256)
         assertEquals(environments.size(), manifestEnvironments.size)
 
+        if (evidence.has("servers")) {
+            checkPaperRange(release, listing, artifact)
+        }
+
         environments.forEach { element ->
             val tested = element.asJsonObject
             val platformObject = tested.getAsJsonObject("platform")
@@ -153,6 +157,36 @@ internal class ReleasePlatformManifestTest {
             assertEquals(artifact.sha256, update.artifact.sha256)
             assertEquals(manifestEnvironment.platform, platform)
             assertTrue(artifact.minimumJava <= javaFeature)
+        }
+    }
+
+    private fun checkPaperRange(
+        release: Release,
+        listing: Listing,
+        artifact: Artifact,
+    ) {
+        val builds =
+            artifact.testedEnvironments
+                .filter { it.minecraftVersion == "26.3" && it.platform.type == "paper" }
+                .map { it.platform.version.toInt() }
+        if (builds.isEmpty()) {
+            return
+        }
+
+        assertEquals(273, builds.min())
+        assertEquals(
+            SelectionResult.NoCompatibleBuild,
+            selectResult(release, listing, PlatformVersion("paper", "272"), "26.3"),
+        )
+        assertEquals(
+            SelectionResult.NoCompatibleBuild,
+            selectResult(release, listing, PlatformVersion("paper", "273"), "99.0"),
+        )
+
+        val latest = builds.max()
+        if (latest > 274) {
+            val between = PlatformVersion("paper", (273 + (latest - 273) / 2).toString())
+            assertEquals(artifact, select(release, listing, between, "26.3"))
         }
     }
 
@@ -226,6 +260,7 @@ internal class ReleasePlatformManifestTest {
                 installedVersion = "0.0.0-dev",
             ),
             listOf(listing),
+            mapOf("paper" to numericBuilds),
         ) { release }
 
     private fun uploadedAsset(

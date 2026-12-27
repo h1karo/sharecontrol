@@ -4,11 +4,11 @@ Use a fresh checkout, a disposable Linux container with only loopback networking
 
 ## Build and isolate the inputs
 
-1. On JDK 25 run `./gradlew --version` and `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar`. Save the commit from `git rev-parse HEAD`, the tree from `git rev-parse 'HEAD^{tree}'`, the test results and the SHA-256 of `platforms/paper/build/libs/ShareControl-Paper26.3.jar`. For an existing tag run **use its verified JAR** for every server check. Do not rebuild it.
+1. For a local rehearsal only, on JDK 25 run `./gradlew --version` and `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar`. Save the commit from `git rev-parse HEAD`, the tree from `git rev-parse 'HEAD^{tree}'`, the test results and the SHA-256 of `platforms/paper/build/libs/ShareControl-Paper26.3.jar`. For an existing tag run **use its verified JAR** for every server check. Do not rebuild it.
 2. For the local rehearsal use Temurin 25.0.5.1+2 and a read-only `/paper-dist` containing only Paper 26.3 build 273 as `paper.jar` (SHA-256 `2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364`), its populated `libraries`, `cache` and `versions`. Prepare these in an empty installation after accepting the Paper server EULA. Supply that accepted file separately. Use Bash, GNU coreutils, Node 24, Git, a writable empty work area under `/work`, 2 CPUs and 3 GiB memory. Mount the checkout as `/work/src`. Keep the three tag artifacts in `/work/downloads`. For a rehearsal put a copy of the local JAR there and create the evidence and manifest after the server checks. Keep logs and disposable state outside the checkout.
 3. For player scenarios supply a local test actor executable accepting a loopback port and an offline test name. It must connect as that name after server readiness, stay connected without taking actions until shutdown and exit promptly. Run one instance per requested name in the same isolated namespace. The server-side test plugin drives the actions. The names are `PlanEight` and `ObserverNine`. A client is external test infrastructure. The messages probe runs without it. Never expose the offline-mode ports.
 
-For local rehearsal skip the following target setup and use the pinned defaults. For a tag run use the exact Java runtime and Paper build in the verified evidence instead of the rehearsal defaults. Get the server SHA-256 printed by the same run's Paper check. Prepare that launcher and its own libraries and cache in the clean distribution. Example for the rehearsal values, with the three artifacts in `/work/downloads` and the server digest supplied separately:
+For a local rehearsal skip target setup and use the pinned defaults. For a numbered candidate [retrieve and verify the downloads](../docs/development/build-and-release.md#retrieve-a-candidate) first. Preserve the originals and use copies. Keep `source.json` at `/work/source.json`. Run the full matrix separately for each row in the evidence. Use a fresh work area, matching Java runtime and dedicated read-only distribution per row. Set BUILD to the exact build number for this pass.
 
 ```bash
 set -euo pipefail
@@ -17,15 +17,15 @@ QUALIFICATION_VERSION=$(node -p 'require("/work/downloads/ShareControl-Paper26.3
 export QUALIFICATION_VERSION
 node --input-type=module -e '
   import { readFileSync } from "node:fs"
-  const { testedEnvironments, sha256 } = JSON.parse(readFileSync(process.argv[1]))
-  if (testedEnvironments.length !== 1) throw Error("Run separately for each verified environment")
-  const { platform, javaRuntime } = testedEnvironments[0]
-  console.log(platform.version, process.argv[2], javaRuntime, sha256)
-' /work/downloads/ShareControl-Paper26.3.jar.evidence.json \
-  2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364 > "$QUALIFICATION_TARGET"
+  const { testedEnvironments, servers, sha256 } = JSON.parse(readFileSync(process.argv[1]))
+  const rows = testedEnvironments.filter(row => row.platform.version === process.argv[2])
+  const pins = servers.filter(pin => String(pin.id) === process.argv[2])
+  if (rows.length !== 1 || pins.length !== 1) throw Error("Expected one verified target")
+  console.log(rows[0].platform.version, pins[0].sha256, rows[0].javaRuntime, sha256)
+' /work/downloads/ShareControl-Paper26.3.jar.evidence.json "${BUILD:?choose a verified Paper build}" > "$QUALIFICATION_TARGET"
 ```
 
-Replace the example launcher hash with the one from the run. Keep these variables exported throughout the checks. The suites reject mismatched server or plugin bytes, Java runtime and startup build. If the requested environment is unavailable, stop qualification.
+Keep these variables exported throughout the checks. The suites reject mismatched server or plugin bytes, Java runtime and startup build. If the requested environment is unavailable, stop qualification.
 
 ```bash
 set -euo pipefail
@@ -81,7 +81,7 @@ Start two fresh isolated servers in sequence with the same verified JAR, Java ru
 
 ## Verify the handoff
 
-For publication, download the JAR, `.jar.evidence.json` and `.jar.manifest.json` artifacts from the same **Release** workflow run to an otherwise empty directory. Use the actual tag commit and version. Keep the report outside the downloads. For local rehearsal create the evidence file from the successful server logs in the [adapter evidence format](../docs/development/build-and-release.md) and use the manifest producer below. Skip the producer for downloaded manifests.
+For publication, start with the verified candidate copies and inventory. Use the actual tag commit and version. Keep the report outside the downloads. For local rehearsal create the evidence file from the successful server logs in the [adapter evidence format](../docs/development/build-and-release.md) and use the manifest producer below. Skip the producer for downloaded manifests.
 
 ```bash
 set -euo pipefail
@@ -91,22 +91,22 @@ REPORT=/work/qualification.json
 JAR="$DOWNLOADS/ShareControl-Paper26.3.jar"
 VERSION=${QUALIFICATION_VERSION:-3.0.0}
 COMMIT=$(git rev-parse HEAD)
-# Local rehearsal only
-node .github/scripts/release/manifest.mjs "$VERSION" "$JAR.evidence.json" "$JAR" "$JAR.manifest.json"
-# Both paths
+SOURCE=(--source /work/source.json)
+# For local rehearsal only, use SOURCE=() and generate the manifest before continuing
+# node .github/scripts/release/manifest.mjs "$VERSION" "$JAR.evidence.json" "$JAR" "$JAR.manifest.json"
 SHARECONTROL_RELEASE_MANIFEST="$JAR.manifest.json" \
 SHARECONTROL_RELEASE_EVIDENCE="$JAR.evidence.json" SHARECONTROL_RELEASE_JAR="$JAR" \
   ./gradlew :updates:test --rerun --tests '*ReleasePlatformManifestTest.generatedReleaseManifestSelectsTheVerifiedJar'
-node qualification/report.mjs "$DOWNLOADS" "$COMMIT" "$VERSION" > "$REPORT"
+node qualification/report.mjs "$DOWNLOADS" "$COMMIT" "$VERSION" "${SOURCE[@]}" > "$REPORT"
 ```
 
-Check `updates/build/test-results/test/TEST-ru.h1karo.sharecontrol.updates.ReleasePlatformManifestTest.xml` for one executed test with zero skips. Save the original module reports under each module’s `build/test-results/test/` before rerunning a filtered task. For independent permissions retain PluginDescriptorTest, BlockMarkCommandsTest, BaseCommandsModuleTest, LocaleCommandsModuleTest, UpdatesModuleTest and UpdateCheckCommandTest. For concurrent edits and unreadable catalogs retain LocaleFilePublicationTest and LocaleMaintenanceTest. Use PaperMessageDeliveryTest and MessageServiceTest for repeated styled arguments in chat, the action bar and plain logs. The template starts every gate at `pending`. For each result, record failures and exclusions separately. Set a gate to `pass` only after verifying every applicable condition in every listed environment. Put a durable log or report reference in its `evidence` field. Keep raw logs separately. The complete JSON must fit in 48 KiB. An exclusion cannot waive a required gate. Have a maintainer review the primary evidence and run
+Check `updates/build/test-results/test/TEST-ru.h1karo.sharecontrol.updates.ReleasePlatformManifestTest.xml` for one executed test with zero skips. Save the original module reports under each module’s `build/test-results/test/` before rerunning a filtered task. For independent permissions retain PluginDescriptorTest, BlockMarkCommandsTest, BaseCommandsModuleTest, LocaleCommandsModuleTest, UpdatesModuleTest and UpdateCheckCommandTest. For concurrent edits and unreadable catalogs retain LocaleFilePublicationTest and LocaleMaintenanceTest. Use PaperMessageDeliveryTest and MessageServiceTest for repeated styled arguments in chat, the action bar and plain logs. The template starts every gate at `pending`. For each result, record failures and exclusions separately. Set a gate to `pass` only after verifying every applicable condition in every listed environment. Put a durable reference to a matrix of primary results for all builds in its `evidence` field. Keep raw logs separately. The complete JSON must fit in 48 KiB. An exclusion cannot waive a required gate. Have a maintainer review the primary evidence and run
 
 ```bash
-node qualification/report.mjs "$DOWNLOADS" "$COMMIT" "$VERSION" "$REPORT"
+node qualification/report.mjs "$DOWNLOADS" "$COMMIT" "$VERSION" "${SOURCE[@]}" "$REPORT"
 node --test .github/scripts/release/qualification.test.mjs
 ```
 
-For the 3.0.0 offline rehearsal put copies of the three input files, the completed report as `qualification.json` and the unedited annotated tag message as `annotation.txt` together in a separate directory. Run `REHEARSE_DIRECTORY=/path/to/rehearsal node --test .github/scripts/release/qualification.test.mjs`. Without this variable the test uses synthetic 1.2.3 bytes. It simulates draft creation, generated notes, upload and retry entirely in memory.
+Only a source-bound report can be promoted. For the 3.0.0 offline rehearsal put copies of the three input files, the completed report as `qualification.json` and the proposed stable tag message (title, blank line, configuration declaration and exact printed qualification line) as `annotation.txt` together in a separate directory. Run `REHEARSE_DIRECTORY=/path/to/rehearsal node --test .github/scripts/release/qualification.test.mjs`. Without this variable the test uses synthetic 3.0.0 bytes. It simulates draft creation, generated notes, upload and retry entirely in memory.
 
-A release maintainer supplies only the reviewed JSON as the `SHARECONTROL_QUALIFICATION` variable in the `release-qualification` Actions environment. Use only environment scope so the new job receives the reviewed value [at job start](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#configuration-variable-precedence). Leave organization and repository variables with that name unset. Follow the [tag instructions](../docs/development/build-and-release.md#tagged-releases). Missing evidence or a different commit, digest, build or Java runtime stops the job before draft creation. If this happens, obtain the three original artifacts, repeat the checks for the exact run, replace the report and rerun **only the failed publication job**. Confirm the retry uses the original artifact IDs and hashes. If any input changed or the artifacts expired, stop and start qualification again on the replacement set. Never edit a digest to carry results over to different bytes.
+A release maintainer supplies only the reviewed JSON as the `SHARECONTROL_QUALIFICATION` variable in the `release-qualification` Actions environment. Use only environment scope so the new job receives the reviewed value [at job start](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#configuration-variable-precedence). Leave organization and repository variables with that name unset. Follow the [tag instructions](../docs/development/build-and-release.md#tagged-releases). Missing evidence or a different commit, digest, build or Java runtime stops the job before draft creation. Retry only a failed publication job with the same tag, reviewed report and verified artifact IDs. A changed input requires fresh qualification and a separate release decision.

@@ -21,12 +21,13 @@ export async function verifyAnnotation(client, repo, tag, commit) {
         throw new Error('Annotation does not identify the tested commit');
     }
     verifyConfiguration(data.message);
+    return { sha: ref.object.sha, message: data.message };
 }
 
 // Compare with normalized evidence from the verified downloads, never with a second build.
 export function verifyQualification(input, commit, version, artifacts) {
     if (!input) throw new Error('Missing gameplay qualification report');
-    if (Buffer.byteLength(input) > 48 * 1024) throw new Error('Qualification exceeds 48 KiB');
+    if (Buffer.byteLength(input) >= 48 * 1024) throw new Error('Qualification exceeds 48 KiB');
     const report = JSON.parse(input);
     if (!/^[0-9a-f]{40}$/u.test(commit) || report?.commit !== commit || report.version !== version ||
         !Array.isArray(report.results) || report.results.length !== artifacts.length) {

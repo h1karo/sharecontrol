@@ -5,6 +5,7 @@ repository=$(mktemp -d)
 trap 'rm -rf -- "$repository"' EXIT
 git clone --quiet --no-local --depth=1 --no-tags . "$repository"
 git -C "$repository" tag --no-sign v3.1.0
+git -C "$repository" tag --no-sign v9.0.0-rc.1
 git -C "$repository" -c user.name=CI -c user.email=ci@example.invalid \
   commit --quiet --allow-empty --no-gpg-sign -m 'Build after v3.1.0'
 

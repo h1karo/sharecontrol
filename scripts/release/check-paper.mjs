@@ -9,7 +9,7 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkPackagedConfiguration } from './configuration.mjs';
 import { readAdapters } from './adapters.mjs';
-import { getPaperJar, minecraftVersionPattern, sha256, verifyServerJar } from './paper-server.mjs';
+import { getFloorJar, getPaperJar, minecraftVersionPattern, paperRuntime, releaseBuilds, sha256, verifyServerJar } from './paper-server.mjs';
 import { javaRuntimeFeature } from './java-runtime-version.mjs';
 
 const pluginVersionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
@@ -77,10 +77,11 @@ async function checkPluginJar(pluginJar, version, apiVersion, scratch) {
     return digest;
 }
 
-async function exercisePaper(serverJar, directory, version, build) {
+async function exercisePaper(serverJar, directory, version, build, javaRuntime) {
     const child = spawn('java', ['-Xms256M', '-Xmx1G', '-jar', serverJar, '--nogui'], {
         cwd: directory, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
+    let runtimeSeen = false;
     let buildSeen = false;
     let enabled = false;
     let stopRequested = false;
@@ -91,6 +92,11 @@ async function exercisePaper(serverJar, directory, version, build) {
         console.log(line);
         if (/\bERROR\b.*ShareControl|Error occurred while (?:enabling|disabling) ShareControl|Exception in thread "sharecontrol-/i.test(line)) {
             failure ??= line;
+        }
+        const runtime = paperRuntime(line);
+        if (runtime) {
+            if (runtime !== javaRuntime) failure ??= `Expected Java ${javaRuntime}, observed ${runtime}`;
+            runtimeSeen = true;
         }
         const startup = line.match(/\[bootstrap\] Loading Paper (\S+) .* for Minecraft (\S+)\s*$/);
         if (startup) {
@@ -106,7 +112,7 @@ async function exercisePaper(serverJar, directory, version, build) {
             disabled = true;
         }
         if (!stopRequested && /\bDone \(/.test(line)) {
-            if (!buildSeen || !enabled) failure ??= 'Paper reached readiness without the expected build and plugin';
+            if (!runtimeSeen || !buildSeen || !enabled) failure ??= 'Missing expected Java runtime, Paper build or plugin';
             stopRequested = true;
             child.stdin.write('stop\n');
         }
@@ -131,9 +137,9 @@ async function exercisePaper(serverJar, directory, version, build) {
     }
 }
 
-async function checkOnMinecraft(minecraft, directory, pluginJar, pluginDigest, version, options) {
+async function checkOnMinecraft(build, directory, pluginJar, pluginDigest, version, javaRuntime) {
     const serverJar = join(directory, 'paper.jar');
-    const build = await getPaperJar(minecraft, serverJar, options);
+    const { minecraft } = build;
     console.log(`Paper ${build.minecraft}-${build.id} (STABLE), server SHA-256: ${build.sha256}`);
 
     const serverDirectory = join(directory, 'server');
@@ -148,12 +154,12 @@ async function checkOnMinecraft(minecraft, directory, pluginJar, pluginDigest, v
         'enable-query=false', 'max-players=1', 'level-name=world', '',
     ].join('\n'));
 
-    await exercisePaper(serverJar, serverDirectory, version, build);
+    await exercisePaper(serverJar, serverDirectory, version, build, javaRuntime);
     if (await sha256(pluginJar) !== pluginDigest) throw new Error('The plugin JAR changed during Paper verification');
     await verifyServerJar(serverJar, build);
     console.log(`Paper ${minecraft}-${build.id} enabled and disabled ShareControl ${version}, then exited with status 0`);
     console.log(`Verified plugin SHA-256: ${pluginDigest}`);
-    return build;
+    if (await sha256(installedPlugin) !== pluginDigest) throw new Error('Installed plugin changed during verification');
 }
 
 async function run() {
@@ -197,22 +203,34 @@ async function run() {
         await mkdir(descriptorDirectory);
         const pluginDigest = await checkPluginJar(pluginJar, version, apiVersion, descriptorDirectory);
         const testedEnvironments = [];
+        const servers = [];
         for (const minecraft of minecraftVersions) {
             const directory = join(temporary, minecraft);
             await mkdir(directory);
-            const build = await checkOnMinecraft(minecraft, directory, pluginJar, pluginDigest, version, options);
-            testedEnvironments.push({
-                minecraftVersion: minecraft,
-                platform: { type: 'paper', version: String(build.id) },
-                javaRuntime,
-            });
+            const latest = await getPaperJar(minecraft, join(directory, 'paper.jar'), options);
+            const builds = process.env.SHARECONTROL_EVIDENCE_OUTPUT ? releaseBuilds(latest) : [latest];
+            for (const build of builds) {
+                const target = build === latest ? directory : join(temporary, `${minecraft}-floor`);
+                if (build !== latest) {
+                    await mkdir(target);
+                    await getFloorJar(join(target, 'paper.jar'));
+                }
+                await checkOnMinecraft(build, target, pluginJar, pluginDigest, version, javaRuntime);
+                servers.push({ minecraft, id: build.id, sha256: build.sha256, latest: build === latest });
+                testedEnvironments.push({
+                    minecraftVersion: minecraft,
+                    platform: { type: 'paper', version: String(build.id) },
+                    javaRuntime,
+                });
+            }
         }
         if (process.env.SHARECONTROL_EVIDENCE_OUTPUT) {
             await writeFile(process.env.SHARECONTROL_EVIDENCE_OUTPUT, `${JSON.stringify({
                 file: basename(pluginJar),
                 sha256: pluginDigest,
                 version,
-                testedEnvironments,
+                testedEnvironments, servers,
+                source: process.env.CANDIDATE_SOURCE ? JSON.parse(process.env.CANDIDATE_SOURCE) : undefined,
             }, null, 2)}\n`);
         }
         if (process.env.SHARECONTROL_DIGEST_OUTPUT) {

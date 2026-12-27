@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -13,10 +14,13 @@ concurrency:
 
 jobs:
   prepare:
-    name: Validate tag and select all adapters
-    if: ${{ !github.event.deleted }}
+    name: Validate tag and select route
+    if: github.event.created && !github.event.deleted && !github.event.forced
     runs-on: ubuntu-latest
     outputs:
+      route: ${{ steps.tag.outputs.route }}
+      source: ${{ steps.tag.outputs.source }}
+      object: ${{ steps.release.outputs.object }}
       matrix: ${{ steps.release.outputs.matrix }}
       version: ${{ steps.release.outputs.version }}
       commit: ${{ steps.release.outputs.commit }}
@@ -40,23 +44,58 @@ jobs:
           version=$(bash .github/scripts/release/version-from-tag.sh "$TAG")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "object=$(git rev-parse "refs/tags/$TAG")" >> "$GITHUB_OUTPUT"
           node .github/scripts/release/adapter-matrix.mjs all
+      - id: tag
+        uses: actions/github-script@v9
+        env:
+          TAG: ${{ github.ref_name }}
+          TAG_OBJECT: ${{ steps.release.outputs.object }}
+          TESTED_COMMIT: ${{ steps.release.outputs.commit }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        with:
+          script: |
+            const { prepareTag } = await import(process.cwd() + '/.github/scripts/release/candidate.mjs')
+            await prepareTag(github, context, core)
 
   adapters:
     needs: prepare
+    if: needs.prepare.outputs.route == 'candidate'
     uses: ./.github/workflows/check-adapters.yml
     with:
+      candidate-source: ${{ needs.prepare.outputs.source }}
       matrix: ${{ needs.prepare.outputs.matrix }}
       release-version: ${{ needs.prepare.outputs.version }}
 
-  publish:
+  inventory:
     needs: [prepare, adapters]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/github-script@v9
+        env:
+          SOURCE: ${{ needs.prepare.outputs.source }}
+        with:
+          script: |
+            const { readSource } = await import(process.cwd() + '/.github/scripts/release/candidate.mjs')
+            const source = await readSource(github, context, JSON.parse(process.env.SOURCE), false)
+            core.info('source.json=' + JSON.stringify(source))
+            await core.summary.addHeading('source.json').addCodeBlock(JSON.stringify(source, null, 2), 'json').write()
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.route == 'stable'
     environment: release-qualification
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     env:
       TAG: ${{ github.ref_name }}
+      TAG_OBJECT: ${{ needs.prepare.outputs.object }}
       TESTED_COMMIT: ${{ needs.prepare.outputs.commit }}
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -64,26 +103,23 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
-      - name: Download the verified JARs
+      - name: Validate the accepted candidate before download
+        id: candidate
+        uses: actions/github-script@v9
+        env:
+          SHARECONTROL_QUALIFICATION: ${{ vars.SHARECONTROL_QUALIFICATION }}
+        with:
+          script: |
+            const { verifyPromotion } = await import(process.cwd() + '/.github/scripts/release/candidate.mjs')
+            const source = await verifyPromotion(github, context)
+            core.setOutput('run', source.runId)
+            core.setOutput('ids', source.artifacts.map(file => file.id).join(','))
+      - name: Download only the accepted candidate files
         uses: actions/download-artifact@v8
         with:
-          path: verified
-          pattern: '*.jar'
-          merge-multiple: true
-          skip-decompress: true
-          digest-mismatch: error
-      - name: Download the server verification evidence
-        uses: actions/download-artifact@v8
-        with:
-          pattern: '*.jar.evidence.json'
-          path: verified
-          merge-multiple: true
-          skip-decompress: true
-          digest-mismatch: error
-      - name: Download the validated adapter release manifests
-        uses: actions/download-artifact@v8
-        with:
-          pattern: '*.jar.manifest.json'
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.candidate.outputs.run }}
+          artifact-ids: ${{ steps.candidate.outputs.ids }}
           path: verified
           merge-multiple: true
           skip-decompress: true
@@ -94,7 +130,5 @@ jobs:
           SHARECONTROL_QUALIFICATION: ${{ vars.SHARECONTROL_QUALIFICATION }}
         with:
           script: |
-            const { pathToFileURL } = require('node:url')
-            const { resolve } = require('node:path')
-            const { publish } = await import(pathToFileURL(resolve('.github/scripts/release/publish.mjs')).href)
+            const { publish } = await import(process.cwd() + '/.github/scripts/release/publish.mjs')
             await publish({ github, context })

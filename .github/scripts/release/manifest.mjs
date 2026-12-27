@@ -1,3 +1,4 @@
+import { releaseBuilds } from '../../../scripts/release/paper-server.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -39,6 +40,7 @@ export function verifiedArtifact(version, adapter, evidence, jarBytes) {
         minimumJavaCoverage.set(key, javaFeature === minimumJava || minimumJavaCoverage.get(key) === true);
         return tested;
     });
+    if (evidence.source || evidence.servers) verifyServers(adapter, evidence.servers, testedEnvironments);
     const testedVersions = new Set(testedEnvironments.map(({ minecraftVersion }) => minecraftVersion));
     if (testedVersions.size !== adapter.versions.length) {
         throw new Error(`Incomplete server verification for ${adapter.jar}`);
@@ -49,6 +51,27 @@ export function verifiedArtifact(version, adapter, evidence, jarBytes) {
         }
     }
     return { file: evidence.file, sha256: digest, minimumJava, testedEnvironments };
+}
+
+function verifyServers(adapter, servers, environments) {
+    if (!Array.isArray(servers) || servers.length !== environments.length) throw new Error('Missing server pins');
+    for (const minecraft of adapter.versions) {
+        const latest = servers.filter(pin => pin.minecraft === minecraft && pin.latest === true);
+        if (latest.length !== 1) throw new Error('Expected one latest stable Paper build');
+        const expected = releaseBuilds(latest[0]);
+        const pins = servers.filter(pin => pin.minecraft === minecraft);
+        if (pins.length !== expected.length || pins.some((pin, index) =>
+            pin.id !== expected[index].id || pin.sha256 !== expected[index].sha256 ||
+            !/^[a-f0-9]{64}$/u.test(pin.sha256) || !Number.isSafeInteger(pin.id) ||
+            pin.latest !== (index === pins.length - 1)) || new Set(pins.map(pin => pin.sha256)).size !== pins.length) {
+            throw new Error('Unexpected Paper build coverage');
+        }
+    }
+    if (servers.some(({ minecraft, id }, i) => environments[i].minecraftVersion !== minecraft ||
+        environments[i].platform.type !== 'paper' || environments[i].platform.version !== String(id) ||
+        environments[i].javaRuntime !== environments[0].javaRuntime)) {
+        throw new Error('Server pins differ from tested environments');
+    }
 }
 
 export function prepareManifest(version, artifacts) {

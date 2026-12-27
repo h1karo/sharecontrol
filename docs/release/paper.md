@@ -2,6 +2,8 @@
 
 The 3.0.0 candidate targets Paper 26.3 build 273 and Java 25. See the [candidate record](#candidate-record) for the scope of the checks. Use a matching published JAR and checksum when available. Stop Paper, back up all worlds and player files together with `plugins/ShareControl`, remove the previous plugin JAR from the server directory, install one copy and restart. Verify the version in the startup log and with `/sc version`. Never install qualification plugins on a live server.
 
+Numbered [test downloads](../development/build-and-release.md#retrieve-a-candidate) show the final plugin version. Two candidates and the eventual stable release can all show 3.0.0. Identify the installed file by SHA-256 and the original workflow run. Test only on disposable worlds. Candidate tags create no GitHub Release and supply no ordinary update notification. Compare checksums manually when moving from a candidate to a published file of the same version.
+
 ## Configuration compatibility
 
 A clean install generates `plugins/ShareControl/config.yml` and the English and Russian files in `locales/`. The [template](../../platforms/paper/src/main/resources/config.yml) and loader both use schema 1. Official compatibility starts with 3.0.0. Development snapshots can differ within schema 1. Compare their settings with the template before upgrading.
