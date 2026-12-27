@@ -7,6 +7,9 @@ on:
         description: Selected adapter matrix as JSON
         required: true
         type: string
+      candidate-source:
+        description: Validated tag and workflow identity for a numbered candidate
+        type: string
       release-version:
         description: Validated version for a release or PR sample
         type: string
@@ -54,6 +57,7 @@ jobs:
           ADAPTER: ${{ matrix.id }}
           CHECK_SHARED: ${{ matrix.checkShared }}
           RELEASE_VERSION: ${{ inputs.release-version }}
+          CANDIDATE_SOURCE: ${{ inputs.candidate-source }}
           JAR_NAME: ${{ matrix.jar }}
         run: bash .github/scripts/release/verify.sh
       - name: Prepare and check the verified adapter release manifest
@@ -117,6 +121,7 @@ jobs:
         shell: bash
         run: unzip -p "$JAR" META-INF/LICENSE | cmp LICENSE -
       - name: Upload Kotlin coverage report
+        if: inputs.candidate-source == ''
         uses: actions/upload-artifact@v7
         with:
           name: coverage-${{ matrix.id }}
@@ -130,7 +135,7 @@ jobs:
           name: ${{ matrix.jar }}
           path: platforms/${{ matrix.id }}/build/libs/${{ matrix.jar }}
           archive: false
-          overwrite: true
+          overwrite: ${{ inputs.candidate-source == '' }}
           if-no-files-found: error
       - name: Confirm the uploaded JAR matches the server-tested JAR
         if: inputs.release-version != ''
@@ -145,7 +150,7 @@ jobs:
           name: ${{ matrix.jar }}.evidence.json
           path: ${{ runner.temp }}/${{ matrix.jar }}.evidence.json
           archive: false
-          overwrite: true
+          overwrite: ${{ inputs.candidate-source == '' }}
           if-no-files-found: error
       - name: Upload validated adapter release manifest
         if: inputs.release-version != ''
@@ -154,5 +159,5 @@ jobs:
           name: ${{ matrix.jar }}.manifest.json
           path: ${{ runner.temp }}/${{ matrix.jar }}.manifest.json
           archive: false
-          overwrite: true
+          overwrite: ${{ inputs.candidate-source == '' }}
           if-no-files-found: error

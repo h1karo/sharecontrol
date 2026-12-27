@@ -12,14 +12,14 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.net.URI
 
-internal class PlatformVersionCompatibilityTest {
-    private val numericBuilds =
-        PlatformVersionCompatibility { tested, running ->
-            val testedBuild = tested.toInt()
-            val runningBuild = running.toInt()
-            testedBuild.takeIf { it <= runningBuild }
-        }
+internal val numericBuilds =
+    PlatformVersionCompatibility { tested, running ->
+        val testedBuild = tested.toInt()
+        val runningBuild = running.toInt()
+        testedBuild.takeIf { it <= runningBuild }
+    }
 
+internal class PlatformVersionCompatibilityTest {
     private val canonicalPaperBuilds =
         object : PlatformVersionCompatibility {
             override fun validateTestedVersion(testedVersion: String) {

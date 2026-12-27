@@ -66,6 +66,10 @@ async function latestStableBuild(minecraft, request) {
         if (build.channel === 'STABLE' && (!latest || build.id > latest.id)) latest = build;
     }
     if (!latest) throw new Error(`No stable Paper build for Minecraft ${minecraft}`);
+    return downloadPin(minecraft, latest);
+}
+
+function downloadPin(minecraft, latest) {
     const download = latest.downloads?.['server:default'];
     return validatePin({
         minecraft,
@@ -111,6 +115,34 @@ async function resolveBuild(minecraft, cache, request) {
 async function downloadPaperJar(path, build, request) {
     const response = await paperRequest(request, build.url, 180_000);
     await pipeline(response.body, createWriteStream(path, { flags: 'wx' }));
+}
+
+export function paperRuntime(line) {
+    return line.match(/\[bootstrap\] Running Java \d+ \([^;]+ (\S+?);/u)?.[1];
+}
+
+export const paperFloor = {
+    minecraft: '26.3', id: 273, sha256: '2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364',
+};
+
+export function releaseBuilds(latest) {
+    if (latest.minecraft !== paperFloor.minecraft) return [latest];
+    if (latest.id < paperFloor.id || (latest.id === paperFloor.id && latest.sha256 !== paperFloor.sha256)) {
+        throw new Error('Latest stable build conflicts with the Paper floor');
+    }
+    return latest.id === paperFloor.id ? [latest] : [paperFloor, latest];
+}
+
+export async function getFloorJar(destination, request = fetch) {
+    const { minecraft, id } = paperFloor;
+    const metadata = await paperRequest(request, `${fillUrl}/${minecraft}/builds/${id}`, 30_000);
+    const build = await metadata.json();
+    const pin = downloadPin(minecraft, build);
+    if (build.channel !== 'STABLE' || pin.id !== id || pin.sha256 !== paperFloor.sha256) {
+        throw new Error('Unexpected Paper floor metadata');
+    }
+    await downloadPaperJar(destination, pin, request);
+    await verifyServerJar(destination, pin);
 }
 
 export async function getPaperJar(minecraft, destination, { cacheDirectory, cachedJar, request = fetch } = {}) {
