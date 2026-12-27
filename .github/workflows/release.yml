@@ -42,9 +42,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           version=$(bash .github/scripts/release/version-from-tag.sh "$TAG")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "object=$(git rev-parse "refs/tags/$TAG")" >> "$GITHUB_OUTPUT"
+          commit=$(git rev-parse --verify HEAD)
+          object=$(git rev-parse --verify "refs/tags/$TAG")
+          printf 'version=%s\ncommit=%s\nobject=%s\n' "$version" "$commit" "$object" >> "$GITHUB_OUTPUT"
           node .github/scripts/release/adapter-matrix.mjs all
       - id: tag
         uses: actions/github-script@v9
