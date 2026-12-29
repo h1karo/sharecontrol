@@ -5,7 +5,6 @@ package ru.h1karo.sharecontrol.paper
 
 import com.google.inject.Guice
 import com.google.inject.Module
-import com.google.inject.Provider
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.messages.MessagesModule
@@ -22,7 +21,6 @@ import ru.h1karo.sharecontrol.paper.event.restrictions.transfer.TransferModule
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicyModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
-import ru.h1karo.sharecontrol.runtime.StartupCompletion
 import ru.h1karo.sharecontrol.updates.guice.UpdatesModule
 
 class ShareControlPlugin : JavaPlugin() {
@@ -32,7 +30,7 @@ class ShareControlPlugin : JavaPlugin() {
         val injector = Guice.createInjector(pluginModules())
         val pluginRuntime = injector.getInstance(PluginRuntime::class.java)
         runtime = pluginRuntime
-        startPlugin(pluginRuntime, injector.getProvider(StartupCompletion::class.java))
+        injector.getInstance(PaperStartup::class.java).start(pluginRuntime)
     }
 
     override fun onDisable() {
@@ -60,12 +58,4 @@ class ShareControlPlugin : JavaPlugin() {
             LocaleCommandsModule(),
             UpdatesModule(),
         )
-}
-
-internal fun startPlugin(
-    runtime: PluginRuntime,
-    completion: Provider<StartupCompletion>,
-) {
-    runtime.start()
-    completion.get().onStarted()
 }

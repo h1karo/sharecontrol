@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.command.CommandBranch
@@ -87,7 +88,7 @@ internal class ShareControlStartupTest {
 
     @Test
     fun failedCommandPublicationInvalidatesTheSessionAndSkipsCompletion() {
-        val probe = StartupProbe(failPublication = true)
+        val probe = StartupProbe().apply { registration = { error("publication failed") } }
         val injector = injector(probe, BaseMessages.domain)
 
         val failure = assertThrows(IllegalStateException::class.java) { injector.enable() }
@@ -170,8 +171,102 @@ internal class ShareControlStartupTest {
         assertEquals(listOf("load", "assemble", "register", "unregister", "load stopped"), probe.events)
     }
 
+    @Nested
+    inner class CommandPublication {
+        @Test
+        fun firstDeferredPublicationCompletesStartupAndReloadOnlyRepublishes() {
+            val probe = StartupProbe(deferred = true)
+            val injector = injector(probe, BaseMessages.domain)
+            injector.enable()
+            val runtime = injector.getInstance(PluginRuntime::class.java)
+            val history = directory.resolve("locale-history.properties")
+            assertEquals(0, probe.resolutions)
+            assertFalse(Files.exists(history))
+
+            probe.registration = { assertEquals(0, probe.resolutions) }
+            probe.commands()
+            assertTrue(Files.size(history) > 0)
+            probe.registration = {}
+            probe.commands()
+            assertEquals(listOf("expose", "started", "expose"), probe.events.takeLast(3))
+            assertEquals(1, probe.resolutions)
+
+            runtime.stop()
+            probe.commands()
+            assertEquals(2, probe.events.count { it == "expose" })
+        }
+
+        @Test
+        fun deferredFailureRollsBackOnceAndKeepsTheOriginalFailure() {
+            val failure = IllegalStateException("registrar failed")
+            val cleanup = IllegalStateException("detach failed")
+            val probe = StartupProbe(deferred = true)
+            probe.registration = { throw failure }
+            probe.onDetach = { throw cleanup }
+            val injector = injector(probe, BaseMessages.domain)
+            injector.enable()
+
+            val thrown = assertThrows(IllegalStateException::class.java) { probe.commands() }
+            assertSame(failure, thrown)
+            assertSame(cleanup, thrown.suppressed.single())
+            assertFalse(checkNotNull(probe.session)())
+            probe.commands()
+            injector.getInstance(PluginRuntime::class.java).stop()
+            assertEquals(0, probe.resolutions)
+            assertFalse(Files.exists(directory.resolve("locale-history.properties")))
+            assertEquals(listOf("expose", "attach stopped", "unregister", "load stopped"), probe.events.takeLast(4))
+        }
+
+        @Test
+        fun emptyRegistrationResultStopsTheRuntimeWithoutCompleting() {
+            val probe = StartupProbe(deferred = true)
+            probe.labels = emptySet()
+            val injector = injector(probe, BaseMessages.domain)
+            injector.enable()
+
+            assertThrows(IllegalStateException::class.java) { probe.commands() }
+            assertFalse(checkNotNull(probe.session)())
+            assertEquals(0, probe.resolutions)
+            assertEquals("load stopped", probe.events.last())
+        }
+
+        @Test
+        fun stoppingBeforePublicationIgnoresThePendingEvent() {
+            val probe = StartupProbe(deferred = true)
+            val injector = injector(probe, BaseMessages.domain)
+            injector.enable()
+            injector.getInstance(PluginRuntime::class.java).stop()
+
+            probe.commands()
+            assertFalse("expose" in probe.events)
+            assertEquals(0, probe.resolutions)
+        }
+
+        @Test
+        fun stoppingInTheRegistrarPreventsCompletion() {
+            val probe = StartupProbe(deferred = true)
+            val injector = injector(probe, BaseMessages.domain)
+            injector.enable()
+            probe.registration = injector.getInstance(PluginRuntime::class.java)::stop
+
+            probe.commands()
+            assertFalse(checkNotNull(probe.session)())
+            assertEquals(0, probe.resolutions)
+        }
+
+        @Test
+        fun noBranchesCompleteAfterStartupWithoutWaitingForAnEvent() {
+            val probe = StartupProbe(empty = true)
+            val injector = injector(probe, BaseMessages.domain)
+            injector.enable()
+            assertEquals(listOf("attach", "started"), probe.events.takeLast(2))
+            assertEquals(1, probe.resolutions)
+            injector.getInstance(PluginRuntime::class.java).stop()
+        }
+    }
+
     private fun Injector.enable() {
-        startPlugin(getInstance(PluginRuntime::class.java), getProvider(StartupCompletion::class.java))
+        getInstance(PaperStartup::class.java).start(getInstance(PluginRuntime::class.java))
     }
 
     private fun injector(
@@ -214,6 +309,7 @@ internal class ShareControlStartupTest {
 
         @Provides
         fun completion(catalogs: MessageCatalogStore): StartupCompletion {
+            probe.resolutions++
             val logger = Logger.getAnonymousLogger()
             logger.useParentHandlers = false
             logger.addHandler(probe)
@@ -247,13 +343,27 @@ internal class ShareControlStartupTest {
         fun registrar(): PermissionRegistrar = probe
 
         @Provides
-        fun publication(rootCommand: RootCommand): PaperCommandRegistrationLifecycle =
-            PaperCommandRegistrationLifecycle(rootCommand) { session ->
-                probe.events += "expose"
-                probe.exposedCommand = rootCommand
-                probe.session = session
-                check(!probe.failPublication) { "publication failed" }
+        fun publication(
+            rootCommand: RootCommand,
+            startup: PaperStartup,
+        ): PaperCommandRegistrationLifecycle {
+            val dispatcher = if (probe.empty) RootCommand(emptyMap()) else rootCommand
+            return PaperCommandRegistrationLifecycle(dispatcher, startup) { publication ->
+                probe.session = publication::isCurrent
+                probe.commands = {
+                    publication.publish {
+                        probe.events += "expose"
+                        probe.exposedCommand = dispatcher
+                        probe.registration()
+                        probe.labels
+                    }
+                }
+                if (!probe.deferred) {
+                    probe.commands()
+                    assertEquals(0, probe.resolutions)
+                }
             }
+        }
 
         @ProvidesIntoMap
         @StringMapKey("instrumented")
@@ -270,7 +380,8 @@ internal class ShareControlStartupTest {
     }
 
     private class StartupProbe(
-        val failPublication: Boolean = false,
+        val deferred: Boolean = false,
+        val empty: Boolean = false,
         val failRegistration: Boolean = false,
     ) : Handler(),
         PermissionRegistrar {
@@ -278,6 +389,11 @@ internal class ShareControlStartupTest {
         val logs = mutableListOf<LogRecord>()
         var exposedCommand: RootCommand? = null
         var session: (() -> Boolean)? = null
+        var resolutions = 0
+        var labels = setOf("sc", "sharecontrol")
+        var registration: () -> Unit = {}
+        var onDetach: () -> Unit = {}
+        lateinit var commands: () -> Unit
 
         override fun register(action: ActionPermission): AutoCloseable {
             check(!failRegistration || "register" !in events) { "registration failed" }
@@ -319,6 +435,7 @@ internal class ShareControlStartupTest {
 
             override fun stop() {
                 probe.events += "attach stopped"
+                probe.onDetach()
             }
         }
 }
