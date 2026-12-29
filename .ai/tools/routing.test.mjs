@@ -9,8 +9,6 @@ import { hasMarkdownFragment } from "./markdown.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const sourceScript = path.join(projectRoot, ".ai", "tools", "routing.mjs");
-const sourceMarkdown = path.join(projectRoot, ".ai", "tools", "markdown.mjs");
-const sourceCheck = path.join(projectRoot, ".ai", "tools", "check.mjs");
 const startMarker = "<!-- BEGIN GENERATED RULES -->";
 const endMarker = "<!-- END GENERATED RULES -->";
 
@@ -36,9 +34,11 @@ function makeCheckout(t, siblingLayout = false) {
   const script = path.join(root, ".ai", "tools", "routing.mjs");
   fs.mkdirSync(path.dirname(script), { recursive: true });
   fs.mkdirSync(path.join(root, ".ai", "rules"), { recursive: true });
-  fs.copyFileSync(sourceScript, script);
-  fs.copyFileSync(sourceMarkdown, path.join(root, ".ai", "tools", "markdown.mjs"));
-  fs.copyFileSync(sourceCheck, path.join(root, ".ai", "tools", "check.mjs"));
+  for (const name of fs.readdirSync(path.dirname(sourceScript))) {
+    if (name.endsWith(".mjs") && !name.endsWith(".test.mjs")) {
+      fs.copyFileSync(path.join(path.dirname(sourceScript), name), path.join(path.dirname(script), name));
+    }
+  }
   return root;
 }
 
@@ -272,6 +272,59 @@ test("project routes cover the planned Gradle release and design documents", () 
   const packageBuild = runProject("select", "--command", ".\\gradlew.bat :paper:pluginJar");
   assert.equal(packageBuild.status, 0, packageBuild.output);
   assert.deepEqual(matchedRuleNames(packageBuild.output), ["20-build-and-release.md"], packageBuild.output);
+});
+
+test("rule includes validate decoded headings and report the offending file and field", (t) => {
+  const root = makeCheckout(t, true);
+  makeIndex(root);
+  put(root, "docs/guide.md", "# Setup\n~~~\n## Setup\n~~~\n## Setup\n");
+  put(root, ".local/private.md", "# Setup\n");
+  put(root, "../outside.md", "# Setup\n");
+  fs.symlinkSync("../.local", path.join(root, "docs", "private"), "dir");
+  fs.symlinkSync("../..", path.join(root, "docs", "outside"), "dir");
+
+  const writeIncludes = (second) => put(root, ".ai/rules/02-guide.md", rule({
+    includes: ["docs/guide.md#setup", second],
+  }));
+  writeIncludes("docs\\guide.md#%73etup-1");
+  const valid = run(root, "index");
+  assert.equal(valid.status, 0, valid.output);
+
+  for (const [target, diagnostic] of [
+    ["docs/guide.md#setup-2", "include heading fragment"],
+    ["docs/guide.md#%zz", "include heading fragment"],
+    ["docs/../docs/guide.md", "must be a normalized .md path"],
+    [".local/private.md", "points into private .local"],
+    ["docs/private/private.md", "resolves to private .local"],
+    ["docs/outside/outside.md", "resolves outside the checkout"],
+  ]) {
+    writeIncludes(target);
+    const result = run(root, "index", "--check");
+    assert.notEqual(result.status, 0, result.output);
+    assert.ok(result.output.includes(".ai/rules/02-guide.md: includes[1]:"), result.output);
+    assert.ok(result.output.includes(diagnostic), result.output);
+  }
+});
+
+test("shared content selectors preserve input order within rules and sort unique notices", (t) => {
+  const root = makeCheckout(t);
+  const scope = { contentPaths: ["*.txt"], content: ["marker"] };
+  for (const name of ["03-second.md", "02-first.md"]) {
+    put(root, rulePath(name), rule({ scope }));
+  }
+  put(root, "z.txt", "marker");
+  put(root, "a.txt", "marker");
+  put(root, "binary.txt", "\0");
+  const result = run(root, "select", "--file", "missing.txt", "--file", "z.txt",
+    "--file", "./z.txt", "--file", "binary.txt", "--file", "a.txt");
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(matchedRuleNames(result.output), ["02-first.md", "03-second.md"]);
+  const reasons = [...result.output.matchAll(/content in (\S+) matched/g)].map((match) => match[1]);
+  assert.deepEqual(reasons, ["z.txt", "a.txt", "z.txt", "a.txt"]);
+  assert.deepEqual(result.output.trim().split("Content scan notices:").at(-1).trim().split(/\r?\n/), [
+    "- binary.txt: binary content was skipped",
+    "- missing.txt: file is missing",
+  ]);
 });
 
 test("included Markdown fragments stop resolving when their heading is renamed", (t) => {

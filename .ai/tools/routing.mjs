@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
-import { hasMarkdownFragment } from "./markdown.mjs";
+import { contained, validateInclude } from "./checkout.mjs";
 
 const MODULE_FILE = fs.realpathSync(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(path.dirname(MODULE_FILE), "../..");
@@ -13,11 +13,6 @@ const MAX_CONTENT_BYTES = 512 * 1024;
 
 function fail(file, field, message) {
   throw new Error(file + ": " + field + ": " + message);
-}
-
-function contained(parent, candidate) {
-  const relative = path.relative(parent, candidate);
-  return relative === "" || (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative));
 }
 
 function repoPath(root, file) {
@@ -36,9 +31,20 @@ function readRule(root, name) {
   const closing = lines.indexOf("---", 1);
   if (closing < 0) fail(file, "frontmatter", "missing closing --- delimiter");
 
+  const data = ruleMetadata(file, lines.slice(1, closing));
+  const scope = ruleScope(file, data);
+  const includes = Object.hasOwn(data, "includes") ? data.includes : [];
+  if (!Array.isArray(includes)) fail(file, "includes", "must be an array of repo-relative Markdown paths");
+  const documents = includes.map((value, index) =>
+    validateInclude(root, value, (message) => fail(file, "includes[" + index + "]", message)));
+  const title = ruleTitle(file, lines.slice(closing + 1));
+  return { file, title, routing: data.routing.trim(), scope, includes: documents };
+}
+
+function ruleMetadata(file, lines) {
   let data;
   try {
-    data = JSON.parse(lines.slice(1, closing).join("\n"));
+    data = JSON.parse(lines.join("\n"));
   } catch (error) {
     fail(file, "frontmatter", "expected a JSON object (valid YAML flow syntax): " + error.message);
   }
@@ -53,6 +59,10 @@ function readRule(root, name) {
     fail(file, "routing", "must be a non-empty one-line human trigger");
   }
 
+  return data;
+}
+
+function ruleScope(file, data) {
   let scopeData = {};
   if (Object.hasOwn(data, "scope")) {
     scopeData = data.scope;
@@ -94,67 +104,19 @@ function readRule(root, name) {
       }
     });
   }
+  return scope;
+}
 
-  const includes = Object.hasOwn(data, "includes") ? data.includes : [];
-  if (!Array.isArray(includes)) fail(file, "includes", "must be an array of repo-relative Markdown paths");
-  const documents = includes.map((value, index) => {
-    const field = "includes[" + index + "]";
-    if (typeof value !== "string" || !value.trim()) fail(file, field, "must be a non-empty repo-relative Markdown path");
-    const include = value.trim().replace(/\\/g, "/");
-    const hash = include.indexOf("#");
-    const target = hash < 0 ? include : include.slice(0, hash);
-    const fragment = hash < 0 ? "" : include.slice(hash + 1);
-    if (!target || (hash >= 0 && !fragment)) fail(file, field, "invalid include target " + JSON.stringify(value));
-    if (path.posix.isAbsolute(target) || /^[a-z]:/i.test(target) || target.startsWith("//")) {
-      fail(file, field, "include target " + JSON.stringify(value) + " must be repo-relative");
-    }
-    const parts = target.split("/");
-    if (!target.toLowerCase().endsWith(".md") || parts.some((part) => !part || part === "." || part === "..")) {
-      fail(file, field, "include target " + JSON.stringify(value) + " must be a normalized .md path");
-    }
-    if (parts[0].toLowerCase() === ".local") {
-      fail(file, field, "include target " + JSON.stringify(value) + " points into private .local checkout artifacts");
-    }
-
-    const absolute = path.resolve(root, ...parts);
-    if (!contained(root, absolute)) fail(file, field, "include target " + JSON.stringify(value) + " escapes the checkout");
-    let real;
-    try {
-      real = fs.realpathSync(absolute);
-    } catch {
-      fail(file, field, "include target " + JSON.stringify(value) + " does not exist");
-    }
-    if (!contained(root, real)) fail(file, field, "include target " + JSON.stringify(value) + " resolves outside the checkout");
-    let privateDirectory = path.join(root, ".local");
-    try {
-      privateDirectory = fs.realpathSync(privateDirectory);
-    } catch {}
-    if (contained(path.join(root, ".local"), absolute) || contained(privateDirectory, real)) {
-      fail(file, field, "include target " + JSON.stringify(value) + " resolves to private .local checkout artifacts");
-    }
-    let stat;
-    try {
-      stat = fs.statSync(real);
-    } catch {
-      fail(file, field, "include target " + JSON.stringify(value) + " could not be inspected");
-    }
-    if (!stat.isFile()) fail(file, field, "include target " + JSON.stringify(value) + " is not a regular file");
-    if (fragment && !hasMarkdownFragment(fs.readFileSync(real, "utf8"), fragment)) {
-      fail(file, field, "include heading fragment " + JSON.stringify(fragment) + " was not found in " + JSON.stringify(target));
-    }
-    return hash < 0 ? target : target + "#" + fragment;
-  });
-
+function ruleTitle(file, lines) {
   let title = null;
-  for (const line of lines.slice(closing + 1)) {
+  for (const line of lines) {
     if (!line.trim()) continue;
     const heading = line.match(/^ {0,3}#[ \t]+(.+)$/);
     if (heading) title = heading[1].replace(/[ \t]+#+[ \t]*$/, "").trim();
     break;
   }
   if (!title) fail(file, "title", "the first non-blank line after front matter must be a Markdown H1");
-
-  return { file, title, routing: data.routing.trim(), scope, includes: documents };
+  return title;
 }
 
 /** Load sorted conditional rules from root/.ai/rules. */
@@ -248,47 +210,77 @@ function readText(root, file) {
   }
 }
 
-function selectRules(root, rules, rawFiles, commands) {
-  const inputs = [...new Map(rawFiles.map((file) => {
-    const normalized = inputFile(root, file);
-    return [normalized.path, normalized];
-  })).values()];
-  const selected = new Map();
-  const reads = new Map();
-  const notices = new Map();
-
-  function add(rule, reason) {
-    if (!selected.has(rule.file)) selected.set(rule.file, { rule, reasons: [] });
-    const reasons = selected.get(rule.file).reasons;
-    if (!reasons.includes(reason)) reasons.push(reason);
+function normalizeFiles(root, rawFiles) {
+  const inputs = new Map();
+  for (const raw of rawFiles) {
+    const file = inputFile(root, raw);
+    inputs.set(file.path, file);
   }
+  return [...inputs.values()];
+}
 
-  for (const rule of rules) {
-    for (const file of inputs) {
-      for (const glob of rule.scope.paths) {
-        if (path.posix.matchesGlob(file.path, glob.replace(/\\/g, "/"))) {
-          add(rule, "file " + file.path + " matched path glob " + JSON.stringify(glob));
-        }
-      }
-      if (rule.scope.content.length && rule.scope.contentPaths.some((glob) => path.posix.matchesGlob(file.path, glob.replace(/\\/g, "/")))) {
-        if (!reads.has(file.path)) reads.set(file.path, readText(root, file));
-        const result = reads.get(file.path);
-        if (result.text === null) notices.set(file.path, result.notice);
-        else for (const regex of rule.scope.content) {
-          if (new RegExp(regex).test(result.text)) add(rule, "content in " + file.path + " matched /" + regex + "/");
-        }
-      }
-    }
-    for (const command of commands) {
-      for (const regex of rule.scope.commands) {
-        if (new RegExp(regex).test(command)) add(rule, "command " + JSON.stringify(command) + " matched /" + regex + "/");
-      }
+function matchesPath(file, glob) {
+  return path.posix.matchesGlob(file.path, glob.replace(/\\/g, "/"));
+}
+
+function matchFile(scope, file, read, reasons) {
+  for (const glob of scope.paths) {
+    if (matchesPath(file, glob)) {
+      reasons.add("file " + file.path + " matched path glob " + JSON.stringify(glob));
     }
   }
+  if (!scope.content.length || !scope.contentPaths.some((glob) => matchesPath(file, glob))) return;
 
-  const matches = [...selected.values()].sort((a, b) => compareNames(a.rule.file, b.rule.file));
+  const text = read(file);
+  if (text === null) return;
+  for (const regex of scope.content) {
+    if (new RegExp(regex).test(text)) {
+      reasons.add("content in " + file.path + " matched /" + regex + "/");
+    }
+  }
+}
+
+function matchRule(scope, inputs, commands, read) {
+  const reasons = new Set();
+  for (const file of inputs) {
+    matchFile(scope, file, read, reasons);
+  }
+  for (const command of commands) {
+    for (const regex of scope.commands) {
+      if (new RegExp(regex).test(command)) {
+        reasons.add("command " + JSON.stringify(command) + " matched /" + regex + "/");
+      }
+    }
+  }
+  return [...reasons];
+}
+
+function orderedSelection(selected, reads) {
+  const matches = selected.sort((a, b) => compareNames(a.rule.file, b.rule.file));
   const includes = [...new Set(matches.flatMap(({ rule }) => rule.includes))].sort();
-  return { matches, includes, notices: [...notices.entries()].sort(([a], [b]) => compareNames(a, b)) };
+  const notices = [...reads]
+    .filter(([, result]) => result.text === null)
+    .map(([file, result]) => [file, result.notice])
+    .sort(([a], [b]) => compareNames(a, b));
+  return { matches, includes, notices };
+}
+
+function selectRules(root, rules, rawFiles, commands) {
+  const inputs = normalizeFiles(root, rawFiles);
+  const reads = new Map();
+  function read(file) {
+    if (!reads.has(file.path)) {
+      reads.set(file.path, readText(root, file));
+    }
+    return reads.get(file.path).text;
+  }
+
+  const selected = [];
+  for (const rule of rules) {
+    const reasons = matchRule(rule.scope, inputs, commands, read);
+    if (reasons.length) selected.push({ rule, reasons });
+  }
+  return orderedSelection(selected, reads);
 }
 
 const HELP = "Usage:\n" +
