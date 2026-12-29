@@ -14,8 +14,6 @@ import java.nio.file.StandardCopyOption.COPY_ATTRIBUTES
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
-import java.security.MessageDigest
-import java.util.HexFormat
 
 internal fun readLocaleFile(path: Path): ByteArray? =
     try {
@@ -74,17 +72,4 @@ internal fun publishLocaleFile(
     } finally {
         runCatching { Files.deleteIfExists(staged) }
     }
-}
-
-internal fun localeFingerprint(values: Iterable<String>): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    for (value in values) {
-        digest.update("${value.length}:".toByteArray(Charsets.US_ASCII))
-        for (char in value) {
-            digest.update((char.code ushr Byte.SIZE_BITS).toByte())
-            digest.update(char.code.toByte())
-        }
-    }
-
-    return HexFormat.of().formatHex(digest.digest())
 }
