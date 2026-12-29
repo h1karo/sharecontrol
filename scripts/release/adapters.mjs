@@ -19,65 +19,71 @@ export function validateAdapters(value) {
 
     const ids = new Set();
     const jarNames = new Set();
-    return value.map((adapter, index) => {
-        if (!adapter || typeof adapter !== 'object' || Array.isArray(adapter)) {
-            invalidCatalog(`entry ${index} must be an object`);
-        }
+    return value.map((adapter, index) => validateAndRegisterAdapter(adapter, index, ids, jarNames));
+}
 
-        const keys = Object.keys(adapter);
-        if (keys.some(key => !allowedFields.has(key)) || requiredFields.some(key => !Object.hasOwn(adapter, key))) {
-            invalidCatalog(`entry ${index} requires id, jar, java and versions, with optional platforms and minimumJava`);
-        }
+function registerUnique(seen, value, label) {
+    const normalized = value.toLowerCase();
+    if (seen.has(normalized)) {
+        invalidCatalog(`duplicate ${label} ${value}`);
+    }
+    seen.add(normalized);
+}
 
-        const { id, jar, java, versions } = adapter;
-        if (typeof id !== 'string' || !adapterIdPattern.test(id)) {
-            invalidCatalog(`entry ${index} has an unsafe adapter id`);
-        }
-        const normalizedId = id.toLowerCase();
-        if (ids.has(normalizedId)) {
-            invalidCatalog(`duplicate adapter id ${id}`);
-        }
-        ids.add(normalizedId);
+function validateAndRegisterAdapter(adapter, index, ids, jarNames) {
+    if (!adapter || typeof adapter !== 'object' || Array.isArray(adapter)) {
+        invalidCatalog(`entry ${index} must be an object`);
+    }
 
-        if (typeof jar !== 'string' || !jarNamePattern.test(jar)) {
-            invalidCatalog(`adapter ${id} has an unsafe JAR filename`);
-        }
-        const normalizedJar = jar.toLowerCase();
-        if (jarNames.has(normalizedJar)) {
-            invalidCatalog(`duplicate JAR filename ${jar}`);
-        }
-        jarNames.add(normalizedJar);
+    const keys = Object.keys(adapter);
+    if (keys.some(key => !allowedFields.has(key)) || requiredFields.some(key => !Object.hasOwn(adapter, key))) {
+        invalidCatalog(`entry ${index} requires id, jar, java and versions, with optional platforms and minimumJava`);
+    }
 
-        if (!Number.isSafeInteger(java) || java <= 0) {
-            invalidCatalog(`adapter ${id} has an invalid Java version`);
-        }
-        const supportedVersions = Array.isArray(versions) ? Array.from(versions) : [];
-        if (supportedVersions.length === 0 ||
-            supportedVersions.some(version => typeof version !== 'string' || !versionPattern.test(version))) {
-            invalidCatalog(`adapter ${id} must list one or more safe dotted server versions`);
-        }
-        if (new Set(supportedVersions).size !== supportedVersions.length) {
-            invalidCatalog(`adapter ${id} lists a server version more than once`);
-        }
+    const { id, jar, java, versions } = adapter;
+    if (typeof id !== 'string' || !adapterIdPattern.test(id)) {
+        invalidCatalog(`entry ${index} has an unsafe adapter id`);
+    }
+    registerUnique(ids, id, 'adapter id');
 
-        const result = { id, jar, java, versions: supportedVersions };
-        if (Object.hasOwn(adapter, 'minimumJava')) {
-            const minimum = adapter.minimumJava;
-            if (!Number.isSafeInteger(minimum) || minimum < 1 || minimum > java) {
-                invalidCatalog(`adapter ${id} has an invalid minimumJava for test JDK ${java}`);
-            }
-            result.minimumJava = minimum;
+    if (typeof jar !== 'string' || !jarNamePattern.test(jar)) {
+        invalidCatalog(`adapter ${id} has an unsafe JAR filename`);
+    }
+    registerUnique(jarNames, jar, 'JAR filename');
+
+    if (!Number.isSafeInteger(java) || java <= 0) {
+        invalidCatalog(`adapter ${id} has an invalid Java version`);
+    }
+    const result = { id, jar, java, versions: serverVersions(id, versions) };
+    if (Object.hasOwn(adapter, 'minimumJava')) {
+        const minimum = adapter.minimumJava;
+        if (!Number.isSafeInteger(minimum) || minimum < 1 || minimum > java) {
+            invalidCatalog(`adapter ${id} has an invalid minimumJava for test JDK ${java}`);
         }
-        if (Object.hasOwn(adapter, 'platforms')) {
-            const types = Array.isArray(adapter.platforms) ? Array.from(adapter.platforms) : [];
-            if (!types.length || types.some(type => typeof type !== 'string' || !adapterIdPattern.test(type)) ||
-                new Set(types).size !== types.length) {
-                invalidCatalog(`adapter ${id} must list distinct platform identifiers`);
-            }
-            result.platforms = types;
+        result.minimumJava = minimum;
+    }
+    if (Object.hasOwn(adapter, 'platforms')) {
+        const types = Array.isArray(adapter.platforms) ? Array.from(adapter.platforms) : [];
+        if (!types.length || types.some(type => typeof type !== 'string' || !adapterIdPattern.test(type)) ||
+            new Set(types).size !== types.length) {
+            invalidCatalog(`adapter ${id} must list distinct platform identifiers`);
         }
-        return result;
-    });
+        result.platforms = types;
+    }
+    return result;
+}
+
+function serverVersions(id, versions) {
+    const supportedVersions = Array.isArray(versions) ? Array.from(versions) : [];
+    if (supportedVersions.length === 0 ||
+        supportedVersions.some(version => typeof version !== 'string' || !versionPattern.test(version))) {
+        invalidCatalog(`adapter ${id} must list one or more safe dotted server versions`);
+    }
+    if (new Set(supportedVersions).size !== supportedVersions.length) {
+        invalidCatalog(`adapter ${id} lists a server version more than once`);
+    }
+
+    return supportedVersions;
 }
 
 export async function readAdapters() {

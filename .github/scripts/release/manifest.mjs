@@ -28,19 +28,29 @@ export function verifiedArtifact(version, adapter, evidence, jarBytes) {
     const minimumJava = adapter.minimumJava ?? adapter.java;
     const minimumJavaCoverage = new Map();
     const testedEnvironments = evidence.testedEnvironments.map(environment => {
-        const { minecraftVersion, platform, javaRuntime } = environment ?? {};
-        const javaFeature = javaRuntimeFeature(javaRuntime);
-        if (!adapter.versions.includes(minecraftVersion) || !platforms.includes(platform?.type) ||
-            platformPriorityKey(platform?.type, platform?.version) === undefined ||
-            !Number.isInteger(javaFeature) || javaFeature < minimumJava) {
-            throw new Error(`Invalid verified environment for ${adapter.jar}`);
-        }
-        const tested = { minecraftVersion, platform: { type: platform.type, version: platform.version }, javaRuntime };
+        const { tested, javaFeature } = verifyEnvironment(adapter, platforms, minimumJava, environment);
         const key = environmentKey(tested);
         minimumJavaCoverage.set(key, javaFeature === minimumJava || minimumJavaCoverage.get(key) === true);
         return tested;
     });
     if (evidence.source || evidence.servers) verifyServers(adapter, evidence.servers, testedEnvironments);
+    verifyCoverage(adapter, testedEnvironments, minimumJava, minimumJavaCoverage);
+    return { file: evidence.file, sha256: digest, minimumJava, testedEnvironments };
+}
+
+function verifyEnvironment(adapter, platforms, minimumJava, environment) {
+    const { minecraftVersion, platform, javaRuntime } = environment ?? {};
+    const javaFeature = javaRuntimeFeature(javaRuntime);
+    if (!adapter.versions.includes(minecraftVersion) || !platforms.includes(platform?.type) ||
+        platformPriorityKey(platform?.type, platform?.version) === undefined ||
+        !Number.isInteger(javaFeature) || javaFeature < minimumJava) {
+        throw new Error(`Invalid verified environment for ${adapter.jar}`);
+    }
+    const tested = { minecraftVersion, platform: { type: platform.type, version: platform.version }, javaRuntime };
+    return { tested, javaFeature };
+}
+
+function verifyCoverage(adapter, testedEnvironments, minimumJava, minimumJavaCoverage) {
     const testedVersions = new Set(testedEnvironments.map(({ minecraftVersion }) => minecraftVersion));
     if (testedVersions.size !== adapter.versions.length) {
         throw new Error(`Incomplete server verification for ${adapter.jar}`);
@@ -50,7 +60,6 @@ export function verifiedArtifact(version, adapter, evidence, jarBytes) {
             throw new Error(`${adapter.jar} requires a verification on Java ${minimumJava} for ${key}`);
         }
     }
-    return { file: evidence.file, sha256: digest, minimumJava, testedEnvironments };
 }
 
 function verifyServers(adapter, servers, environments) {

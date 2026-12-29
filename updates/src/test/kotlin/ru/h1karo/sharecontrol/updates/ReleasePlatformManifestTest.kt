@@ -3,8 +3,6 @@
 
 package ru.h1karo.sharecontrol.updates
 
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -14,7 +12,6 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.MessageDigest
 
 internal class ReleasePlatformManifestTest {
     @Test
@@ -23,19 +20,19 @@ internal class ReleasePlatformManifestTest {
 
         assertEquals(
             "ShareControl-Paper26.3.jar",
-            select(release, listing, PlatformVersion("paper", "265"), "26.3").file,
+            select(release, listing, PlatformVersion(type = "paper", version = "265"), "26.3").file,
         )
         assertEquals(
             "ShareControl-Fabric26.4.jar",
-            select(release, listing, PlatformVersion("fabric", "0.17.2"), "26.4").file,
+            select(release, listing, PlatformVersion(type = "fabric", version = "0.17.2"), "26.4").file,
         )
         assertEquals(
             "ShareControl-Quilt26.3.jar",
-            select(release, listing, PlatformVersion("quilt", "0.28.1"), "26.3").file,
+            select(release, listing, PlatformVersion(type = "quilt", version = "0.28.1"), "26.3").file,
         )
         assertEquals(
             SelectionResult.NoCompatibleBuild,
-            selectResult(release, listing, PlatformVersion("future-loader", "9.0"), "26.3"),
+            selectResult(release, listing, PlatformVersion(type = "future-loader", version = "9.0"), "26.3"),
         )
     }
 
@@ -43,7 +40,7 @@ internal class ReleasePlatformManifestTest {
     fun doesNotCombinePlatformAndMinecraftVersionsFromDifferentEnvironments() {
         val (listing, release) = mixedFixture()
 
-        val result = selectResult(release, listing, PlatformVersion("paper", "265"), "26.4")
+        val result = selectResult(release, listing, PlatformVersion(type = "paper", version = "265"), "26.4")
 
         assertEquals(SelectionResult.NoCompatibleBuild, result)
     }
@@ -65,7 +62,7 @@ internal class ReleasePlatformManifestTest {
         val failure =
             assertThrows(IllegalArgumentException::class.java) {
                 val release = ReleaseParser.manifest(listing, manifest)
-                selectResult(release, listing, PlatformVersion("paper", "265"), "26.3")
+                selectResult(release, listing, PlatformVersion(type = "paper", version = "265"), "26.3")
             }
 
         assertTrue(failure.message.orEmpty().contains("Ambiguous artifacts"))
@@ -114,7 +111,7 @@ internal class ReleasePlatformManifestTest {
         val jar = Path.of(requireNotNull(jarPath))
         val manifestJson = Files.readString(manifestFile)
         val root = JsonParser.parseString(manifestJson).asJsonObject
-        val listing = listingFor(root, manifestJson, manifestFile, jar)
+        val listing = listingFor(root, manifestJson, manifestFile = manifestFile, jarFile = jar)
         val release = ReleaseParser.manifest(listing, manifestJson)
         val artifact = release.artifacts.single()
         val environments = evidence.getAsJsonArray("testedEnvironments")
@@ -135,13 +132,16 @@ internal class ReleasePlatformManifestTest {
             val platformObject = tested.getAsJsonObject("platform")
             val minecraftVersion = tested.get("minecraftVersion").asString
             val javaRuntime = tested.get("javaRuntime").asString
-            val platform = PlatformVersion(platformObject.get("type").asString, platformObject.get("version").asString)
+            val platform =
+                PlatformVersion(
+                    type = platformObject.get("type").asString,
+                    version = platformObject.get("version").asString,
+                )
             val javaFeature = Runtime.Version.parse(javaRuntime).feature()
             val manifestEnvironment =
                 manifestEnvironments.single {
-                    it.minecraftVersion == minecraftVersion &&
-                        it.platform == platform &&
-                        it.javaRuntime == javaRuntime
+                    val sameTarget = it.minecraftVersion == minecraftVersion && it.platform == platform
+                    sameTarget && it.javaRuntime == javaRuntime
                 }
             val result =
                 selectResult(
@@ -169,6 +169,7 @@ internal class ReleasePlatformManifestTest {
             artifact.testedEnvironments
                 .filter { it.minecraftVersion == "26.3" && it.platform.type == "paper" }
                 .map { it.platform.version.toInt() }
+
         if (builds.isEmpty()) {
             return
         }
@@ -176,16 +177,16 @@ internal class ReleasePlatformManifestTest {
         assertEquals(273, builds.min())
         assertEquals(
             SelectionResult.NoCompatibleBuild,
-            selectResult(release, listing, PlatformVersion("paper", "272"), "26.3"),
+            selectResult(release, listing, PlatformVersion(type = "paper", version = "272"), "26.3"),
         )
         assertEquals(
             SelectionResult.NoCompatibleBuild,
-            selectResult(release, listing, PlatformVersion("paper", "273"), "99.0"),
+            selectResult(release, listing, PlatformVersion(type = "paper", version = "273"), "99.0"),
         )
 
         val latest = builds.max()
         if (latest > 274) {
-            val between = PlatformVersion("paper", (273 + (latest - 273) / 2).toString())
+            val between = PlatformVersion(type = "paper", version = (273 + (latest - 273) / 2).toString())
             assertEquals(artifact, select(release, listing, between, "26.3"))
         }
     }
@@ -195,42 +196,6 @@ internal class ReleasePlatformManifestTest {
         val root = JsonParser.parseString(manifest).asJsonObject
         val listing = listingFor(root, manifest)
         return listing to ReleaseParser.manifest(listing, manifest)
-    }
-
-    private fun listingFor(
-        root: JsonObject,
-        manifest: String,
-        manifestFile: Path? = null,
-        jarFile: Path? = null,
-    ): Listing {
-        val assets = JsonArray()
-        assets.add(
-            uploadedAsset(
-                name = "sharecontrol-release.json",
-                id = 1,
-                size = manifest.toByteArray().size.toLong(),
-                digest = manifestFile?.let(::sha256),
-            ),
-        )
-        root.getAsJsonArray("artifacts").forEachIndexed { index, element ->
-            val artifact = element.asJsonObject
-            val file = artifact.get("file").asString
-            val matchingJar = jarFile?.takeIf { it.fileName?.toString() == file }
-            val digest = matchingJar?.let(::sha256) ?: artifact.get("sha256").asString
-            assets.add(
-                uploadedAsset(
-                    name = file,
-                    id = index + 2L,
-                    size = matchingJar?.let(Files::size) ?: 5,
-                    digest = "sha256:$digest",
-                ),
-            )
-        }
-        return Listing(
-            tag = "v${root.get("version").asString}",
-            marker = "<!-- sharecontrol-release-schema: 1 -->",
-            assetElements = assets,
-        )
     }
 
     private fun select(
@@ -262,26 +227,6 @@ internal class ReleasePlatformManifestTest {
             listOf(listing),
             mapOf("paper" to numericBuilds),
         ) { release }
-
-    private fun uploadedAsset(
-        name: String,
-        id: Long,
-        size: Long,
-        digest: String? = null,
-    ): JsonObject =
-        JsonObject().apply {
-            addProperty("name", name)
-            addProperty("id", id)
-            addProperty("size", size)
-            addProperty("state", "uploaded")
-            digest?.let { addProperty("digest", it) }
-        }
-
-    private fun sha256(path: Path): String =
-        MessageDigest
-            .getInstance("SHA-256")
-            .digest(Files.readAllBytes(path))
-            .toHexString()
 
     private fun fixture(name: String): String =
         requireNotNull(javaClass.getResource("/ru/h1karo/sharecontrol/updates/$name")) {
