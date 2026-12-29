@@ -2,19 +2,30 @@
 
 ShareControl is designed for shared worlds where Creative builders and Survival players play together. The rules must keep Creative-supplied resources from entering Survival while preserving ordinary gameplay. Module and package descriptions define ownership. Passing the [release criteria](../release/criteria.md) establishes implementation and support evidence. The [roadmap](../../ROADMAP.md) owns platform and game-version support order.
 
+## Java and Kotlin API compatibility
+
+ShareControl currently maintains no third-party integrations through its Java or Kotlin classes and offers no source or binary compatibility guarantees to external callers. The `:command-api` and `:runtime-api` modules define contracts between ShareControl modules. The `public` modifier describes visibility only.
+
+Any release may move, rename, change or remove types and members. External source code may need changes before it compiles again. A plugin compiled against an earlier version may fail to load or run. When changing a contract, update its callers, tests and qualification probes in this repository together.
+
+This policy applies only to programmatic access to ShareControl code. The [product specifications](../specs/README.md), [configuration compatibility rules](../release/paper.md#configuration-compatibility) and [storage and recovery requirements](../release/criteria.md) continue to apply independently.
+
 ## Build and startup boundary
 
-Platform-independent Gradle projects live at the repository root. The current `:core`, `:command-api`, `:runtime-api`, `:messages`, and `:updates` projects live alongside each other. Server adapters live under `platforms/`, starting with `:paper` in `platforms/paper/`. The [product specifications](../specs/README.md) define the behavior shared across adapters.
+[Gradle settings](../../settings.gradle.kts) map five shared Kotlin/JVM projects to root directories and `:paper` to [platforms/paper](../../platforms/paper/build.gradle.kts). The build uses the Gradle Wrapper and JDK 25. Paper 26.3 is the first target.
 
-The current build includes `:core`, `:command-api`, `:runtime-api`, `:messages`, `:updates`, and `:paper`, using Kotlin/JVM, the Gradle Wrapper, and JDK 25. The Paper entry point creates one Guice injector per enablement from the platform, runtime, command, and feature modules. It delegates startup and shutdown to `PluginRuntime`. `PaperModule` supplies the `JavaPlugin` and `Server` bindings. Paper registers one dispatcher under `/sc` and `/sharecontrol`. Base commands contribute help and version, and `:updates` contributes update. Paper 26.3 is the first server target.
+[plugin.yml](../../platforms/paper/src/main/resources/plugin.yml) names [ShareControlPlugin](../../platforms/paper/src/main/kotlin/ru/h1karo/sharecontrol/paper/ShareControlPlugin.kt). Each enablement creates one Guice injector. `PaperModule` supplies the plugin, server, update adapters and command lifecycles. `RuntimeModule` provides `PluginRuntime`, `CommandsModule` collects command branches and `MessagesModule` provides catalog and rendering services. The runtime starts components in four stages.
 
-`ConfigurationModule` loads world settings and message catalogs together. World policy, block listeners and locale selection read the current immutable snapshot, which `/sc reload` can replace as a unit. Invalid startup configuration selects protected block rules, suspends Creative admission and selects English. `WorldPolicyModule` provides the shared Paper access service and registers Creative admission. [World policy](../specs/world-policy.md)
+| Stage | Work |
+| --- | --- |
+| `LOAD` | `ConfigurationModule` loads world settings and contributed catalogs into one snapshot. Invalid startup configuration selects protected block rules, suspends Creative admission and selects English. A broken packaged catalog stops startup. |
+| `ASSEMBLE` | `CommandAssemblyLifecycle` resolves the root dispatcher. `BaseCommandsModule` supplies help and version, `BlockMarkCommandsModule` inspect, mark and unmark, `ConfigCommandsModule` reload, `LocaleCommandsModule` locale and `UpdatesModule` update. |
+| `ATTACH` | `WorldPolicyModule` provides shared access, registers contributed permissions and attaches Creative admission. `ProfileModule`, `TransferModule`, `BlockOriginModule` and `ProductionModule` attach their listeners. Block origin also registers placement and protection bypass. `UpdatesModule` attaches join notices and starts enabled background checks. |
+| `EXPOSE` | With branches present, `PaperCommandRegistrationLifecycle` opens a reply session and registers one dispatcher under `/sc` and `/sharecontrol`. Stopping invalidates the session. |
 
-`UpdatesModule` contributes the `update` command branch and `UpdatesLifecycle`. Both use the same asynchronous check service. Paper supplies the running server and plugin versions and its plugin logger. [Update selection](../specs/update-selection.md)
+A failed stage prevents later stages. After successful startup the plugin asks `LocaleMaintenance` to record the English reference. An I/O failure here produces a warning. Disable delegates to `PluginRuntime.stop()`.
 
-Startup proceeds through four stages. During `LOAD`, the configuration loader validates the bundled catalogs and publishes the initial settings and message snapshot. During `ASSEMBLE`, Paper resolves the singleton command dispatcher and its branches. During `ATTACH`, world policy and block origin register their permissions and listeners, and updates registers join notices and starts any enabled background checks. During `EXPOSE`, Paper registers the command and opens its reply session. A broken packaged catalog prevents branch construction, an assembly failure prevents attachment, and an attachment failure prevents command publication.
-
-The release-selection milestone adds `:updates` without changing the gameplay milestone. The first server check loads the packaged plugin on the selected Paper 26.3 build with Java 25 and confirms clean shutdown. The first gameplay milestone follows that bootstrap. It adds Creative block marks, the two marked-block break policies, persisted inspection through `/sc inspect`, and the storage and rule code needed for those outcomes. Later milestones add structure integrity, profile transitions, restrictions and other gameplay policies.
+On `/sc reload`, `PaperConfiguration` can replace settings and catalogs together. The command calls reload listeners only after an applied result. `ProfileModule.recoverTemporaryItemsOnReload` contributes a `ConfigurationReloadListener` that calls `ProfileTemporaryItems.schedule` for each online player.
 
 ## Rule and platform flow
 
@@ -24,25 +35,25 @@ For block placement, record a mark only after the final event outcome accepts th
 
 ## Module responsibilities and dependencies
 
-The current project set contains `:core`, `:command-api`, `:runtime-api`, `:messages`, `:updates`, and `:paper`. The first gameplay milestone extends `:core` and `:paper` with block-mark behavior and inspection. The reusable command and lifecycle contracts are implemented now, while feature behavior remains in its owning module. The `:updates` project owns compatible release selection, the GitHub release client, command handling, background refresh, join notices and their Guice bindings. The shared `:messages` module validates and renders catalogs contributed by features. Features own their message keys, translations, and mapping from feature outcomes to messages.
+Features own their message keys, translations and mappings from outcomes to messages. Server-specific features contribute through Paper modules.
 
 | Module | Responsibility |
 | --- | --- |
-| `:core` | Owns world identity, block policies, material eligibility and action permission contracts. Later gameplay features add storage contracts and operation results. Its runtime dependencies stay within Kotlin and the JDK. |
-| `:paper` | Implemented composition root and Paper adapter. The entry point installs platform, command, and lifecycle modules, starts `PluginRuntime`, and stops it at shutdown. `PaperModule` binds the plugin and server. Paper also owns platform command registration, sender adaptation, permission lookup, event conversion, configuration, world access, PDC codecs, message delivery, and server-thread scheduling as those features are added. |
+| `:core` | Owns world and permission contracts, block decisions and mark storage ports, player profiles and transitions, production and transfer rules. Runtime dependencies stay within Kotlin and the JDK. |
+| `:paper` | Composes the plugin and implements server access, commands, configuration, event conversion, persistence, message delivery and scheduling. |
 | `:command-api` | Implemented shared command contracts and `/sc` root dispatcher in `ru.h1karo.sharecontrol.command`. `CommandBranch` describes a feature-owned branch. `CommandContext` checks permissions and accepts `Message` replies. `CommandAuthorizer` sends a denial before protected work can start. `CommandsModule` gathers branches by name. Paper registers the root command only when at least one branch is contributed. |
 | `:runtime-api` | Implemented lifecycle contract and coordinator in `ru.h1karo.sharecontrol.runtime`. `RuntimeModule` gathers stage and provider bindings for `LifecycleComponent` contributions and provides `PluginRuntime`. The coordinator resolves each provider at its stage and stops the successfully started instances in reverse completion order on disable or a later resolution or startup failure. Components in the same stage are independent. A component that fails during its own `start` releases resources it acquired before throwing. |
 | `:updates` | Owns release metadata, compatible artifact selection, the GitHub release client, and `UpdatesModule`. The module registers its command and lifecycle component and provides their shared check service. The service owns background requests for this enablement. |
 | `:messages` | Loads and validates contributed catalogs at startup, selects a template per recipient, determines the prefix and renders plain log text. |
 
-The implemented dependency graph is:
+The module builds declare these project edges and principal libraries.
 
 ```text
 :command-api -> :messages (API), Guice
 :runtime-api -> Guice
 :messages -> :runtime-api, Guice
 :updates -> :messages, :command-api, :runtime-api, Gson, Guice
-:paper -> :messages, :core, :command-api, :runtime-api, :updates, Guice, Paper API
+:paper -> :messages, :core, :command-api, :runtime-api, :updates, Guice, Adventure NBT, Paper API (compile only)
 ```
 
 The command and runtime modules depend on Guice for multibindings. `:updates` uses Guice to provide its release client as a singleton. Paper composes these modules into one injector per enablement. The root dispatcher invokes the branch registered under the first command argument. Paper creates `CommandContext` from the sender and delegates permission checks and reply delivery through it. A feature module that contributes a command or lifecycle component can be installed in the same injector without adding feature-specific registration code to `ShareControlPlugin`.
@@ -51,24 +62,29 @@ Paper supplies a platform-neutral update environment. The feature captures the c
 
 ## Current package ownership
 
-The implemented foundation uses these Kotlin package names:
+Package names below are relative to `ru.h1karo.sharecontrol`. Start in the feature package and follow the binding in the entry point when a contract crosses modules.
 
-```text
-command-api: ru.h1karo.sharecontrol.command
-runtime-api: ru.h1karo.sharecontrol.runtime
-updates:     ru.h1karo.sharecontrol.updates and ru.h1karo.sharecontrol.updates.guice
-paper:       ru.h1karo.sharecontrol.paper
-```
-
-The `:core` project includes the `access`, `blocks`, and `context` packages. World-policy wiring and lifecycle belong to `ru.h1karo.sharecontrol.paper.worldpolicy`. Paper-specific code stays under `ru.h1karo.sharecontrol.paper`; feature-specific command and lifecycle behavior stays in that feature's Gradle project and package.
+| Package | Where to follow the operation |
+| --- | --- |
+| `command`, `runtime`, `messages` | `command` dispatches and authorizes requests. `runtime` coordinates stages. `messages` validates catalogs, maintains locales and renders messages. |
+| `core.access`, `core.context` | Action permissions, worlds and player modes. |
+| `core.blocks`, `core.profiles` | Mark and movement decisions, profile state and storage contracts. |
+| `core.restrictions.interaction`, `core.restrictions.transfer` | Production and transfer decisions for the corresponding Paper listeners. |
+| `updates`, `updates.guice`, `updates.command`, `updates.lifecycle` | Release parsing, selection and shared check service, module wiring, manual checks and automatic checks. The command and lifecycle share one service. |
+| `paper`, `paper.command`, `paper.delivery` | Plugin, platform bindings, root sender adaptation and reply sessions sit in `paper`. Command assembly, registration and Paper branches live in `paper.command`. `PaperMessageDelivery` renders for recipients. |
+| `paper.config`, `paper.worldpolicy`, `paper.bootstrap`, `paper.access` | Settings and snapshot publication, world policy wiring, login admission and saved mode reads, permission registration and lookup. |
+| `paper.event.profiles`, `paper.storage.profiles` | `ProfileCoordinator` and listeners handle mode changes, death, temporary items and inventory use. `PaperPlayerProfiles`, `PlayerProfileCodec` and `SavedPlayerProfiles` handle player records and save evidence. |
+| `paper.blocks` | `BlockOriginLifecycle` assembles placement, mining, bed refunds, transformations and movement protection. `PaperBlockMarks` implements single and batch access. Commands and machines consult `PendingBlockLookup` for unsettled changes. |
+| `paper.event.restrictions`, `paper.event.entities` | `ProductionModule` wires item, machine, entity and leash listeners. Entity and leash handlers use the shared production guard. |
+| `paper.event.restrictions.transfer` | `TransferModule` wires menu and item listeners. `MenuListener` tracks active views and deferred checks. |
 
 ## Commands and permissions
 
-The first gameplay milestone exposes `/sc inspect` through Paper and the shared root dispatcher. Paper checks `sharecontrol.command.inspect` before looking up the player's crosshair target or reading the mark. The command passes the block's world, position, and material to the inspection operation. Its result distinguishes a mark, no mark, a material mismatch, and unavailable data. The platform also handles the no-player and no-target cases.
+The shared root dispatcher routes `/sc inspect` to the Paper handler. Paper checks `sharecontrol.command.inspect` before looking up the player's crosshair target or reading the mark. The command passes the block's world, position, and material to the inspection operation. Its result distinguishes a mark, no mark, a material mismatch, and unavailable data. The platform also handles the no-player and no-target cases.
 
 `/sc update check` checks `sharecontrol.command.update-check` before obtaining the server environment or requesting a check. The feature passes a message key and literal values back through the command context when the check completes.
 
-As gameplay is implemented, the permission catalog in `:core` names actions and their defaults. Paper resolves the actual grant through `CommandContext` or its event adapter. Check permission before target lookup, state reads, cache access, or any service with side effects. Inspection, mark editing, protected-break bypass, update checks, and update notifications have separate permissions. A denied command returns a typed result for the required denial formatting. Its operation remains uncalled.
+Core defines gameplay permissions and defaults. Paper command modules also contribute action permissions. Paper resolves the actual grant through `CommandContext` or its event adapter. Check permission before target lookup, state reads, cache access, or any service with side effects. Inspection, mark editing, protected-break bypass, update checks, and update notifications have separate permissions. The authorizer sends a denial without calling the protected operation.
 
 ## Messages and output
 
