@@ -5,14 +5,12 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.paper.storage.decodeUtf8
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
@@ -78,9 +76,8 @@ internal object BlockMarkCodec {
     ): DecodeResult {
         val materialByteCount = data.readUnsignedShort()
         val identityBytes = if (hasRevision) UUID_BYTES * 2 else UUID_BYTES
-        val validRecordLength =
-            materialByteCount in 1..MAX_MATERIAL_KEY_BYTES &&
-                encoded.size == HEADER_BYTES + materialByteCount + identityBytes
+        val expectedLength = HEADER_BYTES + materialByteCount + identityBytes
+        val validRecordLength = materialByteCount in 1..MAX_MATERIAL_KEY_BYTES && encoded.size == expectedLength
 
         return if (!validRecordLength) {
             DecodeResult.Malformed
@@ -98,18 +95,6 @@ internal object BlockMarkCodec {
             }
         }
     }
-
-    private fun decodeUtf8(bytes: ByteArray): String? =
-        try {
-            StandardCharsets.UTF_8
-                .newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes))
-                .toString()
-        } catch (_: CharacterCodingException) {
-            null
-        }
 
     private fun isValidMaterialKey(
         materialKey: String,

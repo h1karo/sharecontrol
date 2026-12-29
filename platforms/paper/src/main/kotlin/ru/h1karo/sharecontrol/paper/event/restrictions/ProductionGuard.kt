@@ -19,10 +19,10 @@ import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
-import ru.h1karo.sharecontrol.paper.event.profiles.profileMode
 
 internal class ProductionGuard
     @Inject
@@ -78,7 +78,7 @@ internal class ProductionGuard
         private fun producer(player: Player): Producer? {
             val state = profiles.state(player.uniqueId)
             val world = player.world
-            val actor = Producer(player.gameMode.profileMode(), WorldId(world.uid))
+            val actor = Producer(player.gameMode.playerMode(), WorldId(world.uid))
             return actor.takeIf { it.ready(state, settings.current.admitsCreative(world.name)) }
         }
 

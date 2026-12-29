@@ -21,6 +21,7 @@ import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.delivery.component
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
@@ -59,6 +60,7 @@ internal class ProfileModeListener(
                 deferredLoginModes[event.player] = event.newGameMode
                 event.isCancelled = true
             }
+
             return
         }
 
@@ -140,7 +142,7 @@ internal class ProfileModeListener(
 
     private fun evaluate(event: PlayerGameModeChangeEvent): ModeDecision {
         val player = event.player
-        val requested = event.newGameMode.profileMode()
+        val requested = event.newGameMode.playerMode()
         val pluginRequest = event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN
         val quarantineRequest = pluginRequest && profiles.isQuarantineRequest(player, requested)
         if (quarantineRequest) {
@@ -212,9 +214,8 @@ internal class ProfileModeListener(
         player: Player,
         joining: Boolean = false,
     ) {
-        if (!settings.restrictsCreative(player) || player.isDead ||
-            profiles.state(player.uniqueId).pendingOrQuarantined
-        ) {
+        val restricted = settings.restrictsCreative(player) && !player.isDead
+        if (!restricted || profiles.state(player.uniqueId).pendingOrQuarantined) {
             return
         }
 
@@ -306,7 +307,7 @@ private class LoginAdmission(
     private fun allowed(
         player: Player,
         mode: GameMode,
-    ): Boolean = access.check(player, ProfilePermissions.forMode(mode.profileMode())) == ActionAccessResult.Allowed
+    ): Boolean = access.check(player, ProfilePermissions.forMode(mode.playerMode())) == ActionAccessResult.Allowed
 }
 
 private val loginFallbacks = listOf(GameMode.SURVIVAL, GameMode.ADVENTURE, GameMode.SPECTATOR)

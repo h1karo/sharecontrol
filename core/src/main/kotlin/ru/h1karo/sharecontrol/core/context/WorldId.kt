@@ -14,11 +14,3 @@ value class WorldId(
         fun parse(value: String): WorldId = WorldId(UUID.fromString(value))
     }
 }
-
-/** Game modes that Paper features may need to distinguish at a platform boundary. */
-enum class PlayerMode {
-    SURVIVAL,
-    CREATIVE,
-    ADVENTURE,
-    SPECTATOR,
-}

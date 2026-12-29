@@ -7,15 +7,83 @@ import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.core.profiles.EffectSnapshot
-import ru.h1karo.sharecontrol.core.profiles.InventorySnapshot
-import ru.h1karo.sharecontrol.core.profiles.ItemData
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
-import ru.h1karo.sharecontrol.core.profiles.TransitionPhase
+import ru.h1karo.sharecontrol.core.profiles.inventory.EffectSnapshot
+import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
+import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
 
 internal class PlayerProfileCodecTest {
+    @Test
+    fun readsAndWritesVersionOneWithAnEffectOnlySpectatorQuarantine() {
+        val empty = InventorySnapshot.empty(1)
+        val effect = EffectSnapshot("é", duration = -1, amplifier = 1, ambient = false, particles = true, icon = true)
+        val record =
+            ProfileRecord(
+                activeMode = ProfileMode.SPECTATOR,
+                generation = 0,
+                inactive =
+                    mapOf(
+                        ProfileMode.ADVENTURE to empty,
+                        ProfileMode.SURVIVAL to empty,
+                        ProfileMode.CREATIVE to empty,
+                    ),
+                quarantine = empty.copy(selectedSlot = 8),
+                quarantineEffects = listOf(effect),
+            )
+        val expected = spectatorBytes("c3a9")
+
+        assertEquals(PlayerProfileCodec.DecodeResult.Decoded(record), PlayerProfileCodec.decode(expected))
+        assertArrayEquals(expected, PlayerProfileCodec.encode(record))
+
+        val alternate = record.copy(quarantineEffects = listOf(effect.copy(ambient = true, icon = false)))
+        val flags = spectatorBytes("c3a9", flags = "010100")
+        assertEquals(PlayerProfileCodec.DecodeResult.Decoded(alternate), PlayerProfileCodec.decode(flags))
+        assertArrayEquals(flags, PlayerProfileCodec.encode(alternate))
+
+        assertThrows(IllegalArgumentException::class.java) { PlayerProfileCodec.encode(record.copy(quarantine = null)) }
+    }
+
+    @Test
+    fun rejectsInvalidAndIncompleteUtf8InsideACompleteEffectField() {
+        for (key in listOf("c328", "e282")) {
+            assertEquals(PlayerProfileCodec.DecodeResult.Malformed, PlayerProfileCodec.decode(spectatorBytes(key)))
+        }
+    }
+
+    @Test
+    fun appliesRecordAndSignedEffectBoundsWhenReadingVersionOne() {
+        val saved = spectatorBytes("c3a9")
+        val pastBootstrap = saved.copyOf().also { it[16] = 1 }
+        val invalidDuration = saved.copyOf().also { it[it.size - 8] = -2 }
+        val negativeAmplifier = saved.copyOf().also { it[it.size - 7] = -1 }
+
+        assertEquals(PlayerProfileCodec.DecodeResult.Malformed, PlayerProfileCodec.decode(pastBootstrap))
+        assertEquals(PlayerProfileCodec.DecodeResult.Malformed, PlayerProfileCodec.decode(invalidDuration))
+        assertEquals(PlayerProfileCodec.DecodeResult.Malformed, PlayerProfileCodec.decode(negativeAmplifier))
+    }
+
+    @Test
+    fun rejectsNonBooleanEffectFlags() {
+        for (flags in listOf("020101", "000201", "000102")) {
+            val encoded = spectatorBytes("c3a9", flags)
+            assertEquals(PlayerProfileCodec.DecodeResult.Malformed, PlayerProfileCodec.decode(encoded))
+        }
+    }
+
+    private fun spectatorBytes(
+        key: String,
+        flags: String = "000101",
+    ): ByteArray {
+        val header = "534350460000000103000000000000000003"
+        val empty = "010001ffffffff00000000000000000000000000"
+        val profiles = "00$empty" + "01$empty" + "02$empty"
+        val quarantine = "010001ffffffff08000000000000000000000000"
+        val effects = "010002" + key + "ffffffff00000001" + flags
+        return (header + profiles + "00" + quarantine + effects).hexToByteArray()
+    }
+
     @Test
     fun preservesEmptySlotsItemsExperienceAndPendingTransition() {
         val source = snapshot(itemAt = 3, experience = 391)
@@ -31,7 +99,7 @@ internal class PlayerProfileCodecTest {
                         generation = 9,
                         source = ProfileMode.SURVIVAL,
                         target = ProfileMode.CREATIVE,
-                        phase = TransitionPhase.APPLIED,
+                        phase = ProfileTransition.Phase.APPLIED,
                         sourceSnapshot = source,
                         targetSnapshot = creative,
                     ),
@@ -121,7 +189,7 @@ internal class PlayerProfileCodecTest {
                 generation = 1,
                 source = ProfileMode.SURVIVAL,
                 target = ProfileMode.CREATIVE,
-                phase = TransitionPhase.PREPARED,
+                phase = ProfileTransition.Phase.PREPARED,
                 sourceSnapshot = InventorySnapshot.empty(43),
                 targetSnapshot = InventorySnapshot.empty(43),
             )
@@ -176,6 +244,7 @@ internal class PlayerProfileCodecTest {
                 if (itemSize > 1) {
                     bytes[1] = 7
                 }
+
                 if (itemSize > 2) {
                     bytes[2] = 9
                 }

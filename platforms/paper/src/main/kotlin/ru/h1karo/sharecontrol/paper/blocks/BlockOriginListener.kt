@@ -30,6 +30,7 @@ import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 
@@ -122,7 +123,7 @@ internal class BlockOriginListener(
         onDenied: (Message) -> Unit,
     ): Boolean {
         val snapshot = settings.current
-        val mode = PlayerMode.valueOf(event.player.gameMode.name)
+        val mode = event.player.gameMode.playerMode()
         val rules = snapshot.resolve(event.blockPlaced.world.name)
         val materialKey = event.blockPlaced.type.key.key
         val permission =

@@ -8,7 +8,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import ru.h1karo.sharecontrol.core.context.PlayerMode
-import ru.h1karo.sharecontrol.core.profiles.ItemData
+import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
