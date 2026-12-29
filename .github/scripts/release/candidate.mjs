@@ -55,7 +55,13 @@ export async function verifyDownloads(directory, source, commit, version) {
 export async function readSource(github, context, identity, completed, releaseHead) {
     checkIdentity(identity, identity.commit, candidateVersion(identity.tag));
     const { repo } = context;
-    const actions = github.rest.actions;
+    await verifyWorkflowRun(github.rest.actions, repo, identity, completed);
+    await verifyCandidateHistory(github, repo, identity, releaseHead);
+    const artifacts = await candidateInventory(github.rest.actions, repo, identity.runId);
+    return { ...identity, artifacts };
+}
+
+async function verifyWorkflowRun(actions, repo, identity, completed) {
     const { data: producer } = await actions.getWorkflow({ ...repo, workflow_id: 'release.yml' });
     const { data: run } = await actions.getWorkflowRun({ ...repo, run_id: identity.runId });
     const repository = `${repo.owner}/${repo.repo}`;
@@ -66,6 +72,9 @@ export async function readSource(github, context, identity, completed, releaseHe
         run.path !== workflow || (completed && (run.status !== 'completed' || run.conclusion !== 'success'))) {
         throw new Error('Unexpected candidate workflow run');
     }
+}
+
+async function verifyCandidateHistory(github, repo, identity, releaseHead) {
     const candidate = await verifyAnnotation(github, repo, identity.tag, identity.commit);
     if (candidate.sha !== identity.tagObject) throw new Error('Candidate tag moved');
     const { data: branch } = await github.rest.git.getRef({ ...repo, ref: 'heads/release' });
@@ -76,8 +85,10 @@ export async function readSource(github, context, identity, completed, releaseHe
         ...repo, basehead: `${identity.commit}...${branch.object.sha}`, per_page: 1,
     });
     if (history.merge_base_commit.sha !== identity.commit) throw new Error('Candidate outside release history');
+}
 
-    const { data } = await actions.listWorkflowRunArtifacts({ ...repo, run_id: identity.runId, per_page: 100 });
+async function candidateInventory(actions, repo, runId) {
+    const { data } = await actions.listWorkflowRunArtifacts({ ...repo, run_id: runId, per_page: 100 });
     if (data.total_count !== data.artifacts.length || data.artifacts.some(file => file.expired !== false)) {
         throw new Error('Incomplete or expired candidate inventory');
     }
@@ -86,7 +97,7 @@ export async function readSource(github, context, identity, completed, releaseHe
         sha256: file.digest?.startsWith('sha256:') ? file.digest.slice(7) : undefined,
     })).sort((a, b) => a.name < b.name ? -1 : a.name === b.name ? 0 : 1);
     await checkInventory(artifacts);
-    return { ...identity, artifacts };
+    return artifacts;
 }
 
 export async function prepareTag(github, context, core) {

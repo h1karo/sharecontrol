@@ -1,9 +1,9 @@
 import { qualificationLine, verifyDownloads } from '../.github/scripts/release/candidate.mjs';
 import { isDeepStrictEqual } from 'node:util';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readAdapters } from '../scripts/release/adapters.mjs';
-import { prepareDownloadedArtifacts } from '../.github/scripts/release/publish.mjs';
+import { prepareDownloadedArtifacts } from '../.github/scripts/release/downloads.mjs';
 import { gates, verifyQualification } from '../.github/scripts/release/qualification.mjs';
 
 const [directory, commit, version, ...args] = process.argv.slice(2);
@@ -14,9 +14,10 @@ if (!directory || !/^[a-f0-9]{40}$/u.test(commit) || !version || args.length > (
 }
 const source = hasSource ? JSON.parse(await readFile(args[1], 'utf8')) : undefined;
 if (hasSource) await verifyDownloads(directory, source, commit, version);
-const assets = await prepareDownloadedArtifacts(await readAdapters(), directory, version, { requireManifest: true });
-const manifest = await readFile(join(directory, 'sharecontrol-release.json'), 'utf8');
-const { artifacts } = JSON.parse(manifest);
+const { assets, artifacts, missing } = await prepareDownloadedArtifacts(await readAdapters(), directory, version, { requireManifest: true });
+for (const [name, bytes] of missing) {
+    await writeFile(join(directory, name), bytes, { flag: 'wx' });
+}
 if (report) {
     const text = await readFile(report, 'utf8');
     verifyQualification(text, commit, version, artifacts);

@@ -1,75 +1,10 @@
-import { createHash } from 'node:crypto';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { prepareManifest, verifiedArtifact } from './manifest.mjs';
+import { manifestName, sha256 } from './downloads.mjs';
 import { configuration, verifyAnnotation, verifyConfiguration } from './qualification.mjs';
 
-const manifestName = 'sharecontrol-release.json';
 const schemaMarker = '<!-- sharecontrol-release-schema: 1 -->';
-
-function sha256(bytes) {
-    return createHash('sha256').update(bytes).digest('hex');
-}
-
-export async function prepareDownloadedArtifacts(adapters, directory, version, { requireManifest = false } = {}) {
-    const files = await readdir(directory, { withFileTypes: true });
-    const allowedNames = new Set([manifestName, ...adapters.flatMap(({ jar }) => [
-        jar, `${jar}.evidence.json`, `${jar}.manifest.json`, `${jar}.sha256`,
-    ])]);
-    if (files.some(file => !file.isFile() || !allowedNames.has(file.name))) {
-        throw new Error('Unexpected file in the verified download directory');
-    }
-
-    const existing = new Set(files.map(file => file.name));
-    const expected = [];
-    const companions = [];
-    const artifacts = [];
-    for (const adapter of adapters) {
-        const name = adapter.jar;
-        const evidenceName = `${name}.evidence.json`;
-        const validatedManifestName = `${name}.manifest.json`;
-        if (!existing.has(name)) throw new Error(`Missing verified JAR: ${name}`);
-        if (!existing.has(evidenceName)) throw new Error(`Missing server verification evidence: ${evidenceName}`);
-        if (requireManifest && !existing.has(validatedManifestName)) {
-            throw new Error(`Missing validated adapter release manifest: ${validatedManifestName}`);
-        }
-
-        const jar = await readFile(join(directory, name));
-        const evidence = JSON.parse(await readFile(join(directory, evidenceName), 'utf8'));
-        const artifact = verifiedArtifact(version, adapter, evidence, jar);
-        if (existing.has(validatedManifestName)) {
-            const validated = await readFile(join(directory, validatedManifestName));
-            if (!validated.equals(prepareManifest(version, [artifact]))) {
-                throw new Error(`Conflicting prepared release asset: ${validatedManifestName}`);
-            }
-        }
-        artifacts.push(artifact);
-
-        const digest = artifact.sha256;
-        const checksumName = `${name}.sha256`;
-        const checksum = Buffer.from(`${digest} *${name}\n`);
-        companions.push([checksumName, checksum]);
-        expected.push(
-            { name, size: jar.length, digest },
-            { name: checksumName, size: checksum.length, digest: sha256(checksum) },
-        );
-        console.error(`Downloaded ${name} with SHA-256 ${digest}`);
-    }
-    // Keep the manifest last so an interrupted upload leaves its draft visibly incomplete.
-    const manifest = prepareManifest(version, artifacts);
-    companions.push([manifestName, manifest]);
-    expected.push({ name: manifestName, size: manifest.length, digest: sha256(manifest) });
-    for (const [name, bytes] of companions) {
-        if (existing.has(name) && !(await readFile(join(directory, name))).equals(bytes)) {
-            throw new Error(`Conflicting prepared release asset: ${name}`);
-        }
-    }
-    for (const [name, bytes] of companions) {
-        if (!existing.has(name)) await writeFile(join(directory, name), bytes, { flag: 'wx' });
-    }
-    return expected;
-}
 
 function verifyReleaseMarker(release, runUrl) {
     // GitHub ignores target_commitish when a tag exists. Verify the live annotation instead.
