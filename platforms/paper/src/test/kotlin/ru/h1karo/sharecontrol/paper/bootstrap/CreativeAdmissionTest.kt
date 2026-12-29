@@ -8,8 +8,6 @@ import io.papermc.paper.connection.PlayerConfigurationConnection
 import io.papermc.paper.connection.PlayerLoginConnection
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent
-import net.kyori.adventure.nbt.BinaryTagIO
-import net.kyori.adventure.nbt.CompoundBinaryTag
 import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
 import org.bukkit.entity.Player
@@ -273,25 +271,6 @@ internal class CreativeAdmissionTest {
     }
 
     private val logger = Logger.getAnonymousLogger()
-}
-
-internal fun writePlayerMode(
-    level: Path,
-    id: UUID,
-    mode: Int,
-    suffix: String = ".dat",
-): Path {
-    val directory = Files.createDirectories(level.resolve("players/data"))
-    val path = directory.resolve("$id$suffix")
-    val tag =
-        CompoundBinaryTag
-            .builder()
-            .putInt("playerGameType", mode)
-            .putString("fixture", "inventory")
-            .build()
-
-    BinaryTagIO.writer().write(tag, path, BinaryTagIO.Compression.GZIP)
-    return path
 }
 
 private class ConfigurationSession {

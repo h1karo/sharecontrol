@@ -13,10 +13,8 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.GameMode
 import org.bukkit.World
 import org.bukkit.entity.Player
-import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
-import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
@@ -29,13 +27,12 @@ import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataContainer
-import org.bukkit.plugin.EventExecutor
-import org.bukkit.plugin.Plugin
-import org.bukkit.plugin.RegisteredListener
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.access.ActionPermission
@@ -60,14 +57,30 @@ import ru.h1karo.sharecontrol.paper.access.PermissionProvider
 import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
-import java.lang.reflect.Proxy
 import java.util.UUID
 import java.util.logging.Logger
 
 internal class ProfileModeListenerTest {
     @Test
+    fun failedScenarioReleasesModeHandlers() {
+        val handlers = PlayerGameModeChangeEvent.getHandlerList()
+        val before = handlers.registeredListeners.toList()
+        val interruption = IllegalStateException("Interrupted scenario")
+        val failure =
+            assertThrows(IllegalStateException::class.java) {
+                ModeFixture(GameMode.SURVIVAL).runCase {
+                    assertTrue(handlers.registeredListeners.size > before.size)
+                    throw interruption
+                }
+            }
+
+        assertSame(interruption, failure)
+        assertEquals(before, handlers.registeredListeners.toList())
+    }
+
+    @Test
     fun waitsForJoinPermissionsBeforeExposingTheAssignedInventory() {
-        ModeFixture(GameMode.CREATIVE, joinImmediately = false).use { fixture ->
+        ModeFixture(GameMode.CREATIVE, joinImmediately = false).runCase { fixture ->
             fixture.events.register(
                 object : Listener {
                     @EventHandler(priority = EventPriority.NORMAL)
@@ -91,7 +104,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun firstJoinWithoutAModeEventMovesDeniedCreativeThroughTheJournal() {
-        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE).use { fixture ->
+        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE).runCase { fixture ->
             val saved = checkNotNull(fixture.records.saved)
             assertEquals(PlayerMode.SURVIVAL, saved.activeMode)
             assertNull(saved.transition)
@@ -111,7 +124,7 @@ internal class ProfileModeListenerTest {
     @Test
     fun choosesAdventureThenSpectatorAndNeverGrantsCreativeAsFallback() {
         val denied = mutableSetOf(PlayerMode.SURVIVAL)
-        ModeFixture(GameMode.SURVIVAL, denied = denied).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL, denied = denied).runCase { fixture ->
             assertEquals(GameMode.ADVENTURE, fixture.mode)
             fixture.disconnect()
             denied += PlayerMode.ADVENTURE
@@ -136,7 +149,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun cancelledLoginFallbackKeepsTheDeniedSourceAndRefusesAdmission() {
-        ModeFixture(GameMode.CREATIVE).use { fixture ->
+        ModeFixture(GameMode.CREATIVE).runCase { fixture ->
             fixture.disconnect()
             val original = fixture.records.saved
             fixture.denied += PlayerMode.CREATIVE
@@ -166,7 +179,7 @@ internal class ProfileModeListenerTest {
             deniedMode = PlayerMode.CREATIVE,
             initialWorld = "restricted",
             joinImmediately = false,
-        ).use { fixture ->
+        ).runCase { fixture ->
             val requests = mutableListOf<GameMode>()
             fixture.events.register(
                 object : Listener {
@@ -197,7 +210,7 @@ internal class ProfileModeListenerTest {
             GameMode.CREATIVE,
             denied = mutableSetOf(PlayerMode.CREATIVE, PlayerMode.SURVIVAL),
             joinImmediately = false,
-        ).use { fixture ->
+        ).runCase { fixture ->
             val requests = mutableListOf<GameMode>()
             fixture.events.register(
                 object : Listener {
@@ -226,7 +239,7 @@ internal class ProfileModeListenerTest {
             GameMode.CREATIVE,
             denied = mutableSetOf(PlayerMode.CREATIVE, PlayerMode.SURVIVAL),
             initialWorld = "restricted",
-        ).use { fixture ->
+        ).runCase { fixture ->
             assertEquals(GameMode.ADVENTURE, fixture.mode)
             assertTrue(fixture.kicks.isEmpty())
             val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
@@ -240,7 +253,7 @@ internal class ProfileModeListenerTest {
             GameMode.CREATIVE,
             denied = PlayerMode.entries.toMutableSet(),
             initialWorld = "restricted",
-        ).use { fixture ->
+        ).runCase { fixture ->
             assertEquals(1, fixture.kicks.size)
             assertTrue(fixture.state().pendingOrQuarantined)
             assertEquals(PlayerMode.CREATIVE, fixture.records.saved?.activeMode)
@@ -256,7 +269,7 @@ internal class ProfileModeListenerTest {
             GameMode.CREATIVE,
             deniedMode = PlayerMode.SURVIVAL,
             initialWorld = "restricted",
-        ).use { fixture ->
+        ).runCase { fixture ->
             assertEquals(GameMode.SURVIVAL, fixture.mode)
             assertTrue(fixture.state().usableProfile)
             assertTrue(fixture.kicks.isEmpty())
@@ -269,7 +282,7 @@ internal class ProfileModeListenerTest {
     fun firstJoinSelectsTheFirstGrantedAlternativeOrRefusesEntry() {
         val denied = mutableSetOf(PlayerMode.CREATIVE)
         for (next in listOf(GameMode.SURVIVAL, GameMode.ADVENTURE, GameMode.SPECTATOR)) {
-            ModeFixture(GameMode.CREATIVE, denied = denied).use { fixture ->
+            ModeFixture(GameMode.CREATIVE, denied = denied).runCase { fixture ->
                 assertEquals(next, fixture.mode)
                 assertFalse(fixture.state().pendingOrQuarantined)
                 assertTrue(fixture.kicks.isEmpty())
@@ -280,7 +293,7 @@ internal class ProfileModeListenerTest {
             denied += next.profileMode()
         }
 
-        ModeFixture(GameMode.CREATIVE, denied = denied).use { fixture ->
+        ModeFixture(GameMode.CREATIVE, denied = denied).runCase { fixture ->
             assertEquals(1, fixture.kicks.size)
             assertEquals(0, fixture.inventoryWrites)
             assertEquals(INITIAL_EXPERIENCE, fixture.experience)
@@ -290,7 +303,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun vetoedLiveFallbackStillRefusesEntryWhenJournalCleanupForcesSpectator() {
-        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE, joinImmediately = false).use { fixture ->
+        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE, joinImmediately = false).runCase { fixture ->
             fixture.events.register(
                 object : Listener {
                     @EventHandler(priority = EventPriority.MONITOR)
@@ -325,7 +338,7 @@ internal class ProfileModeListenerTest {
     }
 
     private fun verifyRefusalAfterDeath(failReconciliation: Boolean) {
-        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE, joinImmediately = false).use { fixture ->
+        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE, joinImmediately = false).runCase { fixture ->
             fixture.events.register(
                 object : Listener {
                     @EventHandler(priority = EventPriority.MONITOR)
@@ -357,7 +370,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun firstSpectatorWithResourcesIsQuarantinedBeforePermissionFallback() {
-        ModeFixture(GameMode.SPECTATOR, deniedMode = PlayerMode.SPECTATOR).use { fixture ->
+        ModeFixture(GameMode.SPECTATOR, deniedMode = PlayerMode.SPECTATOR).runCase { fixture ->
             val saved = checkNotNull(fixture.records.saved)
             assertTrue(fixture.records.quarantined)
             assertEquals(INITIAL_EXPERIENCE, saved.quarantine?.totalExperience)
@@ -370,7 +383,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun forcedLoginFollowsTheJournalAndRestoresTheSavedSurvivalProfile() {
-        ModeFixture(GameMode.SURVIVAL, deniedMode = null).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL, deniedMode = null).runCase { fixture ->
             assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             fixture.runNextTick()
             val adventure = fixture.records.saved
@@ -398,7 +411,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun rejectsForcedCreativeLoginWhenItsPermissionIsDenied() {
-        ModeFixture(GameMode.ADVENTURE, deniedMode = PlayerMode.CREATIVE).use { fixture ->
+        ModeFixture(GameMode.ADVENTURE, deniedMode = PlayerMode.CREATIVE).runCase { fixture ->
             val saved = fixture.records.saved
 
             fixture.disconnect()
@@ -415,7 +428,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun deliversModeDenialInThePlayersLocale() {
-        ModeFixture(GameMode.SURVIVAL, deniedMode = PlayerMode.CREATIVE).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL, deniedMode = PlayerMode.CREATIVE).runCase { fixture ->
             fixture.locale = "ru"
 
             assertFalse(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
@@ -427,7 +440,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun clearsAnAlreadyUsedItemWhenATransitionBecomesPending() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             fixture.activeItem = true
 
             assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
@@ -441,7 +454,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun recordsTheSourceOnlyAfterSynchronousInventoryUseCompletes() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val saved = fixture.records.saved
             fixture.inventoryUses.beginPlacement(fixture.player)
 
@@ -462,7 +475,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun keepsForcedLoginPendingWhenThePlayerDiesBeforeItSettles() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             fixture.events.register(
                 object : Listener {
                     @EventHandler(priority = EventPriority.MONITOR)
@@ -492,7 +505,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun doesNotReplayAForcedLoginAssignmentCancelledByAnotherPlugin() {
-        ModeFixture(GameMode.ADVENTURE).use { fixture ->
+        ModeFixture(GameMode.ADVENTURE).runCase { fixture ->
             val saved = fixture.records.saved
             fixture.events.register(
                 object : Listener {
@@ -517,7 +530,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun retainsAppliedJournalWhenTheSourceSnapshotCannotBeRestored() {
-        ModeFixture(GameMode.CREATIVE).use { fixture ->
+        ModeFixture(GameMode.CREATIVE).runCase { fixture ->
             val target =
                 emptySnapshot().copy(
                     selectedSlot = INITIAL_SLOT,
@@ -546,7 +559,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun lateNeighborCancellationRestoresTheRecordAndLeavesTheLiveProfileUntouched() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val original = fixture.records.saved
             val neighbor =
                 object : Listener {
@@ -573,7 +586,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun delaysWorldFallbackWhileProtectedRespawnIsRestoringExperience() {
-        ModeFixture(GameMode.CREATIVE).use { fixture ->
+        ModeFixture(GameMode.CREATIVE).runCase { fixture ->
             val saved = fixture.records.saved
             fixture.protectedDeath = true
 
@@ -596,7 +609,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun replaysForcedLoginOnlyAfterAnOrdinaryDeathResetsExperience() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val saved = fixture.records.saved
             fixture.dead = true
             fixture.disconnect()
@@ -620,7 +633,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun recoversTheExperienceOfAnAliveLoginSavedBeforePostRespawn() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             fixture.disconnect()
             fixture.resetOnRespawn()
             fixture.protectedDeath = true
@@ -639,7 +652,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun preservesCorruptProtectedDeathExperienceInQuarantine() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val saved = fixture.records.saved
             fixture.disconnect()
             fixture.protectedDeath = true
@@ -656,7 +669,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun worldFallbackUsesRegularProfileTransitionWithoutTheSurvivalGrant() {
-        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.SURVIVAL).runCase { fixture ->
             assertFalse(fixture.changeMode(GameMode.SURVIVAL, Cause.COMMAND))
             assertEquals(GameMode.CREATIVE, fixture.mode)
             assertEquals(1, fixture.records.writes)
@@ -683,7 +696,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun refusesCreativeInARestrictedWorldBeforeWritingTheJournal() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val original = fixture.records.saved
             fixture.enterRestrictedWorld()
 
@@ -697,7 +710,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun enforcesRestrictedWorldAfterCancelledTransitionSettles() {
-        ModeFixture(GameMode.CREATIVE).use { fixture ->
+        ModeFixture(GameMode.CREATIVE).runCase { fixture ->
             fixture.events.register(
                 object : Listener {
                     @EventHandler(priority = EventPriority.MONITOR)
@@ -728,7 +741,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun cancelledWorldFallbackSettlesWithoutSchedulingAnotherFallback() {
-        ModeFixture(GameMode.CREATIVE).use { fixture ->
+        ModeFixture(GameMode.CREATIVE).runCase { fixture ->
             val original = fixture.records.saved
             fixture.events.register(
                 object : Listener {
@@ -754,7 +767,7 @@ internal class ProfileModeListenerTest {
 
     @Test
     fun retainsPreparedJournalWhenEffectsRemainAfterRemoval() {
-        ModeFixture(GameMode.SURVIVAL).use { fixture ->
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             fixture.reportEffectsAfterRemoval = true
             assertTrue(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
             val prepared = checkNotNull(fixture.records.saved)
@@ -783,8 +796,8 @@ internal class ProfileModeListenerTest {
         deniedMode: PlayerMode? = null,
         val denied: MutableSet<PlayerMode> = mutableSetOf<PlayerMode>().apply { deniedMode?.let(::add) },
         initialWorld: String = "ordinary",
-        joinImmediately: Boolean = true,
-    ) : AutoCloseable {
+        private val joinImmediately: Boolean = true,
+    ) {
         val records = MemoryProfiles()
         val events = TestProfileEvents()
         val replies = mutableListOf<Component>()
@@ -876,9 +889,20 @@ internal class ProfileModeListenerTest {
                 }
             }
 
-        private val modes: ProfileModeListener
+        private val modes by lazy { createListener() }
 
-        init {
+        fun runCase(scenario: (ModeFixture) -> Unit) {
+            events.use {
+                events.register(modes)
+                if (joinImmediately) {
+                    rejoin()
+                }
+
+                scenario(this)
+            }
+        }
+
+        private fun createListener(): ProfileModeListener {
             val settings =
                 object : PluginSettings {
                     override val current =
@@ -904,13 +928,8 @@ internal class ProfileModeListenerTest {
                 )
             PlayerMode.entries.map(ProfilePermissions::forMode).forEach(access::register)
 
-            modes =
-                ProfileModeListener(profiles, settings, access, messages(), logger, inventoryUses) { _, task ->
-                    queue.addLast(task)
-                }
-            events.register(modes)
-            if (joinImmediately) {
-                rejoin()
+            return ProfileModeListener(profiles, settings, access, messages(), logger, inventoryUses) { _, task ->
+                queue.addLast(task)
             }
         }
 
@@ -962,10 +981,6 @@ internal class ProfileModeListenerTest {
         fun hasScheduledTransition(): Boolean = queue.isNotEmpty()
 
         fun state(): ProfileState = profiles.state(playerId)
-
-        override fun close() {
-            events.close()
-        }
 
         // A server test exercises the actual removal veto. This fixture models the effect check after removal
         // without initializing Paper's potion registry. The remaining effect is only checked for presence.
@@ -1046,52 +1061,3 @@ internal class ProfileModeListenerTest {
         }
     }
 }
-
-internal class TestProfileEvents : AutoCloseable {
-    private val plugin = proxy(Plugin::class.java) { method, _ -> error("Unexpected plugin call: $method") }
-    private val listeners = mutableListOf<Listener>()
-
-    fun register(listener: Listener) {
-        listeners += listener
-        for (method in listener.javaClass.methods) {
-            val handler = method.getAnnotation(EventHandler::class.java) ?: continue
-            val eventType = method.parameterTypes.single().asSubclass(Event::class.java)
-            val handlers = eventType.getMethod("getHandlerList").invoke(null) as HandlerList
-            handlers.register(
-                RegisteredListener(
-                    listener,
-                    EventExecutor.create(method, eventType),
-                    handler.priority,
-                    plugin,
-                    handler.ignoreCancelled,
-                ),
-            )
-        }
-    }
-
-    fun dispatch(event: Event) {
-        for (registration in event.handlers.registeredListeners) {
-            if (registration.plugin === plugin) {
-                registration.callEvent(event)
-            }
-        }
-    }
-
-    override fun close() {
-        listeners.forEach(HandlerList::unregisterAll)
-    }
-}
-
-private fun <T> proxy(
-    type: Class<T>,
-    call: (String, Array<out Any?>) -> Any?,
-): T =
-    type.cast(
-        Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { instance, method, args ->
-            when (method.name) {
-                "hashCode" -> System.identityHashCode(instance)
-                "equals" -> instance === args?.single()
-                else -> call(method.name, args ?: emptyArray())
-            }
-        },
-    )
