@@ -35,7 +35,6 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
@@ -52,7 +51,6 @@ import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
-import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.context.playerMode
@@ -916,16 +914,12 @@ internal class ProfileModeListenerTest {
                             """.trimIndent(),
                         )
                 }
+            val permissions = PlayerMode.entries.map(ProfilePermissions::forMode).associateBy { it.node }
             val access =
                 PaperAccess(
                     PermissionProvider { _, node -> denied.none { ProfilePermissions.forMode(it).node == node } },
-                    object : PermissionRegistrar {
-                        override fun register(action: ActionPermission) = Unit
-
-                        override fun unregister(permissionNode: String) = Unit
-                    },
+                    permissions::get,
                 )
-            PlayerMode.entries.map(ProfilePermissions::forMode).forEach(access::register)
 
             return ProfileModeListener(profiles, settings, access, messages(), logger, inventoryUses) { _, task ->
                 queue.addLast(task)

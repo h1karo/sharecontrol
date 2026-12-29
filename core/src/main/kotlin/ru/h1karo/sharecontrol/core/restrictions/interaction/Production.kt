@@ -5,8 +5,8 @@ package ru.h1karo.sharecontrol.core.restrictions.interaction
 
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.access.ActionPermission
-import ru.h1karo.sharecontrol.core.access.PermissionDefault
-import ru.h1karo.sharecontrol.core.access.PermissionSender
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility

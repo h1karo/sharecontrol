@@ -9,8 +9,8 @@ import com.google.inject.multibindings.ProvidesIntoMap
 import com.google.inject.multibindings.StringMapKey
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.core.access.ActionPermission
-import ru.h1karo.sharecontrol.core.access.PermissionDefault
-import ru.h1karo.sharecontrol.core.access.PermissionSender
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 import ru.h1karo.sharecontrol.messages.MessageDomain
 
 internal class BlockMarkCommandsModule : AbstractModule() {

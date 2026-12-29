@@ -8,8 +8,10 @@ import com.google.inject.Provides
 import com.google.inject.Singleton
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.messages.LocaleMaintenance
+import ru.h1karo.sharecontrol.messages.LocaleStartupCompletion
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
+import ru.h1karo.sharecontrol.runtime.StartupCompletion
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 
@@ -32,6 +34,12 @@ internal class ConfigurationModule : AbstractModule() {
         plugin: JavaPlugin,
         catalogs: MessageCatalogStore,
     ): PaperConfiguration = PaperConfiguration(plugin.dataFolder.toPath(), plugin.logger, catalogs)
+
+    @Provides
+    fun provideStartupCompletion(
+        plugin: JavaPlugin,
+        maintenance: LocaleMaintenance,
+    ): StartupCompletion = LocaleStartupCompletion(maintenance, plugin.logger)
 
     @Provides
     @Singleton

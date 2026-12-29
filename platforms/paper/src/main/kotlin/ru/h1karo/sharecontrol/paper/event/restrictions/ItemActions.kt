@@ -69,8 +69,8 @@ internal class ItemActions
             // Paper still runs block interaction when only item use is denied.
             val fallback = items.map(::itemAction).toSet() - actions
             val silent = actions.isNotEmpty() || (fallback.isNotEmpty() && block?.opensMenu() == true)
-            if (event.useItemInHand() != denied && !fallback.all { guard.allowed(player, it, silent) }) {
-                event.setUseItemInHand(denied)
+            if (event.useItemInHand() != denied) {
+                checkFallback(event, player, fallback, silent)
             }
 
             if (event.useItemInHand() != denied && target != null && !origins.canUseOn(target, items)) {
@@ -78,11 +78,35 @@ internal class ItemActions
             }
         }
 
+        private fun checkFallback(
+            event: PlayerInteractEvent,
+            player: Player,
+            fallback: Set<ProductionAction>,
+            silent: Boolean,
+        ) {
+            for (action in fallback) {
+                val allowed = guard.allowed(player, action, silent)
+                if (!allowed) {
+                    event.setUseItemInHand(Event.Result.DENY)
+                    return
+                }
+            }
+        }
+
         private fun allowBlock(
             player: Player,
             block: Block,
             actions: Set<ProductionAction>,
-        ): Boolean = actions.all { guard.allowed(player, it) } && origins.ordinary(block)
+        ): Boolean {
+            for (action in actions) {
+                val allowed = guard.allowed(player, action)
+                if (!allowed) {
+                    return false
+                }
+            }
+
+            return origins.ordinary(block)
+        }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun fill(event: PlayerBucketFillEvent) {

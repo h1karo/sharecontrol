@@ -54,7 +54,7 @@ internal class CommandAuthorizerTest {
     ) : CommandContext {
         val events = mutableListOf<Any>()
 
-        override fun hasPermission(permission: String): Boolean {
+        override fun checkPermissionAndReportFailure(permission: String): Boolean {
             events += "permission:$permission"
             return granted
         }

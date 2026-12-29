@@ -128,7 +128,7 @@ internal class BlockOriginListener(
         val materialKey = event.blockPlaced.type.key.key
         val permission =
             if (mode == PlayerMode.CREATIVE) {
-                access.check(event.player, BlockPermissions.PLACE)
+                access.checkAndReportFailure(event.player, BlockPermissions.PLACE)
             } else {
                 ActionAccessResult.Allowed
             }

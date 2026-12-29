@@ -30,5 +30,5 @@ interface UpdatePlatform {
         refresh: () -> Unit,
     ): AutoCloseable
 
-    fun onJoin(notice: (hasPermission: (String) -> Boolean) -> Message?): AutoCloseable
+    fun onJoin(notice: (checkPermission: (String) -> Boolean) -> Message?): AutoCloseable
 }

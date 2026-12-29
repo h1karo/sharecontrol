@@ -22,7 +22,6 @@ import ru.h1karo.sharecontrol.messages.LocaleSettings;
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.paper.PaperRootCommand;
-import ru.h1karo.sharecontrol.paper.access.BukkitPermissionRegistrar;
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;
 import ru.h1karo.sharecontrol.paper.blocks.PaperBlockMarks;
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockChanges;
@@ -51,8 +50,7 @@ final class InspectProbe {
         var messages = new MessageService(() -> snapshot);
         var pending = new PendingBlockChanges(() -> plugin);
         var marks = new PaperBlockMarks(plugin, Bukkit.getServer(), pending);
-        var access = new PaperAccess((sender, node) -> sender.hasPermission(node),
-            new BukkitPermissionRegistrar(Bukkit.getPluginManager()));
+        var access = new PaperAccess((sender, node) -> sender.hasPermission(node), node -> null);
         var commands = new BlockMarkCommands(marks, settings, pending, new CommandAuthorizer(), plugin);
         var root = new RootCommand(Map.of("inspect", commands.branch(BlockMarkCommand.INSPECT)));
         var command = new PaperRootCommand(plugin, root, access, messages, () -> plugin.isEnabled());
@@ -109,7 +107,6 @@ final class InspectProbe {
             }
         } finally {
             pending.close();
-            access.close();
         }
     }
 }

@@ -158,7 +158,7 @@ internal class ProfileModeListener(
             ModeAdmission(
                 world = WorldId(world.uid),
                 requested = requested,
-                permission = access.check(player, ProfilePermissions.forMode(requested)),
+                permission = access.checkAndReportFailure(player, ProfilePermissions.forMode(requested)),
                 creativeAllowed = creativeAllowed,
                 forceSurvival = forceSurvival,
             )
@@ -282,14 +282,37 @@ private class LoginAdmission(
     ) {
         val current = player.gameMode
         val unavailable = player.isDead || profiles.state(player.uniqueId).pendingOrQuarantined
-        if (unavailable || allowed(player, current)) {
+        if (unavailable) {
             return
         }
 
-        val fallback = loginFallbacks.firstOrNull { it != current && allowed(player, it) }
+        val admission = checkMode(player, current)
+        if (admission == ActionAccessResult.Allowed) {
+            return
+        }
+
+        val fallback = selectFallback(player, current)
         if (fallback == null || !applyLoginMode(player, fallback)) {
             refuse(player)
         }
+    }
+
+    private fun selectFallback(
+        player: Player,
+        current: GameMode,
+    ): GameMode? {
+        for (mode in loginFallbacks) {
+            if (mode == current) {
+                continue
+            }
+
+            val result = checkMode(player, mode)
+            if (result == ActionAccessResult.Allowed) {
+                return mode
+            }
+        }
+
+        return null
     }
 
     private fun refuse(player: Player) {
@@ -304,10 +327,10 @@ private class LoginAdmission(
         player.kick(messages.resolve(denial, player.messageLocale()).component())
     }
 
-    private fun allowed(
+    private fun checkMode(
         player: Player,
         mode: GameMode,
-    ): Boolean = access.check(player, ProfilePermissions.forMode(mode.playerMode())) == ActionAccessResult.Allowed
+    ): ActionAccessResult = access.checkAndReportFailure(player, ProfilePermissions.forMode(mode.playerMode()))
 }
 
 private val loginFallbacks = listOf(GameMode.SURVIVAL, GameMode.ADVENTURE, GameMode.SPECTATOR)

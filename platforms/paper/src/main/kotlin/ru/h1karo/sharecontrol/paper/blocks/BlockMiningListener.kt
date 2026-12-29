@@ -117,7 +117,8 @@ internal class BlockMiningListener(
         val protectedMark = snapshot.creativeAdmissionEnabled && mark is BlockMarkReadResult.Marked
         val bypass =
             if (protectedMark) {
-                access.check(event.player, BlockPermissions.BYPASS_PROTECTION) == ActionAccessResult.Allowed
+                val result = access.checkAndReportFailure(event.player, BlockPermissions.BYPASS_PROTECTION)
+                result == ActionAccessResult.Allowed
             } else {
                 false
             }

@@ -9,8 +9,8 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.core.access.AccessDenialReason
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied.AccessDenialReason
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.inventory.EffectSnapshot
 import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot

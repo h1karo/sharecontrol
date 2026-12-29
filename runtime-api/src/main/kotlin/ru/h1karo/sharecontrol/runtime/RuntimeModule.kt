@@ -5,7 +5,6 @@ package ru.h1karo.sharecontrol.runtime
 
 import com.google.inject.AbstractModule
 import com.google.inject.Binder
-import com.google.inject.Provider
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
@@ -29,8 +28,3 @@ fun Binder.bindLifecycle(
     val registrations = Multibinder.newSetBinder(this, LifecycleRegistration::class.java)
     registrations.addBinding().toInstance(LifecycleRegistration(stage, getProvider(componentType)))
 }
-
-internal class LifecycleRegistration(
-    val stage: StartupStage,
-    val provider: Provider<out LifecycleComponent>,
-)

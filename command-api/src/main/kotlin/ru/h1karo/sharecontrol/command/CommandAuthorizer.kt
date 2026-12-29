@@ -13,7 +13,8 @@ class CommandAuthorizer {
         denial: Message,
         operation: () -> T,
     ): Result<T> {
-        if (!context.hasPermission(permission)) {
+        val granted = context.checkPermissionAndReportFailure(permission)
+        if (!granted) {
             context.reply(denial.copy(cause = Message.Cause.PERMISSION_DENIAL, channel = Message.Channel.CHAT))
             return Result.Denied
         }

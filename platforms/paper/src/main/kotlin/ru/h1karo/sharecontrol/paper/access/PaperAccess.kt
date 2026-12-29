@@ -9,76 +9,98 @@ import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.command.ProxiedCommandSender
 import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.entity.Player
-import ru.h1karo.sharecontrol.core.access.AccessDenialReason
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied.AccessDenialReason
 import ru.h1karo.sharecontrol.core.access.ActionPermission
-import ru.h1karo.sharecontrol.core.access.PermissionSender
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 
 /** Resolves feature-contributed action grants using Paper's sender permissions. */
 class PaperAccess(
     private val permissionProvider: PermissionProvider,
-    private val permissionRegistrar: PermissionRegistrar,
-) : AutoCloseable {
-    private val registeredActions = mutableMapOf<String, ActionPermission>()
+    private val findAction: (String) -> ActionPermission?,
+    private val reportProviderFailure: (String, RuntimeException) -> Unit,
+) {
+    constructor(
+        permissionProvider: PermissionProvider,
+        findAction: (String) -> ActionPermission?,
+    ) : this(permissionProvider, findAction, { _, _ -> })
 
-    /** Registers an action once during plugin setup. Duplicate permission nodes are rejected. */
-    fun register(action: ActionPermission) {
-        require(action.node !in registeredActions) {
-            "Permission action '${action.node}' is already registered"
-        }
-
-        permissionRegistrar.register(action)
-        registeredActions[action.node] = action
-    }
-
-    /** Releases only the registration owned by this feature. */
-    fun unregister(action: ActionPermission) {
-        if (registeredActions[action.node] === action) {
-            permissionRegistrar.unregister(action.node)
-            registeredActions.remove(action.node)
-        }
-    }
+    private var providerFailureReported = false
 
     /** Checks a registered action and denies it when the permission provider fails. */
     fun check(
         sender: CommandSender,
         action: ActionPermission,
     ): ActionAccessResult =
-        when {
-            registeredActions[action.node] != action -> Denied(AccessDenialReason.ACTION_NOT_REGISTERED)
-            sender.permissionSenderKind() !in action.allowedSenders -> Denied(AccessDenialReason.SENDER_NOT_ALLOWED)
-            else -> resolvePermission(sender, action.node)
+        if (findAction(action.node) != action) {
+            Denied(AccessDenialReason.ACTION_NOT_REGISTERED)
+        } else {
+            checkSender(sender, action)
         }
 
     /** Resolves a command permission, including nodes declared only in the plugin descriptor. */
-    fun hasCommandPermission(
+    fun checkCommand(
         sender: CommandSender,
         node: String,
-    ): Boolean {
-        val action = registeredActions[node]
-        val result = if (action == null) resolvePermission(sender, node) else check(sender, action)
-        return result == ActionAccessResult.Allowed
+    ): ActionAccessResult {
+        val action = findAction(node) ?: return resolvePermission(sender, node)
+        return checkSender(sender, action)
     }
 
-    /** Removes permissions created by this service and clears its feature registrations. */
-    override fun close() {
-        registeredActions.keys.forEach(permissionRegistrar::unregister)
-        registeredActions.clear()
+    /** Resolves one gameplay action and reports provider failure before the caller rechecks player state. */
+    fun checkAndReportFailure(
+        sender: CommandSender,
+        action: ActionPermission,
+    ): ActionAccessResult {
+        val result = check(sender, action)
+        reportFailure(action.node, result)
+        return result
     }
 
+    /** Reports only the first provider failure of this enablement. Ordinary denials stay silent. */
+    @Suppress("TooGenericExceptionCaught")
+    fun reportFailure(
+        node: String,
+        result: ActionAccessResult,
+    ) {
+        val failure = (result as? Denied)?.cause ?: return
+        if (providerFailureReported) {
+            return
+        }
+
+        providerFailureReported = true
+        try {
+            reportProviderFailure(node, failure)
+        } catch (diagnostic: RuntimeException) {
+            // A broken logging handler must not prevent the caller from denying the action.
+            if (diagnostic !== failure) {
+                failure.addSuppressed(diagnostic)
+            }
+        }
+    }
+
+    private fun checkSender(
+        sender: CommandSender,
+        action: ActionPermission,
+    ): ActionAccessResult =
+        if (sender.permissionSenderKind() !in action.allowedSenders) {
+            Denied(AccessDenialReason.SENDER_NOT_ALLOWED)
+        } else {
+            resolvePermission(sender, action.node)
+        }
+
+    // A third-party provider can fail with any runtime exception. All such failures must deny access.
+    @Suppress("TooGenericExceptionCaught")
     private fun resolvePermission(
         sender: CommandSender,
         node: String,
     ): ActionAccessResult =
         try {
-            if (permissionProvider.hasPermission(sender, node)) {
-                ActionAccessResult.Allowed
-            } else {
-                Denied(AccessDenialReason.PERMISSION_NOT_GRANTED)
-            }
-        } catch (_: RuntimeException) {
-            Denied(AccessDenialReason.PROVIDER_FAILURE)
+            val granted = permissionProvider.hasPermission(sender, node)
+            if (granted) ActionAccessResult.Allowed else Denied(AccessDenialReason.PERMISSION_NOT_GRANTED)
+        } catch (failure: RuntimeException) {
+            Denied(AccessDenialReason.PROVIDER_FAILURE, failure)
         }
 
     private fun CommandSender.permissionSenderKind(): PermissionSender =

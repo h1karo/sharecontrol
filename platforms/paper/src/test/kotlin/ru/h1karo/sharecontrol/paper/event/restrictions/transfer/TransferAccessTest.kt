@@ -8,7 +8,6 @@ import org.bukkit.World
 import org.bukkit.entity.Player
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
@@ -19,7 +18,6 @@ import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferGrant
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
-import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import java.lang.reflect.Proxy
@@ -86,8 +84,8 @@ internal class TransferAccessTest {
                     )
             }
         val profiles = ProfileAccess { if (it == player.uniqueId) state else ready }
-        val permissions = PaperAccess(provider, LocalPermissions())
-        TransferGrant.entries.forEach { permissions.register(it.permission) }
+        val actions = TransferGrant.entries.map { it.permission }.associateBy { it.node }
+        val permissions = PaperAccess(provider, actions::get)
         return TransferAccess(profiles, settings, permissions)
     }
 
@@ -123,10 +121,4 @@ internal class TransferAccessTest {
                 }
             },
         )
-
-    private class LocalPermissions : PermissionRegistrar {
-        override fun register(action: ActionPermission) = Unit
-
-        override fun unregister(permissionNode: String) = Unit
-    }
 }

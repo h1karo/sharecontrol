@@ -36,7 +36,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.command.CommandAuthorizer;
 import ru.h1karo.sharecontrol.command.CommandContext;
 import ru.h1karo.sharecontrol.command.RootCommand;
-import ru.h1karo.sharecontrol.core.access.ActionPermission;
 import ru.h1karo.sharecontrol.messages.LocaleApprovalScope;
 import ru.h1karo.sharecontrol.messages.LocaleMaintenance;
 import ru.h1karo.sharecontrol.messages.LocaleReportLine;
@@ -50,7 +49,6 @@ import ru.h1karo.sharecontrol.paper.PaperBuildCompatibility;
 import ru.h1karo.sharecontrol.paper.PaperRootCommand;
 import ru.h1karo.sharecontrol.paper.ShareControlPlugin;
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;
-import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar;
 import ru.h1karo.sharecontrol.updates.GitHubReleaseClient;
 import ru.h1karo.sharecontrol.updates.Artifact;
 import ru.h1karo.sharecontrol.updates.PlatformVersion;
@@ -406,10 +404,7 @@ public final class MessagesProbe extends JavaPlugin {
             context.set(ctx);
             return true;
         }));
-        var access = new PaperAccess((sender, node) -> sender.hasPermission(node), new PermissionRegistrar() {
-            @Override public void register(ActionPermission action) {}
-            @Override public void unregister(String node) {}
-        });
+        var access = new PaperAccess((sender, node) -> sender.hasPermission(node), node -> null);
         var command = new PaperRootCommand(this, rootCommand, access, messages, active::get);
         command.execute(stack, new String[] { "probe" });
         need(context.get() != null, "Paper command captured context");
@@ -533,7 +528,7 @@ public final class MessagesProbe extends JavaPlugin {
         var permitted = new AtomicBoolean(false);
         var replies = new ArrayList<Message>();
         var context = new CommandContext() {
-            @Override public boolean hasPermission(String permission) {
+            @Override public boolean checkPermissionAndReportFailure(String permission) {
                 return permitted.get() && permission.equals("sharecontrol.command.update-check");
             }
             @Override public void reply(Message message) { replies.add(message); }

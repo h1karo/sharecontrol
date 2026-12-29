@@ -6,16 +6,20 @@ package ru.h1karo.sharecontrol.core.access
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 
 internal class ActionPermissionTest {
     @Test
     fun featureActionRetainsItsDefaultAndAllowedSenderKinds() {
+        val senders = mutableSetOf(PermissionSender.PLAYER)
         val action =
             ActionPermission(
                 node = "sharecontrol.example.action",
                 default = PermissionDefault.OPERATORS,
-                allowedSenders = setOf(PermissionSender.PLAYER),
+                allowedSenders = senders,
             )
+        senders.clear()
 
         assertEquals("sharecontrol.example.action", action.node)
         assertEquals(PermissionDefault.OPERATORS, action.default)
