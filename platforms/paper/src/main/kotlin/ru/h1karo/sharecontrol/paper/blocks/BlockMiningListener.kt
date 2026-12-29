@@ -19,10 +19,10 @@ import ru.h1karo.sharecontrol.core.blocks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
 import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
-import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
@@ -113,9 +113,10 @@ internal class BlockMiningListener(
     ): BlockBreakResult {
         val snapshot = settings.current
         val rules = snapshot.resolve(event.block.world.name)
-        val mode = PlayerMode.valueOf(event.player.gameMode.name)
+        val mode = event.player.gameMode.playerMode()
+        val protectedMark = snapshot.creativeAdmissionEnabled && mark is BlockMarkReadResult.Marked
         val bypass =
-            if (snapshot.creativeAdmissionEnabled && mark is BlockMarkReadResult.Marked) {
+            if (protectedMark) {
                 val result = access.checkAndReportFailure(event.player, BlockPermissions.BYPASS_PROTECTION)
                 result == ActionAccessResult.Allowed
             } else {

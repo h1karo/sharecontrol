@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readAdapters } from '../../../scripts/release/adapters.mjs';
 import { candidateVersion, qualificationLine, readSource, verifyDownloads, workflow } from './candidate.mjs';
-import { githubRepository, prepareDownloadedArtifacts, publishPreparedRelease } from './publish.mjs';
+import { prepareDownloadedArtifacts } from './downloads.mjs';
+import { githubRepository, publishPreparedRelease } from './publish.mjs';
 import { configuration, parseQualification, verifyAnnotation, verifyQualification } from './qualification.mjs';
 
 const repository = 'h1karo/sharecontrol';
@@ -96,7 +97,11 @@ async function recheck(github, context, selection) {
 
 async function checkFiles(directory, source, version) {
     await verifyDownloads(directory, source, source.commit, version);
-    return prepareDownloadedArtifacts(await readAdapters(), directory, version, { requireManifest: true });
+    const { assets, artifacts, missing } = await prepareDownloadedArtifacts(await readAdapters(), directory, version, { requireManifest: true });
+    for (const [name, bytes] of missing) {
+        await writeFile(join(directory, name), bytes, { flag: 'wx' });
+    }
+    return { assets, artifacts };
 }
 
 export async function summarize(github, context, core, selection, directory = 'verified') {
@@ -170,8 +175,7 @@ async function verifiedPromotion(github, context, selection, directory) {
     const { source } = selection;
     const { commit } = source;
     const { text, message } = acceptedReport(process.env.SHARECONTROL_QUALIFICATION_B64, selection, version);
-    const expected = await checkFiles(directory, source, version);
-    const { artifacts } = JSON.parse(await readFile(join(directory, 'sharecontrol-release.json'), 'utf8'));
+    const { assets: expected, artifacts } = await checkFiles(directory, source, version);
     verifyQualification(text, commit, version, artifacts);
     await recheck(github, context, selection);
     const existing = await checkTarget(github, context, selection, message, selection.stableObject, true);

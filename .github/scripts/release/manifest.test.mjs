@@ -1,28 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { jar, paper, sampleEvidence, writeRehearsal } from './fixtures/rehearsal.mjs';
 import { prepareManifest, verifiedArtifact } from './manifest.mjs';
 
 const fixture = JSON.parse(await readFile(new URL(
     '../../../updates/src/test/resources/ru/h1karo/sharecontrol/updates/manifest-1.2.3.json', import.meta.url,
 )));
-const artifact = fixture.artifacts[0];
-const paper = {
-    id: 'paper',
-    jar: 'ShareControl-Paper26.3.jar',
-    java: 25,
-    minimumJava: 25,
-    versions: ['26.3'],
-};
-const evidence = {
-    version: fixture.version, file: artifact.file, sha256: artifact.sha256,
-    testedEnvironments: artifact.testedEnvironments,
-};
-const jar = Buffer.from('sample');
+const evidence = sampleEvidence(fixture.version);
 const verifiedPaper = verifiedArtifact('1.2.3', paper, evidence, jar);
 
 test('sample bytes reproduce the production client fixture', () => {
@@ -41,24 +29,14 @@ test('synthetic manifest rehearsal uses its fixed adapter catalog when live cove
     const directory = await mkdtemp(join(tmpdir(), 'sharecontrol-manifest-'));
     t.after(() => rm(directory, { recursive: true, force: true }));
 
-    const jarPath = join(directory, paper.jar);
-    const evidencePath = join(directory, 'evidence.json');
+    await writeRehearsal(directory, '1.2.3');
     const outputPath = join(directory, 'manifest.json');
-    const futureCatalogPath = join(directory, 'future-adapters.json');
-    const rehearsalCatalogPath = join(directory, 'rehearsal-adapters.json');
-    const manifestScript = fileURLToPath(new URL('./manifest.mjs', import.meta.url));
-
-    await writeFile(jarPath, jar);
-    await writeFile(evidencePath, JSON.stringify(evidence));
-    await writeFile(futureCatalogPath, JSON.stringify([{ ...paper, versions: ['26.3', '26.4'] }]));
-    await writeFile(rehearsalCatalogPath, JSON.stringify([paper]));
-
-    assert.throws(() => execFileSync(process.execPath, [
-        manifestScript, '1.2.3', evidencePath, jarPath, outputPath, '--catalog', futureCatalogPath,
-    ], { stdio: 'ignore' }));
-    execFileSync(process.execPath, [
-        manifestScript, '1.2.3', evidencePath, jarPath, outputPath, '--catalog', rehearsalCatalogPath,
-    ]);
+    const args = [
+        join(directory, '.github/scripts/release/manifest.mjs'), '1.2.3',
+        join(directory, 'sharecontrol-evidence.json'), join(directory, paper.jar), outputPath,
+    ];
+    assert.throws(() => execFileSync(process.execPath, args, { stdio: 'pipe' }), /Incomplete server verification/);
+    execFileSync(process.execPath, [...args, '--catalog', join(directory, 'adapters.json')]);
 
     assert.deepEqual(JSON.parse(await readFile(outputPath, 'utf8')), fixture);
 });

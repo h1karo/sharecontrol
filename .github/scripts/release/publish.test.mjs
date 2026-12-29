@@ -4,7 +4,8 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { findReleaseId, githubRepository, prepareDownloadedArtifacts, publishById, publishPreparedRelease } from './publish.mjs';
+import { prepareDownloadedArtifacts } from './downloads.mjs';
+import { findReleaseId, githubRepository, publishById, publishPreparedRelease } from './publish.mjs';
 import { prepareManifest, verifiedArtifact } from './manifest.mjs';
 
 const version = '1.2.3';
@@ -88,24 +89,30 @@ const manifestAsset = { name: 'sharecontrol-release.json', bytes: manifest, dige
 const standardAssets = [jarAsset, checksumAsset, manifestAsset];
 const standardUploads = standardAssets.map(({ name }) => `upload ${name}`);
 
-function fakeRepository({ draft, assets = [], body = schemaMarker, remoteCommit = commit } = {}) {
-    let release = draft === undefined ? undefined : { id: 1, tag_name: tag, draft, body };
+function assetResponse(id, asset) {
+    const digest = `sha256:${createHash('sha256').update(asset.bytes).digest('hex')}`;
+    return { id, name: asset.name, state: asset.state, size: asset.bytes.length, digest };
+}
+
+function remoteInventory(assets) {
     const uploaded = new Map();
-    const writes = [];
     let lastId = 0;
 
     function store(asset) {
         uploaded.set(++lastId, { state: 'uploaded', ...asset });
     }
 
-    function assetInfo(id, asset) {
-        const digest = `sha256:${createHash('sha256').update(asset.bytes).digest('hex')}`;
-        return { id, name: asset.name, state: asset.state, size: asset.bytes.length, digest };
-    }
-
     for (const asset of assets) {
         store(asset);
     }
+
+    return { uploaded, store };
+}
+
+function fakeRepository({ draft, assets = [], body = schemaMarker, remoteCommit = commit } = {}) {
+    let release = draft === undefined ? undefined : { id: 1, tag_name: tag, draft, body };
+    const { uploaded, store } = remoteInventory(assets);
+    const writes = [];
 
     const github = {
         async verifyTag(expectedTag, expectedCommit) {
@@ -132,10 +139,10 @@ function fakeRepository({ draft, assets = [], body = schemaMarker, remoteCommit 
         },
         async listAssets(releaseId) {
             assert.equal(releaseId, release.id);
-            return Array.from(uploaded, ([id, asset]) => assetInfo(id, asset));
+            return Array.from(uploaded, ([id, asset]) => assetResponse(id, asset));
         },
         async assetInfo(id) {
-            return assetInfo(id, uploaded.get(id));
+            return assetResponse(id, uploaded.get(id));
         },
         async deleteAsset(id) {
             const { state, size, name } = await github.assetInfo(id);
@@ -172,7 +179,10 @@ async function publishRelease(github, tag, commit, assets = standardAssets) {
 }
 
 async function publishDownloadedRelease(github, adapters, directory, options) {
-    const expected = await prepareDownloadedArtifacts(adapters, directory, version, options);
+    const { assets: expected, missing } = await prepareDownloadedArtifacts(adapters, directory, version, options);
+    for (const [name, bytes] of missing) {
+        await writeFile(join(directory, name), bytes, { flag: 'wx' });
+    }
     const assets = await Promise.all(expected.map(async asset => ({ ...asset, bytes: await readFile(join(directory, asset.name)) })));
     await publishRelease(github, tag, commit, assets);
 }

@@ -9,14 +9,12 @@ import ru.h1karo.sharecontrol.core.profiles.ModeAdmission
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
-import ru.h1karo.sharecontrol.core.profiles.ProfileRead
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
-import ru.h1karo.sharecontrol.core.profiles.ProfileWrite
 import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
-import ru.h1karo.sharecontrol.core.profiles.TransitionPhase
+import ru.h1karo.sharecontrol.paper.context.playerMode
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -31,10 +29,15 @@ internal class ProfileCoordinator(
     private val spectatorRequests = mutableSetOf<Player>()
 
     override fun state(playerId: UUID): ProfileState {
-        val session = sessions[playerId] ?: return ProfileState(null, false, true)
+        val session =
+            sessions[playerId] ?: return ProfileState(null, usableProfile = false, pendingOrQuarantined = true)
         val actual = session.actualMode
         val ready = session.status == Status.READY && session.activeMode == actual && !session.restoringRespawn
-        return ProfileState(actual, ready && actual != ProfileMode.SPECTATOR, !ready)
+        return ProfileState(
+            activeMode = actual,
+            usableProfile = ready && actual != ProfileMode.SPECTATOR,
+            pendingOrQuarantined = !ready,
+        )
     }
 
     /** Consumes the single event emitted by this coordinator's synchronous Spectator request. */
@@ -62,9 +65,9 @@ internal class ProfileCoordinator(
 
             val reconciliation = ProfileReconciliation(session)
             when (val read = session.read()) {
-                ProfileRead.Missing -> reconciliation.bootstrap()
-                is ProfileRead.Valid -> reconciliation.join(read.record)
-                ProfileRead.Quarantined -> session.restrict(markerSaved = true)
+                PlayerProfiles.Read.Missing -> reconciliation.bootstrap()
+                is PlayerProfiles.Read.Valid -> reconciliation.join(read.record)
+                PlayerProfiles.Read.Quarantined -> session.restrict(markerSaved = true)
                 else -> session.quarantine("read result ${read.javaClass.simpleName}")
             }
         }
@@ -128,7 +131,7 @@ internal class ProfileCoordinator(
         session.status = Status.RECONCILING
         session.runOrQuarantine(Unit) {
             val read = session.read()
-            if (read is ProfileRead.Valid && read.record.transition != null) {
+            if (read is PlayerProfiles.Read.Valid && read.record.transition != null) {
                 ProfileReconciliation(session).reconcile(read.record, currentAttempt = true)
             } else {
                 session.quarantine("could not read pending transition")
@@ -140,7 +143,7 @@ internal class ProfileCoordinator(
         session: ProfileSession,
         requested: ProfileMode,
     ): TransitionOutcome {
-        val record = (session.read() as? ProfileRead.Valid)?.record
+        val record = (session.read() as? PlayerProfiles.Read.Valid)?.record
         val actual = session.actualMode
         val requiresRecovery = record?.transition != null || record?.quarantine != null
         return when {
@@ -201,9 +204,8 @@ private class ProfileReconciliation(
     private val live = session.live
 
     fun join(record: ProfileRecord) {
-        if (session.restoringRespawn && record.quarantine == null &&
-            session.actualMode == record.transition?.target
-        ) {
+        val restoring = session.restoringRespawn && record.quarantine == null
+        if (restoring && session.actualMode == record.transition?.target) {
             session.status = Status.PENDING
         } else {
             reconcile(record, currentAttempt = false)
@@ -266,7 +268,7 @@ private class ProfileReconciliation(
         transition: ProfileTransition,
         currentAttempt: Boolean,
     ) {
-        val prepared = transition.phase == TransitionPhase.PREPARED
+        val prepared = transition.phase == ProfileTransition.Phase.PREPARED
         val source = transition.sourceSnapshot
         if (!prepared || (!currentAttempt && !live.matches(source, live.decode(source)))) {
             session.quarantine("source conflicts with transition ${transition.description()}")
@@ -284,7 +286,7 @@ private class ProfileReconciliation(
     ) {
         val target = transition.targetSnapshot
         val targetItems = live.decode(target)
-        val prepared = transition.phase == TransitionPhase.PREPARED
+        val prepared = transition.phase == ProfileTransition.Phase.PREPARED
         if (prepared) {
             if (!prepareApplication(transition)) {
                 return
@@ -315,6 +317,7 @@ private class ProfileReconciliation(
         if (transition.source != ProfileMode.SPECTATOR) {
             live.clearEffects()
         }
+
         if (session.deferUntilRespawn()) {
             return false
         }
@@ -325,8 +328,12 @@ private class ProfileReconciliation(
             session.quarantine("effect removal changed data during transition ${transition.description()}")
         }
 
-        return confirmed && confirmEffectsCleared(transition) &&
-            session.write(record.copy(transition = transition.copy(phase = TransitionPhase.APPLIED)))
+        return if (confirmed && confirmEffectsCleared(transition)) {
+            val applied = transition.copy(phase = ProfileTransition.Phase.APPLIED)
+            session.write(record.copy(transition = applied))
+        } else {
+            false
+        }
     }
 
     private fun confirmEffectsCleared(transition: ProfileTransition): Boolean {
@@ -377,7 +384,7 @@ private class ProfileSession(
 ) {
     val live = LiveProfile(player)
     val actualMode: ProfileMode
-        get() = player.gameMode.profileMode()
+        get() = player.gameMode.playerMode()
 
     var status = Status.RECONCILING
     var activeMode: ProfileMode? = null
@@ -388,12 +395,15 @@ private class ProfileSession(
         get() = respawning || player.hasProtectedProfileDeath()
 
     fun deferUntilRespawn(): Boolean {
-        if (!restoringRespawn) return false
+        if (!restoringRespawn) {
+            return false
+        }
+
         status = Status.PENDING
         return true
     }
 
-    fun read(): ProfileRead = records.read(player.uniqueId)
+    fun read(): PlayerProfiles.Read = records.read(player.uniqueId)
 
     fun ready(mode: ProfileMode) {
         activeMode = mode
@@ -406,13 +416,13 @@ private class ProfileSession(
         }
 
         val result = records.write(player.uniqueId, record)
-        if (result != ProfileWrite.WRITTEN) {
+        if (result != PlayerProfiles.Write.WRITTEN) {
             val generation = record.transition?.generation ?: record.generation
             val phase = record.transition?.phase ?: "completed"
             quarantine("write failed at $generation / $phase ($result)")
         }
 
-        return result == ProfileWrite.WRITTEN
+        return result == PlayerProfiles.Write.WRITTEN
     }
 
     // Paper inventory, codec and holder operations can throw different runtime exceptions.
@@ -436,7 +446,7 @@ private class ProfileSession(
             status = Status.QUARANTINED
             val playerId = player.uniqueId
             logger.log(Level.WARNING, "Player profile $playerId quarantined: $reason.", failure)
-            restrict(markerSaved = records.quarantine(playerId) == ProfileWrite.WRITTEN)
+            restrict(markerSaved = records.quarantine(playerId) == PlayerProfiles.Write.WRITTEN)
         }
 
         return TransitionOutcome.QUARANTINED

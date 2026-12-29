@@ -12,6 +12,9 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied.AccessDenialReason
 import ru.h1karo.sharecontrol.core.context.WorldId
+import ru.h1karo.sharecontrol.core.profiles.inventory.EffectSnapshot
+import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
+import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
 import java.util.UUID
 
 internal class ProfileRulesTest {
@@ -40,7 +43,7 @@ internal class ProfileRulesTest {
                 assertEquals(initial.inactive, pending.inactive)
                 assertEquals(snapshot, transition.sourceSnapshot)
                 assertEquals(empty, transition.targetSnapshot)
-                assertEquals(TransitionPhase.PREPARED, transition.phase)
+                assertEquals(ProfileTransition.Phase.PREPARED, transition.phase)
 
                 val complete = ProfileRules.complete(pending, transition)
                 assertEquals(target, complete.activeMode)

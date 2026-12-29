@@ -13,7 +13,7 @@ import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
-import ru.h1karo.sharecontrol.paper.event.profiles.profileMode
+import ru.h1karo.sharecontrol.paper.context.playerMode
 
 internal class TransferAccess
     @Inject
@@ -69,7 +69,7 @@ internal class TransferAccess
             }
 
             val usable = state.usableProfile || viewing
-            return usable && state.activeMode == player.gameMode.profileMode() && admits(player, state)
+            return usable && state.activeMode == player.gameMode.playerMode() && admits(player, state)
         }
 
         private fun admits(

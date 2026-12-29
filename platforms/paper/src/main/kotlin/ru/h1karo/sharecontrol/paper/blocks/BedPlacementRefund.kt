@@ -12,8 +12,8 @@ import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
-import ru.h1karo.sharecontrol.core.profiles.ItemData
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
+import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
 import java.util.UUID
@@ -137,6 +137,7 @@ internal class PlacementItemUses(
         if (owner != null) {
             inventoryUses.beginPlacement(player)
         }
+
         if (receiver?.type == Material.WHITE_BED) {
             interactions[player.uniqueId] =
                 BedInteraction(player.gameMode, hand, player, receiver, event.clickedBlock, owner, sameStack)
@@ -261,7 +262,11 @@ internal class BedPlacementRefund private constructor(
         // Switching the selected hotbar slot does not detach the receiver from its original slot.
         val inventory = event.player.inventory
         val stack = if (mainHandSlot == null) inventory.itemInOffHand else inventory.getItem(mainHandSlot)
-        return earlyDebit || (liveStack == beforeUse && stack != null && PaperStackIdentity.same(liveStack, stack))
+        if (earlyDebit) {
+            return true
+        }
+
+        return liveStack == beforeUse && stack != null && PaperStackIdentity.same(liveStack, stack)
     }
 
     fun recordEarlyDebit(
@@ -332,6 +337,7 @@ internal class BedPlacementRefund private constructor(
             if (interaction?.detached == true) {
                 refund.owner = interaction.debitProfile
             }
+
             return refund
         }
     }

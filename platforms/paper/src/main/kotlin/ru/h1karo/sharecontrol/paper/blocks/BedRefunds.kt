@@ -15,8 +15,8 @@ import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
+import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
-import ru.h1karo.sharecontrol.paper.event.profiles.profileMode
 import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerProfiles
 import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerProfiles.SavedMarker
 import java.lang.ref.WeakReference
@@ -145,7 +145,7 @@ internal class BedRefunds(
         val state = profiles.state(refund.playerId)
         val ready = state.usableProfile && !state.pendingOrQuarantined && state.activeMode == mode
         return findPlayer(refund.playerId)?.takeIf { player ->
-            val connectedProfile = player.isConnected && !player.isDead && player.gameMode.profileMode() == mode
+            val connectedProfile = player.isConnected && !player.isDead && player.gameMode.playerMode() == mode
             ready && connectedProfile && !actions.blocks(player)
         }
     }

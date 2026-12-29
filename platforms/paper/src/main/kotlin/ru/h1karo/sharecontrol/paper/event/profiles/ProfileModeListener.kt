@@ -21,6 +21,7 @@ import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.delivery.component
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
@@ -141,7 +142,7 @@ internal class ProfileModeListener(
 
     private fun evaluate(event: PlayerGameModeChangeEvent): ModeDecision {
         val player = event.player
-        val requested = event.newGameMode.profileMode()
+        val requested = event.newGameMode.playerMode()
         val pluginRequest = event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN
         val quarantineRequest = pluginRequest && profiles.isQuarantineRequest(player, requested)
         if (quarantineRequest) {
@@ -329,7 +330,7 @@ private class LoginAdmission(
     private fun checkMode(
         player: Player,
         mode: GameMode,
-    ): ActionAccessResult = access.checkAndReportFailure(player, ProfilePermissions.forMode(mode.profileMode()))
+    ): ActionAccessResult = access.checkAndReportFailure(player, ProfilePermissions.forMode(mode.playerMode()))
 }
 
 private val loginFallbacks = listOf(GameMode.SURVIVAL, GameMode.ADVENTURE, GameMode.SPECTATOR)

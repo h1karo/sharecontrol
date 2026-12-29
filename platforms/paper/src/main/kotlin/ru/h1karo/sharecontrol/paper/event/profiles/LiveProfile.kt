@@ -3,21 +3,11 @@
 
 package ru.h1karo.sharecontrol.paper.event.profiles
 
-import org.bukkit.GameMode
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
-import ru.h1karo.sharecontrol.core.profiles.EffectSnapshot
-import ru.h1karo.sharecontrol.core.profiles.InventorySnapshot
-import ru.h1karo.sharecontrol.core.profiles.ItemData
-import ru.h1karo.sharecontrol.core.profiles.ProfileMode
-
-internal fun GameMode.profileMode(): ProfileMode =
-    when (this) {
-        GameMode.SURVIVAL -> ProfileMode.SURVIVAL
-        GameMode.CREATIVE -> ProfileMode.CREATIVE
-        GameMode.ADVENTURE -> ProfileMode.ADVENTURE
-        GameMode.SPECTATOR -> ProfileMode.SPECTATOR
-    }
+import ru.h1karo.sharecontrol.core.profiles.inventory.EffectSnapshot
+import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
+import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
 
 internal class LiveProfile(
     private val player: Player,
@@ -75,15 +65,16 @@ internal class LiveProfile(
         snapshot: InventorySnapshot,
         items: Array<ItemStack?>,
     ): Boolean {
-        val experienceMatches =
-            player.level == snapshot.level &&
-                player.exp == snapshot.progress &&
-                player.totalExperience == snapshot.totalExperience
-        if (!experienceMatches || player.inventory.heldItemSlot != snapshot.selectedSlot) {
+        if (!matchesExperience(snapshot) || player.inventory.heldItemSlot != snapshot.selectedSlot) {
             return false
         }
 
         return player.inventory.contents.map { it.present() } == items.asList()
+    }
+
+    private fun matchesExperience(snapshot: InventorySnapshot): Boolean {
+        val sameLevel = player.level == snapshot.level && player.exp == snapshot.progress
+        return sameLevel && player.totalExperience == snapshot.totalExperience
     }
 
     fun apply(

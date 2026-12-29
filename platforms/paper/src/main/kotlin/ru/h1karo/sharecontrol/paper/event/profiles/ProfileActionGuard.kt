@@ -9,6 +9,7 @@ import org.bukkit.event.Cancellable
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.context.playerMode
 
 internal class ProfileActionGuard
     @Inject
@@ -23,11 +24,12 @@ internal class ProfileActionGuard
 
         fun readyMode(player: Player): ProfileMode? {
             val state = profiles.state(player.uniqueId)
-            val actual = player.gameMode.profileMode()
-            return actual.takeIf {
-                state.usableProfile && !state.pendingOrQuarantined && state.activeMode == actual &&
-                    !settings.restrictsCreative(player) && actual != ProfileMode.SPECTATOR
+            val actual = player.gameMode.playerMode()
+            if (!state.usableProfile || state.pendingOrQuarantined || state.activeMode != actual) {
+                return null
             }
+
+            return actual.takeIf { !settings.restrictsCreative(player) && it != ProfileMode.SPECTATOR }
         }
 
         fun veto(
