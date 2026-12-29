@@ -7,7 +7,6 @@ import com.google.inject.AbstractModule
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
-import ru.h1karo.sharecontrol.messages.LocaleMode
 import ru.h1karo.sharecontrol.messages.LocaleSettings
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
@@ -26,7 +25,12 @@ internal class UpdateMessageTestModule : AbstractModule() {
     @Provides
     @Singleton
     fun snapshots(store: MessageCatalogStore): MessageSnapshotProvider {
-        val locales = LocaleSettings(console = Locale.ENGLISH, default = Locale.ENGLISH, mode = LocaleMode.AUTO)
+        val locales =
+            LocaleSettings(
+                console = Locale.ENGLISH,
+                default = Locale.ENGLISH,
+                mode = LocaleSettings.Mode.AUTO,
+            )
         val snapshot = store.loadPackaged(locales)
         return MessageSnapshotProvider { snapshot }
     }

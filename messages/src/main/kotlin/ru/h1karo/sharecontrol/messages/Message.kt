@@ -3,23 +3,51 @@
 
 package ru.h1karo.sharecontrol.messages
 
-/** A feature-owned message key and literal, named arguments for its localized template. */
-data class Message(
+import java.util.Collections
+import java.util.Objects
+
+/** A feature-owned message key and a snapshot of literal, named arguments for its localized template. */
+class Message(
     val domain: String,
     val key: String,
-    val arguments: Map<String, String> = emptyMap(),
-    val cause: MessageCause = MessageCause.COMMAND_REPLY,
-    val channel: MessageChannel = MessageChannel.CHAT,
-)
+    arguments: Map<String, String> = emptyMap(),
+    val cause: Cause = Cause.COMMAND_REPLY,
+    val channel: Channel = Channel.CHAT,
+) {
+    val arguments: Map<String, String> = Collections.unmodifiableMap(LinkedHashMap(arguments))
 
-enum class MessageCause {
-    COMMAND_REPLY,
-    PERMISSION_DENIAL,
-    STANDALONE_NOTICE,
-}
+    fun copy(
+        domain: String = this.domain,
+        key: String = this.key,
+        arguments: Map<String, String> = this.arguments,
+        cause: Cause = this.cause,
+        channel: Channel = this.channel,
+    ): Message = Message(domain, key, arguments, cause, channel)
 
-enum class MessageChannel {
-    CHAT,
-    ACTION_BAR,
-    LOG,
+    override fun equals(other: Any?): Boolean {
+        if (other !is Message || domain != other.domain || key != other.key) {
+            return false
+        }
+
+        return arguments == other.arguments && cause == other.cause && channel == other.channel
+    }
+
+    override fun hashCode(): Int = Objects.hash(domain, key, arguments, cause, channel)
+
+    override fun toString(): String {
+        val content = "domain=$domain, key=$key, arguments=$arguments"
+        return "Message($content, cause=$cause, channel=$channel)"
+    }
+
+    enum class Cause {
+        COMMAND_REPLY,
+        PERMISSION_DENIAL,
+        STANDALONE_NOTICE,
+    }
+
+    enum class Channel {
+        CHAT,
+        ACTION_BAR,
+        LOG,
+    }
 }

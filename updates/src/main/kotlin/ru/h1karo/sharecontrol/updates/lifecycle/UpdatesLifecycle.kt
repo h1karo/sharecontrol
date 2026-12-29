@@ -6,8 +6,6 @@ package ru.h1karo.sharecontrol.updates.lifecycle
 import com.google.inject.Inject
 import com.google.inject.name.Named
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageCause
-import ru.h1karo.sharecontrol.messages.MessageChannel
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.updates.SelectionInput
@@ -89,13 +87,14 @@ internal class UpdatesLifecycle
 
         private fun cachedNotice(input: SelectionInput): Message? {
             val result = service.cached(input) as? SelectionResult.Update ?: return null
-            return updateResultMessage(input, result).copy(cause = MessageCause.STANDALONE_NOTICE)
+            return updateResultMessage(input, result).copy(cause = Message.Cause.STANDALONE_NOTICE)
         }
 
         private fun startCheck() {
             if (timer == null) {
                 return
             }
+
             val input = environment.selectionInput()
             if (input == null) {
                 logger.warning(renderLog(updateMessage(ENVIRONMENT_UNAVAILABLE)))
@@ -126,7 +125,7 @@ internal class UpdatesLifecycle
         }
 
         private fun renderLog(message: Message): String {
-            val logMessage = message.copy(channel = MessageChannel.LOG)
+            val logMessage = message.copy(channel = Message.Channel.LOG)
             return messages.resolve(logMessage, null).plainText()
         }
     }

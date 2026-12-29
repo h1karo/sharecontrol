@@ -8,7 +8,6 @@ import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageCause
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 
@@ -146,7 +145,7 @@ internal object BlockMarkMessages {
                     val denial = CreativeMaterialEligibility.Denied(result.reason)
                     return RulesMessages
                         .creativeMaterialDenied(denial, target.materialKey)
-                        .copy(cause = MessageCause.COMMAND_REPLY)
+                        .copy(cause = Message.Cause.COMMAND_REPLY)
                 }
             }
         return Message(DOMAIN, key, target.arguments())

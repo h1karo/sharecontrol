@@ -8,8 +8,6 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageCause
-import ru.h1karo.sharecontrol.messages.MessageChannel
 
 internal class CommandAuthorizerTest {
     @Test
@@ -22,14 +20,14 @@ internal class CommandAuthorizerTest {
             authorizer.authorize(
                 context,
                 "feature.action",
-                Message("test", "denied", channel = MessageChannel.ACTION_BAR),
+                Message("test", "denied", channel = Message.Channel.ACTION_BAR),
             ) {
                 operationCalled = true
             }
 
-        assertEquals(AuthorizationResult.Denied, result)
+        assertEquals(CommandAuthorizer.Result.Denied, result)
         assertFalse(operationCalled)
-        val denial = Message("test", "denied", cause = MessageCause.PERMISSION_DENIAL)
+        val denial = Message("test", "denied", cause = Message.Cause.PERMISSION_DENIAL)
         assertEquals(listOf("permission:feature.action", denial), context.events)
     }
 
@@ -45,7 +43,7 @@ internal class CommandAuthorizerTest {
                 "allowed"
             }
 
-        assertEquals(AuthorizationResult.Allowed("allowed"), result)
+        assertEquals(CommandAuthorizer.Result.Allowed("allowed"), result)
         assertEquals(1, calls)
         assertTrue(context.events.contains("permission:feature.action"))
         assertEquals(1, context.events.size)

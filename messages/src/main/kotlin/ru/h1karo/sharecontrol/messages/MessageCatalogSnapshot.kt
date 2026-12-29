@@ -7,43 +7,18 @@ import java.nio.file.Path
 import java.util.Collections
 import java.util.Locale
 
-data class LocaleSettings(
-    val console: Locale = Locale.ENGLISH,
-    val default: Locale = Locale.ENGLISH,
-    val mode: LocaleMode = LocaleMode.AUTO,
-)
-
-enum class LocaleMode {
-    AUTO,
-    FORCE,
-}
-
-fun interface MessageSnapshotProvider {
-    fun snapshot(): MessageCatalogSnapshot
-}
-
-data class CatalogDiagnostic(
-    val locale: String,
-    val path: Path,
-    val key: String?,
-    val reason: String,
-) {
-    override fun toString(): String {
-        val entry = key?.let { " key '$it'" }.orEmpty()
-        return "Locale '$locale' at '$path'$entry: $reason"
-    }
-}
-
 class MessageCatalogSnapshot internal constructor(
-    private val reference: Map<String, ReferenceTemplate>,
-    private val installed: Map<String, Map<String, String>>,
+    reference: Map<String, ReferenceTemplate>,
+    installed: Map<String, Map<String, String>>,
     settings: LocaleSettings,
     configPath: Path,
     issues: List<CatalogDiagnostic>,
 ) {
+    private val reference = reference.toMap()
+    private val installed = installed.mapValues { (_, entries) -> entries.toMap() }
     private val mode = settings.mode
-    private val console = findLocale(settings.console, installed.keys)
-    private val default = findLocale(settings.default, installed.keys)
+    private val console = findLocale(settings.console, this.installed.keys)
+    private val default = findLocale(settings.default, this.installed.keys)
     val diagnostics: List<CatalogDiagnostic> =
         Collections.unmodifiableList(
             buildList {
@@ -65,7 +40,7 @@ class MessageCatalogSnapshot internal constructor(
         val locale =
             when {
                 recipientLocale == null -> console
-                mode == LocaleMode.FORCE -> default
+                mode == LocaleSettings.Mode.FORCE -> default
                 else -> findLocale(recipientLocale, installed.keys) ?: default
             }
         val fullKey = "${message.domain}.${message.key}"
@@ -97,22 +72,3 @@ private fun missingConfiguredLocale(
     path: Path,
     key: String,
 ): CatalogDiagnostic = CatalogDiagnostic(locale.toLanguageTag(), path, key, "No match. Using packaged English.")
-
-data class ReferenceTemplate(
-    val text: String,
-    val parameters: Set<String>,
-) {
-    fun problem(value: String): String? {
-        if (!hasTemplateContent(value)) {
-            return "has no content"
-        }
-
-        val actual = argumentNames(value)
-        return if (actual == parameters) {
-            null
-        } else {
-            "has mismatched arguments (expected=${parameters.sorted()}, actual=${actual.sorted()}, " +
-                "missing=${(parameters - actual).sorted()}, extra=${(actual - parameters).sorted()})"
-        }
-    }
-}
