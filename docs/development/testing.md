@@ -14,6 +14,14 @@ Use the lowest-cost stable seam that exercises the behavior truthfully. Choose a
 
 Preserve the production entry point and its guards. To check a permission denial, invoke the command with a sender who lacks permission and observe whether target lookup ran. A test-only constructor, flag or service locator that skips authorization would invalidate that check. Inject a collaborator such as a clock or store at the boundary where production code uses it.
 
+### Tests during refactoring
+
+Keep assertions tied to an agreed requirement or an observable behavior that must survive the change. Ask what could go wrong for a caller if an assertion were removed. Reuse an existing test when it already detects that failure. For a rename, move or extraction, update callers and run the relevant checks. Avoid permanent tests that merely confirm the old name, location or implementation has disappeared.
+
+For example, suppose a result once exposed `version` and now exposes `projectVersion` and `serverVersion`. Give the two inputs distinct values and check that each reaches the right field. An assertion that `version` is absent adds value only if the current contract forbids it, such as a wire format that rejects extra keys.
+
+Keep negative checks for prohibited effects. A denied inspection must skip target lookup, and a cancelled break must leave the block and its mark intact. When a supported older record must remain readable, keep a fixture that proves it still loads.
+
 ## Test levels
 
 | Claim | Evidence and scope |
