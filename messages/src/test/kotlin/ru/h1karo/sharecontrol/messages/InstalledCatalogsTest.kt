@@ -115,7 +115,7 @@ internal class InstalledCatalogsTest {
         Files.writeString(directory.resolve("locales/es-MX.properties"), "installed.usage=Uso regional")
 
         val auto = store.loadInstalled(directory, LocaleSettings(default = russian), exportShipped = false)
-        val forceSettings = LocaleSettings(default = spanish, mode = LocaleMode.FORCE)
+        val forceSettings = LocaleSettings(default = spanish, mode = LocaleSettings.Mode.FORCE)
         val force = store.loadInstalled(directory, forceSettings, exportShipped = false)
         val messages = MessageService { auto }
         val usage = Message("installed", "usage")
@@ -126,7 +126,7 @@ internal class InstalledCatalogsTest {
         assertEquals("Uso", messages.resolve(usage, Locale.forLanguageTag("es-AR")).plainText())
         assertEquals("Синтаксис", messages.resolve(usage, Locale.GERMAN).plainText())
         assertEquals("Синтаксис", messages.resolve(usage, Locale.ROOT).plainText())
-        assertEquals("Edited usage", messages.resolve(usage.copy(channel = MessageChannel.LOG), mexican).plainText())
+        assertEquals("Edited usage", messages.resolve(usage.copy(channel = Message.Channel.LOG), mexican).plainText())
         assertEquals("Packaged &a §a {literal}", messages.resolve(coded, spanish).plainText())
         assertEquals("Packaged denial", auto.template(Message("installed", "denied"), spanish))
         assertEquals("Packaged version", auto.template(Message("installed", "version"), spanish))

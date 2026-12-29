@@ -12,7 +12,6 @@ import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.messages.LocaleMaintenance
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageCause
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import java.nio.file.Files
 import java.nio.file.Path
@@ -40,7 +39,7 @@ internal class LocaleCommandsModuleTest {
         }
 
         assertEquals(0, requests)
-        assertEquals(List(3) { BaseMessages.denied().copy(cause = MessageCause.PERMISSION_DENIAL) }, denied.replies)
+        assertEquals(List(3) { BaseMessages.denied().copy(cause = Message.Cause.PERMISSION_DENIAL) }, denied.replies)
 
         val allowed = Sender(granted = true)
         assertTrue(branch.execute(allowed, commands.first()))

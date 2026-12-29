@@ -9,11 +9,16 @@ import java.util.Locale
 class MessageService internal constructor(
     private val snapshots: MessageSnapshotProvider,
 ) {
+    /**
+     * Uses the console locale for logs and a null recipient.
+     * @throws IllegalStateException for an unknown message key
+     * @throws IllegalArgumentException if the named arguments differ from the selected template
+     */
     fun resolve(
         message: Message,
         recipientLocale: Locale?,
     ): ResolvedMessage {
-        val locale = if (message.channel == MessageChannel.LOG) null else recipientLocale
+        val locale = if (message.channel == Message.Channel.LOG) null else recipientLocale
         val selected = snapshots.snapshot().template(message, locale)
         val templateArguments = argumentNames(selected)
         require(templateArguments == message.arguments.keys) {
@@ -21,39 +26,10 @@ class MessageService internal constructor(
                 "received ${message.arguments.keys.sorted()}"
         }
 
-        val prefixed = message.channel == MessageChannel.CHAT && message.cause.hasPrefix
-        return ResolvedMessage(selected, message.arguments, message.channel, prefixed)
+        val prefixed = message.channel == Message.Channel.CHAT && message.cause.hasPrefix
+        return ResolvedMessage(selected, message, prefixed)
     }
 
-    private val MessageCause.hasPrefix: Boolean
-        get() = this == MessageCause.PERMISSION_DENIAL || this == MessageCause.STANDALONE_NOTICE
+    private val Message.Cause.hasPrefix: Boolean
+        get() = this == Message.Cause.PERMISSION_DENIAL || this == Message.Cause.STANDALONE_NOTICE
 }
-
-class ResolvedMessage(
-    val template: String,
-    val arguments: Map<String, String>,
-    val channel: MessageChannel,
-    prefixed: Boolean,
-) {
-    val prefix: String = if (prefixed) "[ShareControl] " else ""
-
-    /** Strip only catalog codes, without rescanning substituted text or joining tokens across a removed code. */
-    fun plainText(): String =
-        prefix +
-            MESSAGE_TOKEN_PATTERN.replace(template) { match ->
-                val name = match.groupValues[1]
-                when {
-                    name.isNotEmpty() -> arguments.getValue(name)
-                    match.value.length == 2 -> ""
-                    else -> match.value
-                }
-            }
-}
-
-val ARGUMENT_PATTERN = Regex("\\{([A-Za-z][A-Za-z0-9_]*)}")
-private val LEGACY_CODE_PATTERN = Regex("[&§][0-9a-fk-orA-FK-OR]")
-val MESSAGE_TOKEN_PATTERN = Regex(ARGUMENT_PATTERN.pattern + "|" + LEGACY_CODE_PATTERN.pattern + "|§")
-
-internal fun hasTemplateContent(template: String): Boolean = LEGACY_CODE_PATTERN.replace(template, "").isNotBlank()
-
-internal fun argumentNames(text: String) = ARGUMENT_PATTERN.findAll(text).map { it.groupValues[1] }.toSet()

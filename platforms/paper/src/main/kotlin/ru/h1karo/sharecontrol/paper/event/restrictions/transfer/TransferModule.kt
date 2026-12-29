@@ -11,7 +11,6 @@ import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferGrant
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageCause
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.runtime.StartupStage
@@ -32,7 +31,7 @@ internal class TransferModule : AbstractModule() {
     }
 }
 
-internal val transferDenied = Message("transfers", "denied", emptyMap(), MessageCause.STANDALONE_NOTICE)
+internal val transferDenied = Message("transfers", "denied", emptyMap(), Message.Cause.STANDALONE_NOTICE)
 
 internal class TransferLifecycle
     @Inject

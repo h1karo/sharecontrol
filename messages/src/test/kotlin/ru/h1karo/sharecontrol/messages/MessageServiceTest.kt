@@ -7,9 +7,68 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.nio.file.Path
 import java.util.Locale
 
 class MessageServiceTest {
+    @Test
+    fun rejectsBaseOverridesAndUnsupportedLanguages() {
+        for (locale in listOf("EN", "ru", "de-DE")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                MessageDomain("test", javaClass, mapOf("value" to emptySet()), setOf(locale))
+            }
+        }
+    }
+
+    @Test
+    fun keepsRegionalResourceSpellingAndOrderAfterRegistration() {
+        val tags = linkedSetOf("ru-RU", "en-GB")
+        val names = mutableSetOf("player")
+        val domain = MessageDomain("test", javaClass, mapOf("value" to names), tags)
+        tags.clear()
+        names.clear()
+
+        assertEquals(listOf("ru-ru" to "ru-RU", "en-gb" to "en-GB"), domain.regionalLocaleResources.toList())
+        assertEquals(setOf("player"), domain.expectedArguments.getValue("value"))
+    }
+
+    @Test
+    fun retainsArgumentsUntilDeliveryAndWhenCopied() {
+        val arguments = mutableMapOf("player" to "Mira")
+        val message = Message("test", "value", arguments)
+        arguments["player"] = "Kai"
+        val copy = message.copy(arguments = arguments)
+        arguments.clear()
+
+        val service = service()
+        assertEquals("Player Mira", service.resolve(message, Locale.ENGLISH).plainText())
+        assertEquals("Player Kai", service.resolve(copy, Locale.ENGLISH).plainText())
+        assertEquals(message, message.copy())
+        assertEquals(message.hashCode(), message.copy().hashCode())
+    }
+
+    @Test
+    fun activeSnapshotRetainsItsTranslationsAndEnglishFallback() {
+        val names = mutableSetOf("player")
+        val english = ReferenceTemplate("Hello {player}", names)
+        val references = mutableMapOf("test.value" to english)
+        val translations = mutableMapOf("test.denied" to "Нет")
+        val installed = mutableMapOf("ru" to translations)
+        val snapshot =
+            MessageCatalogSnapshot(references, installed, LocaleSettings(), Path.of("config.yml"), emptyList())
+        names.clear()
+        references.clear()
+        translations.clear()
+        installed.clear()
+
+        val service = MessageService { snapshot }
+        val locale = Locale.forLanguageTag("ru")
+        assertEquals("Нет", service.resolve(Message("test", "denied"), locale).plainText())
+        val greeting = Message("test", "value", mapOf("player" to "Mira"))
+        assertEquals("Hello Mira", service.resolve(greeting, locale).plainText())
+        assertEquals(ReferenceTemplate("Hello {player}", setOf("player")), english)
+    }
+
     @Test
     fun rejectsCaseVariantsOfTheSameRegionalLocaleBeforeLoadingResources() {
         val failure =
@@ -106,7 +165,7 @@ class MessageServiceTest {
         assertEquals("Региональный игрок $argument", regionalRussian.plainText())
         assertEquals("Regional player $argument", unsupported.plainText())
         assertEquals("Denied", baseFallback.plainText())
-        assertEquals(MessageChannel.CHAT, regionalRussian.channel)
+        assertEquals(Message.Channel.CHAT, regionalRussian.channel)
     }
 
     @Test
@@ -115,7 +174,7 @@ class MessageServiceTest {
         val argument = "A&aB §cC &zD{player}"
         val message = Message("test", "colored", mapOf("player" to argument))
 
-        for (channel in MessageChannel.entries) {
+        for (channel in Message.Channel.entries) {
             val result = messages.resolve(message.copy(channel = channel), Locale.ENGLISH)
             assertEquals("§CTrusted &A{player}&L bold&R done &z", result.template)
             assertEquals(mapOf("player" to argument), result.arguments)
@@ -138,7 +197,7 @@ class MessageServiceTest {
     fun doesNotRescanTextCreatedWhileRemovingCodesFromLogTemplates() {
         val logged =
             service().resolve(
-                Message("test", "nested", mapOf("player" to "Mira"), channel = MessageChannel.LOG),
+                Message("test", "nested", mapOf("player" to "Mira"), channel = Message.Channel.LOG),
                 Locale.ENGLISH,
             )
 
@@ -156,7 +215,7 @@ class MessageServiceTest {
         )
         assertEquals(
             " &g &x",
-            messages.resolve(message.copy(channel = MessageChannel.LOG), Locale.ENGLISH).plainText(),
+            messages.resolve(message.copy(channel = Message.Channel.LOG), Locale.ENGLISH).plainText(),
         )
     }
 
@@ -166,22 +225,27 @@ class MessageServiceTest {
 
         val denial =
             service.resolve(
-                Message("test", "denied", cause = MessageCause.PERMISSION_DENIAL),
+                Message("test", "denied", cause = Message.Cause.PERMISSION_DENIAL),
                 Locale.ENGLISH,
             )
         val notice =
             service.resolve(
-                Message("test", "denied", cause = MessageCause.STANDALONE_NOTICE),
+                Message("test", "denied", cause = Message.Cause.STANDALONE_NOTICE),
                 Locale.ENGLISH,
             )
         val actionBar =
             service.resolve(
-                Message("test", "denied", cause = MessageCause.PERMISSION_DENIAL, channel = MessageChannel.ACTION_BAR),
+                Message(
+                    "test",
+                    "denied",
+                    cause = Message.Cause.PERMISSION_DENIAL,
+                    channel = Message.Channel.ACTION_BAR,
+                ),
                 Locale.ENGLISH,
             )
         val log =
             service.resolve(
-                Message("test", "denied", cause = MessageCause.STANDALONE_NOTICE, channel = MessageChannel.LOG),
+                Message("test", "denied", cause = Message.Cause.STANDALONE_NOTICE, channel = Message.Channel.LOG),
                 Locale.ENGLISH,
             )
 

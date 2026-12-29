@@ -18,7 +18,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.command.CommandAuthorizer;
 import ru.h1karo.sharecontrol.command.RootCommand;
-import ru.h1karo.sharecontrol.messages.LocaleMode;
 import ru.h1karo.sharecontrol.messages.LocaleSettings;
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageService;
@@ -47,7 +46,8 @@ final class InspectProbe {
         var policy = new WorldPolicyConfigReader().read(Files.readString(plugin.getDataFolder().toPath().resolve("config.yml")));
         PluginSettings settings = () -> policy;
         var catalog = new MessageCatalogStore(Set.of(BlockMarkMessages.INSTANCE.getDomain()));
-        var snapshot = catalog.loadPackaged(new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleMode.FORCE));
+        var locales = new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.FORCE);
+        var snapshot = catalog.loadPackaged(locales);
         var messages = new MessageService(() -> snapshot);
         var pending = new PendingBlockChanges(() -> plugin);
         var marks = new PaperBlockMarks(plugin, Bukkit.getServer(), pending);

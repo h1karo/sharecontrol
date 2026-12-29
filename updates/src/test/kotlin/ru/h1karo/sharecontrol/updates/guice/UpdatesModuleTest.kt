@@ -23,7 +23,6 @@ import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.messages.LocaleSettings
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
-import ru.h1karo.sharecontrol.messages.MessageCause
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
@@ -211,7 +210,7 @@ internal class UpdatesModuleTest {
             assertEquals(before, inputs.get())
 
             val notice = checkNotNull(join { true })
-            assertEquals(MessageCause.STANDALONE_NOTICE, notice.cause)
+            assertEquals(Message.Cause.STANDALONE_NOTICE, notice.cause)
             val rendered = messages.resolve(notice, Locale.ENGLISH).plainText()
             assertEquals("[ShareControl] " + context.replies.single(), rendered)
             assertEquals(2, calls.get())

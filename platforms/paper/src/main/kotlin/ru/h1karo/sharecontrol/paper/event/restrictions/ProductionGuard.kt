@@ -14,7 +14,6 @@ import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionDecision
 import ru.h1karo.sharecontrol.core.restrictions.interaction.directProduction
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageCause
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
@@ -87,7 +86,7 @@ internal class ProductionGuard
             decision: ProductionDecision,
         ) {
             val key = if (decision == ProductionDecision.NO_PERMISSION) "denied" else "unsafe"
-            val notice = Message(domain.name, key, emptyMap(), MessageCause.STANDALONE_NOTICE)
+            val notice = Message(domain.name, key, emptyMap(), Message.Cause.STANDALONE_NOTICE)
             deliverMessage(messages.resolve(notice, player.messageLocale()), player, plugin.logger)
         }
 

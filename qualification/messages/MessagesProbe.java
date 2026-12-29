@@ -37,15 +37,12 @@ import ru.h1karo.sharecontrol.command.CommandAuthorizer;
 import ru.h1karo.sharecontrol.command.CommandContext;
 import ru.h1karo.sharecontrol.command.RootCommand;
 import ru.h1karo.sharecontrol.core.access.ActionPermission;
-import ru.h1karo.sharecontrol.messages.LocaleMode;
 import ru.h1karo.sharecontrol.messages.LocaleApprovalScope;
 import ru.h1karo.sharecontrol.messages.LocaleMaintenance;
 import ru.h1karo.sharecontrol.messages.LocaleReportLine;
 import ru.h1karo.sharecontrol.messages.LocaleSettings;
 import ru.h1karo.sharecontrol.messages.Message;
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore;
-import ru.h1karo.sharecontrol.messages.MessageCause;
-import ru.h1karo.sharecontrol.messages.MessageChannel;
 import ru.h1karo.sharecontrol.messages.MessageDomain;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate;
@@ -277,7 +274,7 @@ public final class MessagesProbe extends JavaPlugin {
             Map.of("help", Set.of(), "version", Set.of("version"),
                 "usage", Set.of("branches"), "no-permission", Set.of()), Set.of());
         var snapshot = new MessageCatalogStore(Set.of(domain)).loadInstalled(root,
-            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleMode.AUTO), false);
+            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.AUTO), false);
         var messages = new MessageService(() -> snapshot);
         var input = new SelectionInput(new PlatformVersion("paper", System.getenv("PAPER_BUILD")),
             "26.3", 25, "stable", "2.9.9");
@@ -320,7 +317,7 @@ public final class MessagesProbe extends JavaPlugin {
                 "denied join reads no environment and makes no request");
             service.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS);
             var notice = (Message) join.get().invoke(allow);
-            need(notice != null && notice.getCause() == MessageCause.STANDALONE_NOTICE &&
+            need(notice != null && notice.getCause() == Message.Cause.STANDALONE_NOTICE &&
                 notice.getKey().equals("update-available") && requests.get() == 1,
                 "authorized cached join sends one notice without a request");
             paperDelivery(notice);
@@ -376,7 +373,7 @@ public final class MessagesProbe extends JavaPlugin {
             "current", Set.of("version"), "no-compatible-build", Set.of(), "source-unavailable", Set.of()),
             Set.of());
         var store = new MessageCatalogStore(Set.of(base, updates));
-        var settings = new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleMode.AUTO);
+        var settings = new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.AUTO);
         var activeCatalog = new AtomicReference<>(store.loadInstalled(root, settings, false));
         var messages = new MessageService(activeCatalog::get);
         var locale = new AtomicReference<>("es");
@@ -420,7 +417,7 @@ public final class MessagesProbe extends JavaPlugin {
         need(sent.equals(List.of("[ShareControl] Actualización 3.0.0: ShareControl-Paper26.3.jar")),
             "cached notice delivered through Paper with prefix and locale");
         var message = new Message("base", "version", Map.of("version", "&c{literal}"),
-            MessageCause.COMMAND_REPLY, MessageChannel.CHAT);
+            Message.Cause.COMMAND_REPLY, Message.Channel.CHAT);
         locale.set("en");
         queuePaperReply(context.get(), message);
         var spanish = root.resolve("locales/es.properties");
@@ -489,7 +486,7 @@ public final class MessagesProbe extends JavaPlugin {
             "current", Set.of("version"), "no-compatible-build", Set.of(), "source-unavailable", Set.of()),
             Set.of());
         var snapshot = new MessageCatalogStore(Set.of(domain)).loadInstalled(root,
-            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleMode.AUTO), false);
+            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.AUTO), false);
         var messages = new MessageService(() -> snapshot);
         var input = new SelectionInput(new PlatformVersion("paper", System.getenv("PAPER_BUILD")),
             "26.3", 25, "stable", "2.9.9");
@@ -543,7 +540,7 @@ public final class MessagesProbe extends JavaPlugin {
         };
         try {
             need(command.execute(context, List.of("check")), "denied update command handled");
-            need(replies.size() == 1 && replies.get(0).getCause() == MessageCause.PERMISSION_DENIAL &&
+            need(replies.size() == 1 && replies.get(0).getCause() == Message.Cause.PERMISSION_DENIAL &&
                 replies.get(0).getArguments().equals(Map.of("permission", "sharecontrol.command.update-check")) &&
                 environmentReads.get() == 0 && requests.get() == 0, "denied update command reads no environment");
             need(messages.resolve(replies.get(0), Locale.forLanguageTag("es")).plainText()
@@ -777,10 +774,10 @@ public final class MessagesProbe extends JavaPlugin {
                 "usage", Set.of("branches"), "no-permission", Set.of()), Set.of());
         var store = new MessageCatalogStore(Set.of(domain));
         var auto = store.loadInstalled(data, new LocaleSettings(Locale.forLanguageTag("es"),
-            Locale.forLanguageTag("es"), LocaleMode.AUTO), false);
+            Locale.forLanguageTag("es"), LocaleSettings.Mode.AUTO), false);
         var messages = new MessageService(() -> auto);
         var message = new Message("base", "version", Map.of("version", "&c{literal}"),
-            MessageCause.PERMISSION_DENIAL, MessageChannel.CHAT);
+            Message.Cause.PERMISSION_DENIAL, Message.Channel.CHAT);
         need(messages.resolve(message, Locale.forLanguageTag("es-MX")).plainText()
             .equals("[ShareControl] Region &c{literal}"), "exact locale and literal argument");
         need(messages.resolve(message, Locale.forLanguageTag("es-AR")).plainText()
@@ -788,7 +785,7 @@ public final class MessagesProbe extends JavaPlugin {
         need(messages.resolve(message, Locale.JAPANESE).plainText()
             .equals("[ShareControl] Version de prueba &c{literal}"), "default locale fallback");
         var force = store.loadInstalled(data, new LocaleSettings(Locale.ENGLISH,
-            Locale.forLanguageTag("es"), LocaleMode.FORCE), false);
+            Locale.forLanguageTag("es"), LocaleSettings.Mode.FORCE), false);
         need(new MessageService(() -> force).resolve(message, Locale.forLanguageTag("es-MX")).plainText()
             .equals("[ShareControl] Version de prueba &c{literal}"), "forced locale");
         Files.delete(locales.resolve("es-MX.properties"));
@@ -799,7 +796,7 @@ public final class MessagesProbe extends JavaPlugin {
         command("sc version");
         command("sc help");
         var broken = store.loadInstalled(data, new LocaleSettings(Locale.forLanguageTag("es"),
-            Locale.forLanguageTag("es"), LocaleMode.FORCE), false);
+            Locale.forLanguageTag("es"), LocaleSettings.Mode.FORCE), false);
         need(broken.getDiagnostics().stream().anyMatch(d -> "base.version".equals(d.getKey())),
             "bad placeholder diagnosed");
         need(new MessageService(() -> broken).resolve(message, null).plainText()

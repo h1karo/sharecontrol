@@ -11,7 +11,6 @@ import org.bukkit.entity.Player
 import ru.h1karo.sharecontrol.messages.ARGUMENT_PATTERN
 import ru.h1karo.sharecontrol.messages.MESSAGE_TOKEN_PATTERN
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageChannel
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.ResolvedMessage
 import ru.h1karo.sharecontrol.messages.parseLocaleTag
@@ -25,9 +24,9 @@ internal fun deliverMessage(
     logger: Logger,
 ) {
     when (message.channel) {
-        MessageChannel.CHAT -> recipient.sendMessage(message.component())
-        MessageChannel.ACTION_BAR -> recipient.sendActionBar(message.component())
-        MessageChannel.LOG -> logger.info(message.plainText())
+        Message.Channel.CHAT -> recipient.sendMessage(message.component())
+        Message.Channel.ACTION_BAR -> recipient.sendActionBar(message.component())
+        Message.Channel.LOG -> logger.info(message.plainText())
     }
 }
 
@@ -66,7 +65,7 @@ internal fun broadcastMessage(
     messages: MessageService,
     logger: Logger,
 ) {
-    require(message.channel != MessageChannel.LOG) { "A log entry has no broadcast audience" }
+    require(message.channel != Message.Channel.LOG) { "A log entry has no broadcast audience" }
 
     for (recipient in recipients) {
         val rendered = messages.resolve(message, recipient.messageLocale())

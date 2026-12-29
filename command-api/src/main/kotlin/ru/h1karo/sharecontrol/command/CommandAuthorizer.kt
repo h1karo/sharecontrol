@@ -4,8 +4,6 @@
 package ru.h1karo.sharecontrol.command
 
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageCause
-import ru.h1karo.sharecontrol.messages.MessageChannel
 
 /** Checks a command permission before invoking the operation that may read targets or state. */
 class CommandAuthorizer {
@@ -14,20 +12,20 @@ class CommandAuthorizer {
         permission: String,
         denial: Message,
         operation: () -> T,
-    ): AuthorizationResult<T> {
+    ): Result<T> {
         if (!context.hasPermission(permission)) {
-            context.reply(denial.copy(cause = MessageCause.PERMISSION_DENIAL, channel = MessageChannel.CHAT))
-            return AuthorizationResult.Denied
+            context.reply(denial.copy(cause = Message.Cause.PERMISSION_DENIAL, channel = Message.Channel.CHAT))
+            return Result.Denied
         }
 
-        return AuthorizationResult.Allowed(operation())
+        return Result.Allowed(operation())
     }
-}
 
-sealed interface AuthorizationResult<out T> {
-    data class Allowed<T>(
-        val value: T,
-    ) : AuthorizationResult<T>
+    sealed interface Result<out T> {
+        data class Allowed<T>(
+            val value: T,
+        ) : Result<T>
 
-    data object Denied : AuthorizationResult<Nothing>
+        data object Denied : Result<Nothing>
+    }
 }

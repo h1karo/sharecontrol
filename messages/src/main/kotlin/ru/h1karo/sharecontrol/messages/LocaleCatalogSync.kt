@@ -139,19 +139,10 @@ private fun CatalogDocument.findMarker(
     val lowerBound = entries.getOrNull(index - 1)?.end ?: 0
     var offset = entries[index].start
     while (offset > lowerBound) {
-        var end = offset - 1
-        if (source[end] == '\n' && end > lowerBound && source[end - 1] == '\r') {
-            end--
-        }
-
-        var start = end
-        while (start > lowerBound && source[start - 1] !in "\r\n") {
-            start--
-        }
-
-        val line = source.substring(start, end)
+        val range = source.previousLine(offset, lowerBound)
+        val line = source.substring(range)
         if (matches(line)) {
-            return CatalogEdit(start, offset, "")
+            return CatalogEdit(start = range.first, end = offset, text = "")
         }
 
         val trimmed = line.trimStart(' ', '\t', '\u000c')
@@ -159,10 +150,27 @@ private fun CatalogDocument.findMarker(
             break
         }
 
-        offset = start
+        offset = range.first
     }
 
     return null
+}
+
+private fun String.previousLine(
+    offset: Int,
+    lowerBound: Int,
+): IntRange {
+    var end = offset - 1
+    if (this[end] == '\n' && end > lowerBound && this[end - 1] == '\r') {
+        end--
+    }
+
+    var start = end
+    while (start > lowerBound && this[start - 1] !in "\r\n") {
+        start--
+    }
+
+    return start until end
 }
 
 private data class CatalogEdit(

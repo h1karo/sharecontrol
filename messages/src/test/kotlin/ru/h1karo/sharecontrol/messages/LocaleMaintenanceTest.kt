@@ -86,6 +86,13 @@ internal class LocaleMaintenanceTest {
         assertEquals("0", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
         assertArrayEquals(before, Files.readAllBytes(spanish))
 
+        val history = root.resolve("locale-history.properties")
+        val approved = Files.readAllBytes(history)
+        val fingerprint = "e9952f962d9ab2533a2ce311a78d6166d0252df11ac149e5e40cf3d41124d066"
+        assertTrue("approval.es.updates.usage=$fingerprint" in Files.readAllLines(history))
+        start(*updated.toList().toTypedArray())
+        assertArrayEquals(approved, Files.readAllBytes(history))
+
         val unrelatedUpgrade = updated + ("rules.message" to "New Rule")
         val restarted = start(*unrelatedUpgrade.toList().toTypedArray())
         assertFalse(restarted.check("es").containsLine("review", "updates.usage"))

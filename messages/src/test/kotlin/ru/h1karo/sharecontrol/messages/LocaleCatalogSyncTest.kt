@@ -113,11 +113,11 @@ internal class LocaleCatalogSyncTest {
     fun restoringKeyOnlyRemovesTheMarkerAndPreservesOwnerComments() {
         val original = "# owner\r\nknown.translation=Original\r\n"
         val retired = syncCatalog(parseInstalledCatalog(original), emptyMap(), markStubs = true)
-        val edited = retired.source.replace("known.translation=", "! note\r\nknown.translation=")
+        val edited = retired.source.replace("known.translation=", "! note\r\n\r\nknown.translation=")
         val restored = syncCatalog(parseInstalledCatalog(edited), english, markStubs = true)
 
         assertEquals(1, restored.cleared)
-        assertTrue(restored.source.startsWith(original.replace("# owner", "# owner\r\n! note")))
+        assertTrue(restored.source.startsWith(original.replace("# owner", "# owner\r\n! note\r\n")))
     }
 
     private companion object {

@@ -14,7 +14,6 @@ import org.yaml.snakeyaml.resolver.Resolver
 import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
-import ru.h1karo.sharecontrol.messages.LocaleMode
 import ru.h1karo.sharecontrol.messages.LocaleSettings
 import ru.h1karo.sharecontrol.messages.parseLocaleTag
 import ru.h1karo.sharecontrol.updates.UpdateSettings
@@ -231,12 +230,12 @@ class WorldPolicyConfigReader {
         val mode =
             if ("mode" in locales) {
                 when (locales["mode"]) {
-                    "auto" -> LocaleMode.AUTO
-                    "force" -> LocaleMode.FORCE
+                    "auto" -> LocaleSettings.Mode.AUTO
+                    "force" -> LocaleSettings.Mode.FORCE
                     else -> invalid("locale.mode", "expected auto or force")
                 }
             } else {
-                LocaleMode.AUTO
+                LocaleSettings.Mode.AUTO
             }
 
         // YAML 1.1 folds bare no into false. Re-read only locale tags with that spelling resolved as text.
@@ -364,7 +363,12 @@ class WorldPolicyConfigReader {
     }
 }
 
-private val DEFAULT_LOCALES = LocaleSettings(console = Locale.ENGLISH, default = Locale.ENGLISH, mode = LocaleMode.AUTO)
+private val DEFAULT_LOCALES =
+    LocaleSettings(
+        console = Locale.ENGLISH,
+        default = Locale.ENGLISH,
+        mode = LocaleSettings.Mode.AUTO,
+    )
 
 private fun invalid(
     path: String,

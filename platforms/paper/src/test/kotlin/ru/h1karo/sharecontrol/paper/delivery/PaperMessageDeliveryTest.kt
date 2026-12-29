@@ -8,7 +8,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.messages.MessageChannel
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.ResolvedMessage
 import java.util.logging.LogRecord
 import java.util.logging.Logger
@@ -22,8 +22,9 @@ internal class PaperMessageDeliveryTest {
         val template = "&C&L{name}&r / §9{other} &O{name}&R."
         val literal = "&a {other} A\\u00A7aB"
         val expected = "§c§l$literal§r / §9Mira §o$literal§r."
-        for (channel in MessageChannel.entries) {
-            deliverMessage(ResolvedMessage(template, arguments, channel, prefixed = false), recipient, logger)
+        for (channel in Message.Channel.entries) {
+            val message = Message("test", "styled", arguments, channel = channel)
+            deliverMessage(ResolvedMessage(template, message, prefixed = false), recipient, logger)
         }
 
         val serializer = LegacyComponentSerializer.legacySection()
@@ -37,7 +38,8 @@ internal class PaperMessageDeliveryTest {
     @Test
     fun legacySyntaxCannotCrossArgumentBoundaries() {
         val template = "&{name} §{name} §#ff00ff &x &z §"
-        val message = ResolvedMessage(template, mapOf("name" to "a"), MessageChannel.CHAT, prefixed = true)
+        val reply = Message("test", "boundary", mapOf("name" to "a"))
+        val message = ResolvedMessage(template, reply, prefixed = true)
         val actual = LegacyComponentSerializer.legacySection().serialize(message.component())
         assertEquals("""[ShareControl] &a \u00A7a \u00A7#ff00ff &x &z \u00A7""", actual)
     }

@@ -25,33 +25,43 @@ class MessageDomain(
         require(name.matches(Regex("[a-z][a-z0-9-]*"))) {
             "Message domain '$name' must be a lowercase identifier"
         }
-        require(expectedArguments.isNotEmpty()) { "Message domain '$name' must declare message keys and arguments" }
+        require(this.expectedArguments.isNotEmpty()) {
+            "Message domain '$name' must declare message keys and arguments"
+        }
+
         val regionalResources = LinkedHashMap<String, String>()
         for (resourceLocale in this.regionalLocales) {
-            val locale =
-                try {
-                    Locale.Builder().setLanguageTag(resourceLocale).build()
-                } catch (failure: IllformedLocaleException) {
-                    throw IllegalArgumentException(
-                        "Message domain '$name' has invalid regional locale '$resourceLocale'",
-                        failure,
-                    )
-                }
-            val language = locale.language.lowercase(Locale.ROOT)
-            require(language in BASE_LOCALES) {
-                "Message domain '$name' has invalid regional locale '$resourceLocale'"
-            }
-
-            val localeKey = locale.toLocaleKey()
-            require(localeKey !in BASE_LOCALES) {
-                "Message domain '$name' lists a base locale as a regional override"
-            }
+            val localeKey = regionalLocaleKey(resourceLocale)
             val previous = regionalResources.putIfAbsent(localeKey, resourceLocale)
             require(previous == null) {
                 "Message domain '$name' lists duplicate regional locales '$previous' and '$resourceLocale'"
             }
         }
+
         regionalLocaleResources = Collections.unmodifiableMap(regionalResources)
+    }
+
+    private fun regionalLocaleKey(resourceLocale: String): String {
+        val locale =
+            try {
+                Locale.Builder().setLanguageTag(resourceLocale).build()
+            } catch (failure: IllformedLocaleException) {
+                throw IllegalArgumentException(
+                    "Message domain '$name' has invalid regional locale '$resourceLocale'",
+                    failure,
+                )
+            }
+        val language = locale.language.lowercase(Locale.ROOT)
+        require(language in BASE_LOCALES) {
+            "Message domain '$name' has invalid regional locale '$resourceLocale'"
+        }
+
+        val localeKey = locale.toLocaleKey()
+        require(localeKey !in BASE_LOCALES) {
+            "Message domain '$name' lists a base locale as a regional override"
+        }
+
+        return localeKey
     }
 
     val requiredKeys: Set<String>

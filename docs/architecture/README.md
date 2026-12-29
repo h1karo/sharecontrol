@@ -84,9 +84,11 @@ The shared root dispatcher routes `/sc inspect` to the Paper handler. Paper chec
 
 `/sc update check` checks `sharecontrol.command.update-check` before obtaining the server environment or requesting a check. The feature passes a message key and literal values back through the command context when the check completes.
 
-Core defines gameplay permissions and defaults. Paper command modules also contribute action permissions. Paper resolves the actual grant through `CommandContext` or its event adapter. Check permission before target lookup, state reads, cache access, or any service with side effects. Inspection, mark editing, protected-break bypass, update checks, and update notifications have separate permissions. The authorizer sends a denial without calling the protected operation.
+Core defines gameplay permissions and defaults. Paper command modules also contribute action permissions. Paper resolves the actual grant through `CommandContext` or its event adapter. Check permission before target lookup, state reads, cache access, or any service with side effects. Inspection, mark editing, protected-break bypass, update checks, and update notifications have separate permissions. A denied request sends one chat reply and returns `CommandAuthorizer.Result.Denied` without calling the protected operation. An allowed request returns its value in `CommandAuthorizer.Result.Allowed`.
 
 ## Messages and output
+
+`Message.Cause` and `Message.Channel` describe the reply. `MessageSnapshotProvider` supplies the current `MessageCatalogSnapshot`, which applies `LocaleSettings.Mode` and selects the template. `ReferenceTemplate` and `MessageService` share the placeholder grammar in `TemplateSyntax.kt`. `ResolvedMessage` renders plain text. `LocaleFingerprint.kt` defines the identity used by locale history, approvals and translation markers. `LocaleFilePublication.kt` owns atomic file publication.
 
 `CommandContext.reply(Message)` carries the feature key, named arguments, cause and channel. Paper schedules off-thread replies on the server thread and checks the plugin session and recipient before delivery. Only then does it read the player's current locale and resolve the message against the active catalog. A successful reload therefore uses the new translation for its own reply. A rejected reload retains the previous translation.
 

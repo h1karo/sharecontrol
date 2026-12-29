@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
-import ru.h1karo.sharecontrol.messages.LocaleMode
 import ru.h1karo.sharecontrol.messages.LocaleSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigException
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
@@ -97,7 +96,10 @@ internal class WorldPolicyConfigReaderTest {
 
         val forced = reader.read(settings(console = "ru_RU", default = "no", mode = "force"))
         val norwegian = Locale.forLanguageTag("no")
-        assertEquals(LocaleSettings(Locale.forLanguageTag("ru-RU"), norwegian, LocaleMode.FORCE), forced.locales)
+        assertEquals(
+            LocaleSettings(Locale.forLanguageTag("ru-RU"), norwegian, LocaleSettings.Mode.FORCE),
+            forced.locales,
+        )
         assertEquals(norwegian, reader.read(settings("'no'")).locales.console)
         assertEquals(norwegian, reader.read(settings("no")).locales.console)
         assertEquals("locale.console", assertInvalid(settings("ru--RU")).path)
@@ -356,7 +358,10 @@ internal class WorldPolicyConfigReaderTest {
 
         assertTrue(snapshot.creativeAdmissionEnabled)
         assertTrue(snapshot.admitsCreative("CREATIVE"))
-        assertEquals(LocaleSettings(Locale.forLanguageTag("ru"), Locale.ENGLISH, LocaleMode.FORCE), snapshot.locales)
+        assertEquals(
+            LocaleSettings(Locale.forLanguageTag("ru"), Locale.ENGLISH, LocaleSettings.Mode.FORCE),
+            snapshot.locales,
+        )
         assertFalse(snapshot.admitsCreative("quarry"))
         assertFalse(snapshot.admitsCreative("overworld"))
     }
@@ -381,6 +386,11 @@ internal class WorldPolicyConfigReaderTest {
         assertThrows(WorldPolicyConfigException::class.java) { reader.read(yaml) }
 
     private companion object {
-        val ENGLISH_AUTO = LocaleSettings(console = Locale.ENGLISH, default = Locale.ENGLISH, mode = LocaleMode.AUTO)
+        val ENGLISH_AUTO =
+            LocaleSettings(
+                console = Locale.ENGLISH,
+                default = Locale.ENGLISH,
+                mode = LocaleSettings.Mode.AUTO,
+            )
     }
 }

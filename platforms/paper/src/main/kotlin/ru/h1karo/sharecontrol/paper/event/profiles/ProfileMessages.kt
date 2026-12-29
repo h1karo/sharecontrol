@@ -5,7 +5,6 @@ package ru.h1karo.sharecontrol.paper.event.profiles
 
 import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageCause
 import ru.h1karo.sharecontrol.messages.MessageDomain
 
 internal object ProfileMessages {
@@ -40,5 +39,5 @@ internal object ProfileMessages {
 
     fun worldRestricted(): Message = notice("world-restricted")
 
-    private fun notice(key: String): Message = Message(DOMAIN, key, emptyMap(), MessageCause.STANDALONE_NOTICE)
+    private fun notice(key: String): Message = Message(DOMAIN, key, emptyMap(), Message.Cause.STANDALONE_NOTICE)
 }
