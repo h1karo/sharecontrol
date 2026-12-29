@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { checkPackagedConfiguration } from '../../../scripts/release/configuration.mjs';
 import { getFloorJar, paperFloor, paperRuntime, releaseBuilds } from '../../../scripts/release/paper-server.mjs';
@@ -281,6 +282,46 @@ test('only the protected job can publish the pinned selection and read the priva
         assert.match(job, /run-id: \$\{\{ steps\.source\.outputs\.run \}\}/u);
         assert.match(job, /artifact-ids: \$\{\{ steps\.source\.outputs\.ids \}\}/u);
         assert.match(job, /skip-decompress: true\n          digest-mismatch: error/u);
+    }
+});
+
+test('repeated qualification prepares the same release bytes as protected promotion', async t => {
+    const { directory, source, qualification, assets, select, run } = await rehearsal(t);
+    const sourceFile = join(directory, '..', 'source.json');
+    const reportFile = join(directory, '..', 'report.json');
+    await writeFile(sourceFile, JSON.stringify(source));
+    await writeFile(reportFile, JSON.stringify(qualification));
+    const cli = fileURLToPath(new URL('../../../qualification/report.mjs', import.meta.url));
+    const args = [cli, directory, commit, version, '--source', sourceFile];
+    const generate = () => execFileSync(process.execPath, args, { encoding: 'utf8', stdio: 'pipe' });
+
+    const template = generate();
+    const pending = JSON.parse(template);
+    assert.deepEqual(pending.source, source);
+    assert.deepEqual(pending.results, [{
+        ...result, gates: Object.fromEntries(checks.map(name => [name, { status: 'pending', evidence: '' }])),
+    }]);
+    assert.equal(generate(), template);
+    const accepted = execFileSync(process.execPath, [...args, reportFile], { encoding: 'utf8', stdio: 'pipe' });
+    assert.ok(accepted.includes('Qualification-SHA256: ' + hash(JSON.stringify(qualification))));
+
+    const checksum = Buffer.from(`${evidence.sha256} *${file}\n`);
+    const manifest = await readFile(join(directory, 'sharecontrol-release.json'));
+    assert.deepEqual(await readFile(join(directory, file + '.sha256')), checksum);
+    assert.deepEqual(manifest, await readFile(join(directory, file + '.manifest.json')));
+    await select();
+    await run();
+    assert.deepEqual(assets.map(asset => asset.digest), [jar, checksum, manifest].map(bytes => 'sha256:' + hash(bytes)));
+});
+
+test('only canonical release versions can identify a numbered candidate', async () => {
+    const examples = await readFile(new URL('./fixtures/versions.txt', import.meta.url), 'utf8');
+    for (const row of examples.trim().split(/\r?\n/u)) {
+        const [kind, version] = row.split(' ');
+        if (kind === 'candidate') assert.equal(candidateVersion('v' + version), version.split('-')[0]);
+        const tag = 'v' + version + '-rc.12';
+        if (kind === 'release') assert.equal(candidateVersion(tag), version);
+        else assert.throws(() => candidateVersion(tag), /numbered/, tag);
     }
 });
 
