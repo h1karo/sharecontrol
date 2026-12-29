@@ -5,18 +5,16 @@ package ru.h1karo.sharecontrol.paper.access
 
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
-import org.bukkit.permissions.Permission
-import org.bukkit.plugin.PluginManager
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.core.access.AccessDenialReason
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied.AccessDenialReason
 import ru.h1karo.sharecontrol.core.access.ActionPermission
-import ru.h1karo.sharecontrol.core.access.PermissionDefault
-import ru.h1karo.sharecontrol.core.access.PermissionSender
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 import java.lang.reflect.Proxy
-import org.bukkit.permissions.PermissionDefault as BukkitPermissionDefault
 
 internal class PaperAccessTest {
     private val ordinaryBuild =
@@ -39,9 +37,10 @@ internal class PaperAccessTest {
                 "builder" to setOf(ordinaryBuild.node, privilegedBypass.node),
                 "visitor" to setOf(ordinaryBuild.node),
             )
-        val access = access { sender, node -> grants[sender.name]?.contains(node) == true }
-        access.register(ordinaryBuild)
-        access.register(privilegedBypass)
+        val access =
+            access(ordinaryBuild, privilegedBypass) { sender, node ->
+                grants[sender.name]?.contains(node) == true
+            }
 
         assertEquals(ActionAccessResult.Allowed, access.check(player("builder"), ordinaryBuild))
         assertEquals(ActionAccessResult.Allowed, access.check(player("builder"), privilegedBypass))
@@ -54,24 +53,73 @@ internal class PaperAccessTest {
 
     @Test
     fun permissionProviderFailureDeniesTheAction() {
-        val access = access { _, _ -> error("provider unavailable") }
-        access.register(privilegedBypass)
+        val failure = IllegalStateException("provider unavailable")
+        val access = access(privilegedBypass) { _, _ -> throw failure }
 
         assertEquals(
-            ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE),
+            ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE, failure),
             access.check(player("builder"), privilegedBypass),
         )
+    }
+
+    @Test
+    fun missingGrantIsSilentAndProviderFailuresAreReportedOncePerEnablement() {
+        val failure = IllegalStateException("provider unavailable")
+        val reports = mutableListOf<Pair<String, RuntimeException>>()
+        val provider =
+            PermissionProvider { _, node ->
+                if (node == ordinaryBuild.node) {
+                    false
+                } else {
+                    throw failure
+                }
+            }
+        val actions = listOf(ordinaryBuild, privilegedBypass).associateBy { it.node }
+        val access = PaperAccess(provider, actions::get) { node, cause -> reports += node to cause }
+        val sender = player("builder")
+
+        val denied = access.checkCommand(sender, ordinaryBuild.node)
+        assertEquals(ActionAccessResult.Denied(AccessDenialReason.PERMISSION_NOT_GRANTED), denied)
+        access.reportFailure(ordinaryBuild.node, denied)
+        assertTrue(reports.isEmpty())
+
+        val update = "sharecontrol.command.update-check"
+        val result = access.checkCommand(sender, update)
+        assertEquals(ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE, failure), result)
+        assertTrue(reports.isEmpty())
+        access.reportFailure(update, result)
+        assertEquals(listOf(update to failure), reports)
+        assertEquals(
+            ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE, failure),
+            access.checkAndReportFailure(sender, privilegedBypass),
+        )
+        assertEquals(1, reports.size)
+    }
+
+    @Test
+    fun failedDiagnosticKeepsTheOriginalDenialAndDoesNotRetry() {
+        val providerFailure = IllegalStateException("provider")
+        val diagnostic = IllegalStateException("handler")
+        val provider = PermissionProvider { _, _ -> throw providerFailure }
+        val access = PaperAccess(provider, { privilegedBypass }) { _, _ -> throw diagnostic }
+        val sender = player("builder")
+
+        repeat(2) {
+            val result = access.checkAndReportFailure(sender, privilegedBypass)
+            assertEquals(ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE, providerFailure), result)
+        }
+
+        assertSame(diagnostic, providerFailure.suppressed.single())
     }
 
     @Test
     fun disallowedSenderAndUnknownActionDoNotCallTheProvider() {
         var calls = 0
         val access =
-            access { _, _ ->
+            access(privilegedBypass) { _, _ ->
                 calls++
                 true
             }
-        access.register(privilegedBypass)
 
         assertEquals(
             ActionAccessResult.Denied(AccessDenialReason.SENDER_NOT_ALLOWED),
@@ -84,51 +132,21 @@ internal class PaperAccessTest {
         assertEquals(0, calls)
     }
 
-    @Test
-    fun rejectsDuplicateActionRegistration() {
-        val access = access { _, _ -> true }
-        access.register(privilegedBypass)
-
-        assertThrows(IllegalArgumentException::class.java) { access.register(privilegedBypass) }
-    }
-
-    @Test
-    fun registersDeclaredDefaultAndRemovesOnlyPermissionCreatedByTheService() {
-        var permission: Permission? = null
-        var removedNode: String? = null
-        val pluginManager =
-            Proxy.newProxyInstance(
-                PluginManager::class.java.classLoader,
-                arrayOf(PluginManager::class.java),
-            ) { _, method, arguments ->
-                when (method.name) {
-                    "getPermission" -> permission
-                    "addPermission" -> permission = arguments?.firstOrNull() as Permission
-                    "removePermission" -> removedNode = arguments?.firstOrNull() as String
-                    else -> null
-                }
-            } as PluginManager
-        val access =
-            PaperAccess(
-                PermissionProvider { _, _ -> true },
-                BukkitPermissionRegistrar(pluginManager),
-            )
-
-        access.register(ordinaryBuild)
-        access.close()
-
-        assertEquals(BukkitPermissionDefault.TRUE, permission?.default)
-        assertEquals(ordinaryBuild.node, removedNode)
-    }
-
     private fun player(name: String): Player =
         proxy(Player::class.java) { methodName ->
-            if (methodName == "getName") name else null
+            if (methodName == "getName") {
+                name
+            } else {
+                null
+            }
         }
 
     private fun commandSender(): CommandSender = proxy(CommandSender::class.java) { null }
 
-    private fun access(provider: PermissionProvider): PaperAccess = PaperAccess(provider, TestRegistrar())
+    private fun access(
+        vararg actions: ActionPermission,
+        provider: PermissionProvider,
+    ): PaperAccess = PaperAccess(provider, actions.associateBy { it.node }::get)
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> proxy(
@@ -143,16 +161,4 @@ internal class PaperAccessTest {
                 else -> value(method.name)
             }
         } as T
-}
-
-private class TestRegistrar : PermissionRegistrar {
-    private val actions = mutableSetOf<String>()
-
-    override fun register(action: ActionPermission) {
-        actions += action.node
-    }
-
-    override fun unregister(permissionNode: String) {
-        actions -= permissionNode
-    }
 }

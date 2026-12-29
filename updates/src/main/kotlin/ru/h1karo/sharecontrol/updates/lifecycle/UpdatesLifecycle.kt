@@ -77,12 +77,13 @@ internal class UpdatesLifecycle
             }
         }
 
-        private fun notice(hasPermission: (String) -> Boolean): Message? {
-            if (settings?.notifyOnJoin != true || !hasPermission(UpdatePermissions.NOTIFY_UPDATE)) {
+        private fun notice(checkPermission: (String) -> Boolean): Message? {
+            if (settings?.notifyOnJoin != true) {
                 return null
             }
 
-            return environment.selectionInput()?.let(::cachedNotice)
+            val granted = checkPermission(UpdatePermissions.NOTIFY_UPDATE)
+            return if (granted) environment.selectionInput()?.let(::cachedNotice) else null
         }
 
         private fun cachedNotice(input: SelectionInput): Message? {

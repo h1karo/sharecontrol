@@ -66,7 +66,7 @@ internal class ProductionGuard
             action: ProductionAction,
         ): ProductionDecision {
             val actor = producer(player) ?: return ProductionDecision.UNAVAILABLE
-            val permission = access.check(player, action.permission)
+            val permission = access.checkAndReportFailure(player, action.permission)
             return if (producer(player) == actor) {
                 directProduction(actor.mode, settings.current.admitsCreative(player.world.name), permission)
             } else {

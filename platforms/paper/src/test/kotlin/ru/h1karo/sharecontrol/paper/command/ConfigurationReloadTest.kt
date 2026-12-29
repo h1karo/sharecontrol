@@ -195,7 +195,7 @@ internal class ConfigurationReloadTest {
         val checkedPermissions = mutableListOf<String>()
         val replies = mutableListOf<String>()
 
-        override fun hasPermission(permission: String): Boolean {
+        override fun checkPermissionAndReportFailure(permission: String): Boolean {
             checkedPermissions += permission
             return permission in permissions
         }

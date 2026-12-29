@@ -172,7 +172,7 @@ internal class BaseCommandsModuleTest {
     ) : CommandContext {
         val replies = mutableListOf<String>()
 
-        override fun hasPermission(permission: String): Boolean = permission == grant
+        override fun checkPermissionAndReportFailure(permission: String): Boolean = permission == grant
 
         override fun reply(message: Message) {
             val component = messages.resolve(message, locale).component()

@@ -39,7 +39,6 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
-import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
@@ -66,7 +65,7 @@ internal class BlockProfileActionGuardTest {
     private val access =
         PaperAccess(
             { _, _ -> error("No block permission check expected") },
-            proxy(PermissionRegistrar::class.java),
+            { null },
         )
     private val marks = proxy(BlockMarks::class.java)
     private val batches = proxy(BlockMarkBatches::class.java)

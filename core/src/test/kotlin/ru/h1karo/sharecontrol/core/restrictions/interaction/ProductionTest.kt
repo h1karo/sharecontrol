@@ -7,10 +7,10 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.core.access.AccessDenialReason
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
-import ru.h1karo.sharecontrol.core.access.PermissionDefault
-import ru.h1karo.sharecontrol.core.access.PermissionSender
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied.AccessDenialReason
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
+import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult

@@ -127,6 +127,7 @@ internal class UpdateCheckCommandTest {
                 assertEquals(reply, context.replies.single())
                 assertEquals(listOf(UpdateCheckCommand.PERMISSION), context.checkedPermissions)
             }
+
             assertEquals(0, executor.submittedCount)
         } finally {
             service.close()
@@ -294,7 +295,7 @@ internal class UpdateCheckCommandTest {
         val replyLatch = CountDownLatch(1)
         val checkedPermissions = mutableListOf<String>()
 
-        override fun hasPermission(permission: String): Boolean {
+        override fun checkPermissionAndReportFailure(permission: String): Boolean {
             checkedPermissions += permission
             return permitted
         }

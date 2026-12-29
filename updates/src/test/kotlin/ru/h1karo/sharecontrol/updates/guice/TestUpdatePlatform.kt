@@ -29,7 +29,7 @@ internal class TestUpdatePlatform(
         return AutoCloseable { timers.remove(refresh) }
     }
 
-    override fun onJoin(notice: (hasPermission: (String) -> Boolean) -> Message?): AutoCloseable {
+    override fun onJoin(notice: (checkPermission: (String) -> Boolean) -> Message?): AutoCloseable {
         join = notice
         return AutoCloseable { join = null }
     }

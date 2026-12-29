@@ -57,7 +57,7 @@ internal class LocaleCommandsModuleTest {
     ) : CommandContext {
         val replies = mutableListOf<Message>()
 
-        override fun hasPermission(permission: String): Boolean = granted
+        override fun checkPermissionAndReportFailure(permission: String): Boolean = granted
 
         override fun reply(message: Message) {
             replies += message

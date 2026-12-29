@@ -43,10 +43,13 @@ internal class TransferAccess
                 return TransferDecision.DENY
             }
 
-            val decision =
-                states.firstNotNullOfOrNull { (actor, state) ->
-                    evaluate(actor, state, transfer).takeUnless { it == TransferDecision.ALLOW }
-                } ?: TransferDecision.ALLOW
+            var decision = TransferDecision.ALLOW
+            for ((actor, state) in states) {
+                decision = evaluate(actor, state, transfer)
+                if (decision != TransferDecision.ALLOW) {
+                    break
+                }
+            }
 
             // Permission callbacks may synchronously change worlds or start a profile switch.
             val changed =
@@ -81,7 +84,7 @@ internal class TransferAccess
         ): TransferDecision {
             val grants =
                 if (state.activeMode == ProfileMode.CREATIVE) {
-                    transfer.required.associateWith { access.check(actor, it.permission) }
+                    transfer.required.associateWith { access.checkAndReportFailure(actor, it.permission) }
                 } else {
                     emptyMap()
                 }

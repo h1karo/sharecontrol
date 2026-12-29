@@ -4,14 +4,12 @@
 package ru.h1karo.sharecontrol.paper.worldpolicy
 
 import com.google.inject.Inject
-import org.bukkit.event.HandlerList
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.core.access.ActionPermission
-import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.bootstrap.CreativeAdmission
 import ru.h1karo.sharecontrol.paper.bootstrap.SavedPlayerMode
 import ru.h1karo.sharecontrol.paper.bootstrap.readInitialPlayerMode
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 
 internal class WorldPolicyLifecycle
@@ -19,48 +17,22 @@ internal class WorldPolicyLifecycle
     constructor(
         private val plugin: JavaPlugin,
         private val settings: PluginSettings,
-        private val access: PaperAccess,
-        private val actions: Set<@JvmSuppressWildcards ActionPermission>,
     ) : LifecycleComponent {
-        private var admission: CreativeAdmission? = null
-        private val registeredActions = mutableListOf<ActionPermission>()
+        private val group = ListenerGroup(plugin)
 
-        @Suppress("TooGenericExceptionCaught")
         override fun start() {
-            try {
+            group.attach {
                 val server = plugin.server
-                val listener =
+                val admission =
                     CreativeAdmission(
                         creativeAdmissionEnabled = { settings.current.creativeAdmissionEnabled },
                         defaultGameMode = { server.readInitialPlayerMode() },
                         savedMode = SavedPlayerMode(server.levelDirectory, server.onlineMode),
                         logger = plugin.logger,
                     )
-
-                for (action in actions) {
-                    access.register(action)
-                    registeredActions += action
-                }
-
-                admission = listener
-                server.pluginManager.registerEvents(listener, plugin)
-            } catch (failure: Throwable) {
-                runCatching { stop() }.exceptionOrNull()?.let { cleanupFailure ->
-                    if (cleanupFailure !== failure) {
-                        failure.addSuppressed(cleanupFailure)
-                    }
-                }
-                throw failure
+                listOf(admission)
             }
         }
 
-        override fun stop() {
-            try {
-                admission?.let(HandlerList::unregisterAll)
-            } finally {
-                admission = null
-                registeredActions.asReversed().forEach(access::unregister)
-                registeredActions.clear()
-            }
-        }
+        override fun stop() = group.close()
     }

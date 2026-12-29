@@ -281,7 +281,7 @@ internal class BlockMarkCommandsTest {
     }
 
     private inner class Context(
-        private val granted: String,
+        granted: String,
         private val locale: Locale,
         private val target: BlockCommandTarget = found,
     ) : BlockCommandContext {
@@ -289,7 +289,9 @@ internal class BlockMarkCommandsTest {
         var lookups = 0
             private set
 
-        override fun hasPermission(permission: String): Boolean = permission == "sharecontrol.command.$granted"
+        private val grantedNode = "sharecontrol.command.$granted"
+
+        override fun checkPermissionAndReportFailure(permission: String): Boolean = permission == grantedNode
 
         override fun reply(message: Message) {
             val component = messages.resolve(message, locale).component()

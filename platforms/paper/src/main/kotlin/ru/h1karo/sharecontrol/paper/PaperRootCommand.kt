@@ -12,6 +12,7 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.RootCommand
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
@@ -76,7 +77,11 @@ private class PaperCommandContext(
     private val messages: MessageService,
     private val canDeliver: () -> Boolean,
 ) : BlockCommandContext {
-    override fun hasPermission(permission: String): Boolean = access.hasCommandPermission(sender, permission)
+    override fun checkPermissionAndReportFailure(permission: String): Boolean {
+        val result = access.checkCommand(sender, permission)
+        access.reportFailure(permission, result)
+        return result == ActionAccessResult.Allowed
+    }
 
     override fun findBlockTarget(): BlockCommandTarget {
         val player = sender as? Player ?: return BlockCommandTarget.NoPlayer

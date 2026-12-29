@@ -12,38 +12,37 @@ import ru.h1karo.sharecontrol.paper.PaperRootCommand
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 
-internal class PaperCommandRegistrationLifecycle
+internal class PaperCommandRegistrationLifecycle(
+    private val rootCommand: RootCommand,
+    private val publish: (() -> Boolean) -> Unit,
+) : LifecycleComponent {
     @Inject
     constructor(
-        private val plugin: JavaPlugin,
-        private val rootCommand: RootCommand,
-        private val access: PaperAccess,
-        private val messages: MessageService,
-    ) : LifecycleComponent {
-        private val replySession = PaperReplySession()
+        plugin: JavaPlugin,
+        rootCommand: RootCommand,
+        access: PaperAccess,
+        messages: MessageService,
+    ) : this(rootCommand, { isCurrentSession ->
+        val command = PaperRootCommand(plugin, rootCommand, access, messages, isCurrentSession)
+        plugin.registerCommand("sc", "ShareControl commands", listOf("sharecontrol"), command)
+    })
 
-        @Suppress("TooGenericExceptionCaught")
-        override fun start() {
-            if (rootCommand.branchNames.isEmpty()) {
-                return
-            }
+    private val replySession = PaperReplySession()
 
-            val sessionId = replySession.begin()
-            val command =
-                PaperRootCommand(
-                    plugin = plugin,
-                    rootCommand = rootCommand,
-                    access = access,
-                    messages = messages,
-                    isCurrentSession = { replySession.isCurrent(sessionId) },
-                )
-            try {
-                plugin.registerCommand("sc", "ShareControl commands", listOf("sharecontrol"), command)
-            } catch (failure: Throwable) {
-                stop()
-                throw failure
-            }
+    @Suppress("TooGenericExceptionCaught")
+    override fun start() {
+        if (rootCommand.branchNames.isEmpty()) {
+            return
         }
 
-        override fun stop() = replySession.invalidate()
+        val sessionId = replySession.begin()
+        try {
+            publish { replySession.isCurrent(sessionId) }
+        } catch (failure: Throwable) {
+            stop()
+            throw failure
+        }
     }
+
+    override fun stop() = replySession.invalidate()
+}

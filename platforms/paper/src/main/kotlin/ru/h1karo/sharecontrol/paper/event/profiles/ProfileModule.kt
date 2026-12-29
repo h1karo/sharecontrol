@@ -4,12 +4,10 @@
 package ru.h1karo.sharecontrol.paper.event.profiles
 
 import com.google.inject.AbstractModule
-import com.google.inject.Inject
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.multibindings.ProvidesIntoSet
-import org.bukkit.event.HandlerList
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.context.PlayerMode
@@ -22,7 +20,6 @@ import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.storage.profiles.PaperPlayerProfiles
-import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 
@@ -83,39 +80,3 @@ internal class ProfileModule : AbstractModule() {
             )
         }
 }
-
-internal class ProfileLifecycle
-    @Inject
-    @Suppress("LongParameterList")
-    constructor(
-        private val plugin: JavaPlugin,
-        mode: ProfileModeListener,
-        death: ProfileDeathListener,
-        temporaryItems: ProfileTemporaryItems,
-        items: ProfileItemGuard,
-        world: ProfileWorldGuard,
-        private val inventoryUses: ProfileInventoryUses,
-    ) : LifecycleComponent {
-        private val listeners = listOf(mode, death, temporaryItems, items, world, inventoryUses)
-
-        @Suppress("TooGenericExceptionCaught")
-        override fun start() {
-            try {
-                for (listener in listeners) {
-                    plugin.server.pluginManager.registerEvents(listener, plugin)
-                }
-            } catch (failure: Throwable) {
-                runCatching { stop() }.exceptionOrNull()?.let { cleanupFailure ->
-                    if (cleanupFailure !== failure) {
-                        failure.addSuppressed(cleanupFailure)
-                    }
-                }
-                throw failure
-            }
-        }
-
-        override fun stop() {
-            listeners.forEach(HandlerList::unregisterAll)
-            inventoryUses.clear()
-        }
-    }

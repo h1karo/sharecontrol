@@ -14,16 +14,21 @@ This policy applies only to programmatic access to ShareControl code. The [produ
 
 [Gradle settings](../../settings.gradle.kts) map five shared Kotlin/JVM projects to root directories and `:paper` to [platforms/paper](../../platforms/paper/build.gradle.kts). The build uses the Gradle Wrapper and JDK 25. Paper 26.3 is the first target.
 
-[plugin.yml](../../platforms/paper/src/main/resources/plugin.yml) names [ShareControlPlugin](../../platforms/paper/src/main/kotlin/ru/h1karo/sharecontrol/paper/ShareControlPlugin.kt). Each enablement creates one Guice injector. `PaperModule` supplies the plugin, server, update adapters and command lifecycles. `RuntimeModule` provides `PluginRuntime`, `CommandsModule` collects command branches and `MessagesModule` provides catalog and rendering services. The runtime starts components in four stages.
+[plugin.yml](../../platforms/paper/src/main/resources/plugin.yml) names [ShareControlPlugin](../../platforms/paper/src/main/kotlin/ru/h1karo/sharecontrol/paper/ShareControlPlugin.kt). Each enablement creates one Guice injector. `PaperModule` supplies the plugin, server, update adapters and command lifecycles. `RuntimeModule` provides `PluginRuntime`, `CommandsModule` collects command branches and `MessagesModule` provides catalog and rendering services. The runtime starts components in five stages.
 
 | Stage | Work |
 | --- | --- |
 | `LOAD` | `ConfigurationModule` loads world settings and contributed catalogs into one snapshot. Invalid startup configuration selects protected block rules, suspends Creative admission and selects English. A broken packaged catalog stops startup. |
 | `ASSEMBLE` | `CommandAssemblyLifecycle` resolves the root dispatcher. `BaseCommandsModule` supplies help and version, `BlockMarkCommandsModule` inspect, mark and unmark, `ConfigCommandsModule` reload, `LocaleCommandsModule` locale and `UpdatesModule` update. |
-| `ATTACH` | `WorldPolicyModule` provides shared access, registers contributed permissions and attaches Creative admission. `ProfileModule`, `TransferModule`, `BlockOriginModule` and `ProductionModule` attach their listeners. Block origin also registers placement and protection bypass. `UpdatesModule` attaches join notices and starts enabled background checks. |
+| `REGISTER` | `AccessModule` provides `PaperAccess`. Its `PermissionLifecycle` registers feature contributions, including placement and protection bypass. It owns the active action index and releases newly added nodes in reverse order. The Bukkit registrar checks existing defaults and preserves descriptor permissions. |
+| `ATTACH` | World policy attaches Creative admission. Profiles, transfers, block origin, production and update notices each register their own listeners through a separate `ListenerGroup`. The update module also starts enabled background checks. |
 | `EXPOSE` | With branches present, `PaperCommandRegistrationLifecycle` opens a reply session and registers one dispatcher under `/sc` and `/sharecontrol`. Stopping invalidates the session. |
 
-A failed stage prevents later stages. After successful startup the plugin asks `LocaleMaintenance` to record the English reference. An I/O failure here produces a warning. Disable delegates to `PluginRuntime.stop()`.
+When checking an action, `PaperAccess` looks up its active registration and verifies the sender kind. Command checks also accept descriptor-only nodes, including update permissions. A failed check carries the provider exception. Command, join and gameplay adapters request a diagnostic before applying the denial. They share a limit of one warning per enablement. Disabled join notices skip permission lookup.
+
+Each feature controls listener order and the cleanup of its own resources. A failed registration also detaches partially installed handlers. Cleanup continues after a failure and preserves secondary exceptions. The runtime stops completed components in reverse order and skips later stages.
+
+Once startup returns successfully, the plugin resolves `StartupCompletion` and calls it once. `ConfigurationModule` supplies the messages implementation, `LocaleStartupCompletion`, which records the English reference through `LocaleMaintenance` and warns on I/O failure. Disable delegates to `PluginRuntime.stop()`.
 
 On `/sc reload`, `PaperConfiguration` can replace settings and catalogs together. The command calls reload listeners only after an applied result. `ProfileModule.recoverTemporaryItemsOnReload` contributes a `ConfigurationReloadListener` that calls `ProfileTemporaryItems.schedule` for each online player.
 

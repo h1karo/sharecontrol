@@ -6,8 +6,8 @@ package ru.h1karo.sharecontrol.command
 import ru.h1karo.sharecontrol.messages.Message
 
 interface CommandContext {
-    /** Checks access while handling the command on its platform thread. */
-    fun hasPermission(permission: String): Boolean
+    /** Resolves access on the platform thread and reports technical failures before returning a denial. */
+    fun checkPermissionAndReportFailure(permission: String): Boolean
 
     /**
      * Queues a message for localization at delivery. A deferred caller may invoke this off-thread.

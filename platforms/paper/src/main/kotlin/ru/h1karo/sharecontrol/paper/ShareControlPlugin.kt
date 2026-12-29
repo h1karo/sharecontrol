@@ -5,10 +5,11 @@ package ru.h1karo.sharecontrol.paper
 
 import com.google.inject.Guice
 import com.google.inject.Module
+import com.google.inject.Provider
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.CommandsModule
-import ru.h1karo.sharecontrol.messages.LocaleMaintenance
 import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.paper.access.AccessModule
 import ru.h1karo.sharecontrol.paper.blocks.BlockOriginModule
 import ru.h1karo.sharecontrol.paper.command.BaseCommandsModule
 import ru.h1karo.sharecontrol.paper.command.BlockMarkCommandsModule
@@ -21,9 +22,8 @@ import ru.h1karo.sharecontrol.paper.event.restrictions.transfer.TransferModule
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicyModule
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
+import ru.h1karo.sharecontrol.runtime.StartupCompletion
 import ru.h1karo.sharecontrol.updates.guice.UpdatesModule
-import java.io.IOException
-import java.util.logging.Level
 
 class ShareControlPlugin : JavaPlugin() {
     private var runtime: PluginRuntime? = null
@@ -32,8 +32,7 @@ class ShareControlPlugin : JavaPlugin() {
         val injector = Guice.createInjector(pluginModules())
         val pluginRuntime = injector.getInstance(PluginRuntime::class.java)
         runtime = pluginRuntime
-        pluginRuntime.start()
-        recordStartedReference(injector.getInstance(LocaleMaintenance::class.java))
+        startPlugin(pluginRuntime, injector.getProvider(StartupCompletion::class.java))
     }
 
     override fun onDisable() {
@@ -49,6 +48,7 @@ class ShareControlPlugin : JavaPlugin() {
             CommandsModule(),
             ConfigurationModule(),
             MessagesModule(),
+            AccessModule(),
             WorldPolicyModule(),
             ProfileModule(),
             TransferModule(),
@@ -60,12 +60,12 @@ class ShareControlPlugin : JavaPlugin() {
             LocaleCommandsModule(),
             UpdatesModule(),
         )
+}
 
-    private fun recordStartedReference(maintenance: LocaleMaintenance) {
-        try {
-            maintenance.recordStartedReference()
-        } catch (failure: IOException) {
-            logger.log(Level.WARNING, "Cannot record the started English message reference.", failure)
-        }
-    }
+internal fun startPlugin(
+    runtime: PluginRuntime,
+    completion: Provider<StartupCompletion>,
+) {
+    runtime.start()
+    completion.get().onStarted()
 }

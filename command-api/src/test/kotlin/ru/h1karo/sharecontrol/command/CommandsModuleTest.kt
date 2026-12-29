@@ -101,7 +101,7 @@ internal class CommandsModuleTest {
     private class RecordingContext : CommandContext {
         val replies = mutableListOf<String>()
 
-        override fun hasPermission(permission: String): Boolean = false
+        override fun checkPermissionAndReportFailure(permission: String): Boolean = false
 
         override fun reply(message: Message) {
             replies += message.key

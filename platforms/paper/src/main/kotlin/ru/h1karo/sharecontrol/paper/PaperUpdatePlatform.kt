@@ -6,11 +6,11 @@ package ru.h1karo.sharecontrol.paper
 import com.google.inject.Inject
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
-import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
@@ -18,6 +18,7 @@ import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.config.UpdateScheduleException
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
+import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.UpdateSettings
 import java.util.concurrent.Executor
@@ -56,18 +57,24 @@ internal class PaperUpdatePlatform
             return AutoCloseable { task.cancel() }
         }
 
-        override fun onJoin(notice: (hasPermission: (String) -> Boolean) -> Message?): AutoCloseable {
+        override fun onJoin(notice: (checkPermission: (String) -> Boolean) -> Message?): AutoCloseable {
             val listener =
                 object : Listener {
                     @EventHandler(priority = EventPriority.MONITOR)
                     fun onJoin(event: PlayerJoinEvent) {
                         val player = event.player
-                        val message = notice { node -> access.hasCommandPermission(player, node) } ?: return
+                        val message =
+                            notice { node ->
+                                val result = access.checkCommand(player, node)
+                                access.reportFailure(node, result)
+                                result == ActionAccessResult.Allowed
+                            } ?: return
                         deliverMessage(messages.resolve(message, player.messageLocale()), player, plugin.logger)
                     }
                 }
-            plugin.server.pluginManager.registerEvents(listener, plugin)
-            return AutoCloseable { HandlerList.unregisterAll(listener) }
+            val group = ListenerGroup(plugin)
+            group.attach { listOf(listener) }
+            return group
         }
 
         private companion object {
