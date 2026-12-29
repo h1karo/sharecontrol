@@ -37,15 +37,13 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.context.PlayerMode
-import ru.h1karo.sharecontrol.core.profiles.InventorySnapshot
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
-import ru.h1karo.sharecontrol.core.profiles.ProfileRead
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
-import ru.h1karo.sharecontrol.core.profiles.ProfileWrite
-import ru.h1karo.sharecontrol.core.profiles.TransitionPhase
+import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
+import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
 import ru.h1karo.sharecontrol.messages.LocaleSettings
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
@@ -57,6 +55,7 @@ import ru.h1karo.sharecontrol.paper.access.PermissionProvider
 import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
+import ru.h1karo.sharecontrol.paper.context.playerMode
 import java.util.UUID
 import java.util.logging.Logger
 
@@ -290,7 +289,7 @@ internal class ProfileModeListenerTest {
                 assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
             }
 
-            denied += next.profileMode()
+            denied += next.playerMode()
         }
 
         ModeFixture(GameMode.CREATIVE, denied = denied).runCase { fixture ->
@@ -320,7 +319,7 @@ internal class ProfileModeListenerTest {
             assertEquals(GameMode.SPECTATOR, fixture.mode)
             assertTrue(fixture.records.quarantined)
             val journal = checkNotNull(fixture.records.saved?.transition)
-            assertEquals(TransitionPhase.PREPARED, journal.phase)
+            assertEquals(ProfileTransition.Phase.PREPARED, journal.phase)
             assertEquals(1, fixture.kicks.size)
             assertEquals(INITIAL_EXPERIENCE, fixture.experience)
             assertEquals(0, fixture.inventoryWrites)
@@ -353,7 +352,7 @@ internal class ProfileModeListenerTest {
             fixture.rejoin()
 
             val journal = checkNotNull(fixture.records.saved?.transition)
-            assertEquals(TransitionPhase.PREPARED, journal.phase)
+            assertEquals(ProfileTransition.Phase.PREPARED, journal.phase)
             assertTrue(fixture.kicks.isEmpty())
             fixture.records.failWrites = failReconciliation
             fixture.dead = false
@@ -494,7 +493,7 @@ internal class ProfileModeListenerTest {
             assertEquals(GameMode.ADVENTURE, fixture.mode)
             assertTrue(fixture.state().pendingOrQuarantined)
             val journal = requireNotNull(fixture.records.saved?.transition)
-            assertEquals(TransitionPhase.PREPARED, journal.phase)
+            assertEquals(ProfileTransition.Phase.PREPARED, journal.phase)
 
             fixture.dead = false
             fixture.profiles.finish(fixture.player)
@@ -542,7 +541,7 @@ internal class ProfileModeListenerTest {
             val record = ProfileRules.bootstrap(PlayerMode.SURVIVAL, emptySnapshot(), emptyList())
             val seeded = record.copy(inactive = record.inactive + (PlayerMode.CREATIVE to target))
             val prepared = checkNotNull(ProfileRules.prepare(seeded, PlayerMode.CREATIVE, source, target))
-            val applied = checkNotNull(prepared.transition).copy(phase = TransitionPhase.APPLIED)
+            val applied = checkNotNull(prepared.transition).copy(phase = ProfileTransition.Phase.APPLIED)
             val journal = prepared.copy(transition = applied)
 
             fixture.disconnect()
@@ -772,7 +771,7 @@ internal class ProfileModeListenerTest {
             assertTrue(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
             val prepared = checkNotNull(fixture.records.saved)
             val pending = checkNotNull(prepared.transition)
-            assertEquals(TransitionPhase.PREPARED, pending.phase)
+            assertEquals(ProfileTransition.Phase.PREPARED, pending.phase)
             assertEquals(INITIAL_LEVEL, pending.sourceSnapshot.level)
             fixture.runNextTick()
 
@@ -1039,25 +1038,29 @@ internal class ProfileModeListenerTest {
         var quarantined = false
             private set
 
-        override fun read(playerId: UUID): ProfileRead =
-            if (quarantined) ProfileRead.Quarantined else saved?.let { ProfileRead.Valid(it) } ?: ProfileRead.Missing
+        override fun read(playerId: UUID): PlayerProfiles.Read =
+            if (quarantined) {
+                PlayerProfiles.Read.Quarantined
+            } else {
+                saved?.let { PlayerProfiles.Read.Valid(it) } ?: PlayerProfiles.Read.Missing
+            }
 
         override fun write(
             playerId: UUID,
             record: ProfileRecord,
-        ): ProfileWrite {
+        ): PlayerProfiles.Write {
             if (failWrites) {
-                return ProfileWrite.UNAVAILABLE
+                return PlayerProfiles.Write.UNAVAILABLE
             }
 
             saved = record
             writes++
-            return ProfileWrite.WRITTEN
+            return PlayerProfiles.Write.WRITTEN
         }
 
-        override fun quarantine(playerId: UUID): ProfileWrite {
+        override fun quarantine(playerId: UUID): PlayerProfiles.Write {
             quarantined = true
-            return ProfileWrite.WRITTEN
+            return PlayerProfiles.Write.WRITTEN
         }
     }
 }

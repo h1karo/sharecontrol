@@ -21,7 +21,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.core.context.PlayerMode;
-import ru.h1karo.sharecontrol.core.profiles.InventorySnapshot;
+import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot;
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord;
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerProfileCodec;
 

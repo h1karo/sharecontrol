@@ -54,7 +54,7 @@ internal class BlockMarkCodecTest {
             )
 
         assertArrayEquals(expectedBytes, encoded)
-        assertEquals(BlockMarkCodec.DecodeResult.Decoded(mark), BlockMarkCodec.decode(encoded))
+        assertEquals(BlockMarkCodec.DecodeResult.Decoded(mark), BlockMarkCodec.decode(expectedBytes))
     }
 
     @Test
@@ -63,12 +63,12 @@ internal class BlockMarkCodecTest {
         val revision = UUID.fromString("00000000-0000-0000-0000-000000000001")
         val mark = BlockMark("stone", BlockAttribution(playerId), revision)
 
-        val legacyBytes = BlockMarkCodec.encode(mark.copy(revision = null))
+        val legacyBytes = "5343424d00000001000573746f6e6500112233445566778899aabbccddeeff".hexToByteArray()
         val expectedBytes = legacyBytes.also { it[7] = 2 } + ByteArray(16).also { it[15] = 1 }
         val encoded = BlockMarkCodec.encode(mark)
 
         assertArrayEquals(expectedBytes, encoded)
-        assertEquals(BlockMarkCodec.DecodeResult.Decoded(mark), BlockMarkCodec.decode(encoded))
+        assertEquals(BlockMarkCodec.DecodeResult.Decoded(mark), BlockMarkCodec.decode(expectedBytes))
         assertEquals(BlockMarkCodec.DecodeResult.Malformed, BlockMarkCodec.decode(encoded.copyOf(encoded.size - 1)))
     }
 
@@ -85,6 +85,15 @@ internal class BlockMarkCodecTest {
         val mark = BlockMark("minecraft:calcite", BlockAttribution(UUID.randomUUID()))
 
         assertEquals(BlockMarkCodec.DecodeResult.Decoded(mark), BlockMarkCodec.decode(BlockMarkCodec.encode(mark)))
+    }
+
+    @Test
+    fun rejectsNonAsciiMaterialKeysAndBrokenUtf8WithCorrectFieldLengths() {
+        val header = "5343424d000000010002".hexToByteArray()
+        for (key in listOf("c3a9", "e282", "c328")) {
+            val encoded = header + key.hexToByteArray() + ByteArray(16)
+            assertEquals(BlockMarkCodec.DecodeResult.Malformed, BlockMarkCodec.decode(encoded))
+        }
     }
 
     @Test

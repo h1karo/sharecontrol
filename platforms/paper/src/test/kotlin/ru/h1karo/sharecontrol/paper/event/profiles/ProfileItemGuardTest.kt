@@ -45,6 +45,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
+import ru.h1karo.sharecontrol.paper.context.playerMode
 import java.lang.reflect.Proxy
 import java.util.UUID
 
@@ -120,7 +121,7 @@ internal class ProfileItemGuardTest {
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
                 val mode = if (id == restrictedCreative.uniqueId) GameMode.CREATIVE else GameMode.SURVIVAL
-                ProfileState(mode.profileMode(), !blocked, blocked)
+                ProfileState(mode.playerMode(), usableProfile = !blocked, pendingOrQuarantined = blocked)
             }
         val listener = ProfileItemGuard(ProfileActionGuard(profiles, settings))
 
@@ -138,7 +139,7 @@ internal class ProfileItemGuardTest {
         val profiles =
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
-                ProfileState(GameMode.SURVIVAL.profileMode(), !blocked, blocked)
+                ProfileState(GameMode.SURVIVAL.playerMode(), usableProfile = !blocked, pendingOrQuarantined = blocked)
             }
         val item = proxy(Item::class.java) { error("Unexpected pickup item call: $it") }
         val arrow = proxy(AbstractArrow::class.java) { error("Unexpected arrow call: $it") }
@@ -151,6 +152,7 @@ internal class ProfileItemGuardTest {
                     if (event.player.uniqueId == pending.uniqueId) {
                         cancellationReachedTheLaterHandler = event.isCancelled
                     }
+
                     event.isCancelled = false
                 }
             }
@@ -326,7 +328,7 @@ internal class ProfileItemGuardTest {
         val profiles =
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
-                ProfileState(GameMode.SURVIVAL.profileMode(), !blocked, blocked)
+                ProfileState(GameMode.SURVIVAL.playerMode(), usableProfile = !blocked, pendingOrQuarantined = blocked)
             }
         val book = proxy(BookMeta::class.java) { error("Unexpected book metadata call: $it") }
 
@@ -376,7 +378,7 @@ internal class ProfileItemGuardTest {
     private fun profilesWithPending(pending: Player): ProfileAccess =
         ProfileAccess { id ->
             val blocked = id == pending.uniqueId
-            ProfileState(GameMode.SURVIVAL.profileMode(), !blocked, blocked)
+            ProfileState(GameMode.SURVIVAL.playerMode(), usableProfile = !blocked, pendingOrQuarantined = blocked)
         }
 
     private fun profileSettings(): PluginSettings =

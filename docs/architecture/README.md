@@ -67,12 +67,14 @@ Package names below are relative to `ru.h1karo.sharecontrol`. Start in the featu
 | Package | Where to follow the operation |
 | --- | --- |
 | `command`, `runtime`, `messages` | `command` dispatches and authorizes requests. `runtime` coordinates stages. `messages` validates catalogs, maintains locales and renders messages. |
-| `core.access`, `core.context` | Action permissions, worlds and player modes. |
-| `core.blocks`, `core.profiles` | Mark and movement decisions, profile state and storage contracts. |
+| `core.access`, `core.context` | Action permissions, world identity and `PlayerMode`. |
+| `core.blocks`, `core.profiles` | Mark and movement decisions. `ProfileMode` aliases `PlayerMode`. `ProfileRecord` owns record invariants, `ProfileRules` prepares transitions, `PlayerProfiles` stores records and `ProfileAccess` exposes live state. |
 | `core.restrictions.interaction`, `core.restrictions.transfer` | Production and transfer decisions for the corresponding Paper listeners. |
 | `updates`, `updates.guice`, `updates.command`, `updates.lifecycle` | Release parsing, selection and shared check service, module wiring, manual checks and automatic checks. The command and lifecycle share one service. |
 | `paper`, `paper.command`, `paper.delivery` | Plugin, platform bindings, root sender adaptation and reply sessions sit in `paper`. Command assembly, registration and Paper branches live in `paper.command`. `PaperMessageDelivery` renders for recipients. |
 | `paper.config`, `paper.worldpolicy`, `paper.bootstrap`, `paper.access` | Settings and snapshot publication, world policy wiring, login admission and saved mode reads, permission registration and lookup. |
+| `core.profiles.inventory` | `InventorySnapshot` preserves nullable slots and experience. `ItemData` owns encoded item bytes and `EffectSnapshot` holds saved potion effects. These values have no dependency on profile storage or transitions. |
+| `paper.context`, `paper.storage` | `GameMode.playerMode()` maps all four modes. The profile and block mark codecs share strict UTF-8 decoding. Each format owns its framing, bounds, version codes and error classification. |
 | `paper.event.profiles`, `paper.storage.profiles` | `ProfileCoordinator` and listeners handle mode changes, death, temporary items and inventory use. `PaperPlayerProfiles`, `PlayerProfileCodec` and `SavedPlayerProfiles` handle player records and save evidence. |
 | `paper.blocks` | `BlockOriginLifecycle` assembles placement, mining, bed refunds, transformations and movement protection. `PaperBlockMarks` implements single and batch access. Commands and machines consult `PendingBlockLookup` for unsettled changes. |
 | `paper.event.restrictions`, `paper.event.entities` | `ProductionModule` wires item, machine, entity and leash listeners. Entity and leash handlers use the shared production guard. |

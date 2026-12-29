@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.context.PlayerMode
-import ru.h1karo.sharecontrol.core.profiles.ItemData
+import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
 import java.lang.reflect.Proxy
 import java.util.HexFormat
 import java.util.UUID

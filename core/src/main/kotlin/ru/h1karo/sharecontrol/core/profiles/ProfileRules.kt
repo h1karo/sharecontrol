@@ -5,6 +5,8 @@ package ru.h1karo.sharecontrol.core.profiles
 
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.context.WorldId
+import ru.h1karo.sharecontrol.core.profiles.inventory.EffectSnapshot
+import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
 
 /** Admission facts for the world in which the mode would become active. */
 data class ModeAdmission(
@@ -19,9 +21,10 @@ data class ModeAdmission(
             return true
         }
 
-        return permission == ActionAccessResult.Allowed &&
-            (requested != ProfileMode.CREATIVE || creativeAllowed)
+        return permission == ActionAccessResult.Allowed && permitsRequestedMode()
     }
+
+    private fun permitsRequestedMode(): Boolean = requested != ProfileMode.CREATIVE || creativeAllowed
 }
 
 enum class TransitionOutcome {
@@ -34,15 +37,13 @@ enum class TransitionOutcome {
 }
 
 object ProfileRules {
-    private val playableModes = ProfileMode.entries.filter { it != ProfileMode.SPECTATOR }
-
     fun bootstrap(
         mode: ProfileMode,
         current: InventorySnapshot,
         effects: List<EffectSnapshot>,
     ): ProfileRecord {
         val empty = InventorySnapshot.empty(current.slots.size)
-        val inactive = playableModes.filter { it != mode }.associateWith { empty }
+        val inactive = ProfileRecord.playableModes.filter { it != mode }.associateWith { empty }
 
         if (mode == ProfileMode.SPECTATOR && (current.hasResources() || effects.isNotEmpty())) {
             return ProfileRecord(mode, 0, inactive, quarantine = current, quarantineEffects = effects)
@@ -72,16 +73,17 @@ object ProfileRules {
     ): ProfileRecord? {
         val blocked = record.transition != null || record.quarantine != null || record.activeMode == requested
         val targetChanged = targetSnapshot != target(record, requested, source.slots.size)
-        if (blocked || targetChanged || record.generation == Long.MAX_VALUE) {
+        val generation = record.nextGeneration()
+        if (blocked || targetChanged || generation == null) {
             return null
         }
 
         val transition =
             ProfileTransition(
-                generation = record.generation + 1,
+                generation = generation,
                 source = record.activeMode,
                 target = requested,
-                phase = TransitionPhase.PREPARED,
+                phase = ProfileTransition.Phase.PREPARED,
                 sourceSnapshot = source,
                 targetSnapshot = targetSnapshot,
             )

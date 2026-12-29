@@ -3,21 +3,18 @@
 
 package ru.h1karo.sharecontrol.paper.storage.profiles
 
-import ru.h1karo.sharecontrol.core.profiles.EffectSnapshot
-import ru.h1karo.sharecontrol.core.profiles.InventorySnapshot
-import ru.h1karo.sharecontrol.core.profiles.ItemData
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
-import ru.h1karo.sharecontrol.core.profiles.TransitionPhase
+import ru.h1karo.sharecontrol.core.profiles.inventory.EffectSnapshot
+import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
+import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
+import ru.h1karo.sharecontrol.paper.storage.decodeUtf8
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
 /** Versioned, bounded representation of the Paper player profile record. */
@@ -31,8 +28,9 @@ internal object PlayerProfileCodec {
     private const val MAX_EFFECTS = 64
     private const val MAX_EFFECT_KEY_BYTES = 256
 
+    /** @throws IllegalArgumentException if the record is inconsistent or exceeds a format bound. */
     fun encode(record: ProfileRecord): ByteArray {
-        require(isValid(record)) { "Invalid player profile record" }
+        require(record.isValid()) { "Invalid player profile record" }
 
         val output = BoundedByteArrayOutputStream(MAX_RECORD_BYTES)
         DataOutputStream(output).use { data ->
@@ -84,7 +82,7 @@ internal object PlayerProfileCodec {
                         quarantineEffects = readEffects(data),
                     )
 
-                if (data.available() != 0 || !isValid(record)) {
+                if (data.available() != 0 || !record.isValid()) {
                     DecodeResult.Malformed
                 } else {
                     DecodeResult.Decoded(record)
@@ -96,12 +94,12 @@ internal object PlayerProfileCodec {
         data: DataOutputStream,
         profiles: Map<ProfileMode, InventorySnapshot>,
     ) {
-        require(profiles.size <= PLAYABLE_MODES.size) { "Too many stored player profiles" }
+        require(profiles.size <= ProfileRecord.playableModes.size) { "Too many stored player profiles" }
         data.writeByte(profiles.size)
         profiles.entries
             .sortedBy { modeId(it.key) }
             .forEach { (mode, snapshot) ->
-                require(mode in PLAYABLE_MODES) { "Spectator cannot have an inventory profile" }
+                require(mode in ProfileRecord.playableModes) { "Spectator cannot have an inventory profile" }
                 data.writeByte(modeId(mode))
                 writeSnapshot(data, snapshot)
             }
@@ -109,12 +107,12 @@ internal object PlayerProfileCodec {
 
     private fun readProfiles(data: DataInputStream): Map<ProfileMode, InventorySnapshot> {
         val count = data.readUnsignedByte()
-        require(count <= PLAYABLE_MODES.size) { "Too many stored player profiles" }
+        require(count <= ProfileRecord.playableModes.size) { "Too many stored player profiles" }
 
         val profiles = LinkedHashMap<ProfileMode, InventorySnapshot>(count)
         repeat(count) {
             val mode = readMode(data.readUnsignedByte())
-            require(mode in PLAYABLE_MODES) { "Spectator cannot have an inventory profile" }
+            require(mode in ProfileRecord.playableModes) { "Spectator cannot have an inventory profile" }
             require(!profiles.containsKey(mode)) { "Duplicate player profile" }
             profiles[mode] = readSnapshot(data) ?: throw IllegalArgumentException("Missing profile snapshot")
         }
@@ -130,7 +128,6 @@ internal object PlayerProfileCodec {
             return
         }
 
-        require(transition.source in ALL_MODES && transition.target in ALL_MODES)
         require(transition.source != transition.target)
         data.writeLong(transition.generation)
         data.writeByte(modeId(transition.source))
@@ -149,11 +146,18 @@ internal object PlayerProfileCodec {
         val source = readMode(data.readUnsignedByte())
         val target = readMode(data.readUnsignedByte())
         val phase = readPhase(data.readUnsignedByte())
-        require(source in ALL_MODES && target in ALL_MODES && source != target)
+        require(source != target)
         val sourceSnapshot = readSnapshot(data) ?: throw IllegalArgumentException("Missing source snapshot")
         val targetSnapshot = readSnapshot(data) ?: throw IllegalArgumentException("Missing target snapshot")
 
-        return ProfileTransition(generation, source, target, phase, sourceSnapshot, targetSnapshot)
+        return ProfileTransition(
+            generation = generation,
+            source = source,
+            target = target,
+            phase = phase,
+            sourceSnapshot = sourceSnapshot,
+            targetSnapshot = targetSnapshot,
+        )
     }
 
     private fun writeSnapshot(
@@ -210,7 +214,13 @@ internal object PlayerProfileCodec {
         require(selectedSlot in 0 until HOTBAR_SLOTS && level >= 0 && totalExperience >= 0)
         require(progress in 0f..1f)
 
-        return InventorySnapshot(slots, selectedSlot, level, progress, totalExperience)
+        return InventorySnapshot(
+            slots = slots,
+            selectedSlot = selectedSlot,
+            level = level,
+            progress = progress,
+            totalExperience = totalExperience,
+        )
     }
 
     private fun writeEffects(
@@ -245,86 +255,15 @@ internal object PlayerProfileCodec {
             val amplifier = data.readInt()
             require(duration >= INFINITE_EFFECT_DURATION && amplifier >= 0)
             EffectSnapshot(
-                key,
-                duration,
-                amplifier,
-                data.readStrictBoolean(),
-                data.readStrictBoolean(),
-                data.readStrictBoolean(),
+                key = key,
+                duration = duration,
+                amplifier = amplifier,
+                ambient = data.readStrictBoolean(),
+                particles = data.readStrictBoolean(),
+                icon = data.readStrictBoolean(),
             )
         }
     }
-
-    private fun isValid(record: ProfileRecord): Boolean =
-        record.generation >= 0 &&
-            hasExpectedProfiles(record) &&
-            hasValidTransition(record) &&
-            hasValidQuarantine(record) &&
-            snapshotsHaveConsistentLengths(record)
-
-    private fun hasExpectedProfiles(record: ProfileRecord): Boolean {
-        val expected = PLAYABLE_MODES.filter { it != record.activeMode }.toSet()
-        return record.inactive.keys == expected
-    }
-
-    private fun hasValidTransition(record: ProfileRecord): Boolean =
-        record.transition?.let { transition ->
-            record.generation < Long.MAX_VALUE &&
-                transition.generation == record.generation + 1 &&
-                transition.source == record.activeMode &&
-                record.quarantine == null &&
-                (transition.source != ProfileMode.SPECTATOR || !transition.sourceSnapshot.hasResources()) &&
-                hasExpectedTarget(record, transition)
-        } ?: true
-
-    private fun hasValidQuarantine(record: ProfileRecord): Boolean {
-        val quarantine = record.quarantine
-        val containsSavedData = quarantine?.hasResources() == true || record.quarantineEffects.isNotEmpty()
-        val savedDataIsScoped = quarantine != null || record.quarantineEffects.isEmpty()
-        val isInitialSpectator =
-            quarantine == null ||
-                (record.activeMode == ProfileMode.SPECTATOR && record.generation == 0L && record.transition == null)
-
-        return (quarantine == null || containsSavedData) && savedDataIsScoped && isInitialSpectator
-    }
-
-    private fun snapshotsHaveConsistentLengths(record: ProfileRecord): Boolean =
-        snapshots(record).map { snapshot -> snapshot.slots.size }.distinct().size <= 1
-
-    private fun hasExpectedTarget(
-        record: ProfileRecord,
-        transition: ProfileTransition,
-    ): Boolean =
-        when (transition.target) {
-            ProfileMode.SPECTATOR -> !transition.targetSnapshot.hasResources()
-
-            ProfileMode.SURVIVAL,
-            ProfileMode.CREATIVE,
-            ProfileMode.ADVENTURE,
-            -> record.inactive[transition.target] == transition.targetSnapshot
-        }
-
-    private fun snapshots(record: ProfileRecord): List<InventorySnapshot> =
-        buildList {
-            addAll(record.inactive.values)
-            record.transition?.let { transition ->
-                add(transition.sourceSnapshot)
-                add(transition.targetSnapshot)
-            }
-            record.quarantine?.let(::add)
-        }
-
-    private fun decodeUtf8(bytes: ByteArray): String? =
-        try {
-            StandardCharsets.UTF_8
-                .newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes))
-                .toString()
-        } catch (_: CharacterCodingException) {
-            null
-        }
 
     private fun DataInputStream.readNBytesExact(size: Int): ByteArray {
         val bytes = ByteArray(size)
@@ -374,16 +313,16 @@ internal object PlayerProfileCodec {
             else -> throw IllegalArgumentException("Unknown profile mode")
         }
 
-    private fun phaseId(phase: TransitionPhase): Int =
+    private fun phaseId(phase: ProfileTransition.Phase): Int =
         when (phase) {
-            TransitionPhase.PREPARED -> PREPARED_ID
-            TransitionPhase.APPLIED -> APPLIED_ID
+            ProfileTransition.Phase.PREPARED -> PREPARED_ID
+            ProfileTransition.Phase.APPLIED -> APPLIED_ID
         }
 
-    private fun readPhase(id: Int): TransitionPhase =
+    private fun readPhase(id: Int): ProfileTransition.Phase =
         when (id) {
-            PREPARED_ID -> TransitionPhase.PREPARED
-            APPLIED_ID -> TransitionPhase.APPLIED
+            PREPARED_ID -> ProfileTransition.Phase.PREPARED
+            APPLIED_ID -> ProfileTransition.Phase.APPLIED
             else -> throw IllegalArgumentException("Unknown transition phase")
         }
 
@@ -397,8 +336,6 @@ internal object PlayerProfileCodec {
         data object Malformed : DecodeResult
     }
 
-    private val ALL_MODES = ProfileMode.entries.toSet()
-    private val PLAYABLE_MODES = setOf(ProfileMode.SURVIVAL, ProfileMode.CREATIVE, ProfileMode.ADVENTURE)
     private const val NO_ITEM = -1
     private const val HOTBAR_SLOTS = 9
     private const val SURVIVAL_ID = 0

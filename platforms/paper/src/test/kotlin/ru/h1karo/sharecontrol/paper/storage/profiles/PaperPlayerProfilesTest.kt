@@ -15,13 +15,12 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import ru.h1karo.sharecontrol.core.profiles.InventorySnapshot
+import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
-import ru.h1karo.sharecontrol.core.profiles.ProfileRead
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules
-import ru.h1karo.sharecontrol.core.profiles.ProfileWrite
-import ru.h1karo.sharecontrol.core.profiles.TransitionPhase
+import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
+import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.nio.file.Files
@@ -37,9 +36,9 @@ internal class PaperPlayerProfilesTest {
     fun writesAndReadsThePlayerOwnedRecordAndForcesPlayerSave() {
         val fixture = ProfileFixture()
 
-        assertEquals(ProfileRead.Missing, fixture.store.read(fixture.playerId))
-        assertEquals(ProfileWrite.WRITTEN, fixture.store.write(fixture.playerId, fixture.record))
-        assertEquals(ProfileRead.Valid(fixture.record), fixture.store.read(fixture.playerId))
+        assertEquals(PlayerProfiles.Read.Missing, fixture.store.read(fixture.playerId))
+        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.write(fixture.playerId, fixture.record))
+        assertEquals(PlayerProfiles.Read.Valid(fixture.record), fixture.store.read(fixture.playerId))
         assertEquals(1, fixture.saveCount)
     }
 
@@ -49,8 +48,8 @@ internal class PaperPlayerProfilesTest {
         val unsupported = PlayerProfileCodec.encode(fixture.record).also { it[7] = 2 }
         fixture.data[fixture.profileKey] = unsupported
 
-        assertEquals(ProfileRead.Unsupported, fixture.store.read(fixture.playerId))
-        assertEquals(ProfileWrite.UNSUPPORTED, fixture.store.write(fixture.playerId, fixture.record))
+        assertEquals(PlayerProfiles.Read.Unsupported, fixture.store.read(fixture.playerId))
+        assertEquals(PlayerProfiles.Write.UNSUPPORTED, fixture.store.write(fixture.playerId, fixture.record))
         assertArrayBytesEqual(unsupported, fixture.data[fixture.profileKey] as ByteArray)
     }
 
@@ -60,15 +59,15 @@ internal class PaperPlayerProfilesTest {
         val malformed = byteArrayOf(1, 2, 3)
         broken.data[broken.profileKey] = malformed
 
-        assertEquals(ProfileRead.Corrupt, broken.store.read(broken.playerId))
-        assertEquals(ProfileWrite.CORRUPT, broken.store.write(broken.playerId, broken.record))
+        assertEquals(PlayerProfiles.Read.Corrupt, broken.store.read(broken.playerId))
+        assertEquals(PlayerProfiles.Write.CORRUPT, broken.store.write(broken.playerId, broken.record))
         assertTrue(malformed.contentEquals(broken.data[broken.profileKey] as ByteArray))
 
         val wrongType = ProfileFixture()
         wrongType.data[wrongType.profileKey] = "preserve this value"
 
-        assertEquals(ProfileRead.Corrupt, wrongType.store.read(wrongType.playerId))
-        assertEquals(ProfileWrite.CORRUPT, wrongType.store.write(wrongType.playerId, wrongType.record))
+        assertEquals(PlayerProfiles.Read.Corrupt, wrongType.store.read(wrongType.playerId))
+        assertEquals(PlayerProfiles.Write.CORRUPT, wrongType.store.write(wrongType.playerId, wrongType.record))
         assertEquals("preserve this value", wrongType.data[wrongType.profileKey])
     }
 
@@ -78,11 +77,39 @@ internal class PaperPlayerProfilesTest {
         val rawRecord = byteArrayOf(5, 4, 3, 2, 1)
         fixture.data[fixture.profileKey] = rawRecord
 
-        assertEquals(ProfileWrite.WRITTEN, fixture.store.quarantine(fixture.playerId))
-        assertEquals(ProfileRead.Quarantined, fixture.store.read(fixture.playerId))
+        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.quarantine(fixture.playerId))
+        assertEquals(PlayerProfiles.Read.Quarantined, fixture.store.read(fixture.playerId))
         assertArrayBytesEqual(rawRecord, fixture.data[fixture.profileKey] as ByteArray)
-        assertTrue(fixture.data.containsKey(fixture.quarantineKey))
+        val marker = fixture.data[fixture.quarantineKey] as ByteArray
+        assertArrayBytesEqual("5343515200000001".hexToByteArray(), marker)
         assertEquals(1, fixture.saveCount)
+    }
+
+    @Test
+    fun preservesUnreadableQuarantineMarkersAndDistinguishesUnknownVersions() {
+        val fixture = ProfileFixture()
+        val invalid =
+            mapOf(
+                "53435152000000" to PlayerProfiles.Read.Corrupt,
+                "534351520000000100" to PlayerProfiles.Read.Corrupt,
+                "5343504600000001" to PlayerProfiles.Read.Corrupt,
+                "5343515200000002" to PlayerProfiles.Read.Unsupported,
+            )
+        for ((bytes, outcome) in invalid) {
+            val refusal =
+                if (outcome == PlayerProfiles.Read.Unsupported) {
+                    PlayerProfiles.Write.UNSUPPORTED
+                } else {
+                    PlayerProfiles.Write.CORRUPT
+                }
+
+            fixture.data[fixture.quarantineKey] = bytes.hexToByteArray()
+            assertEquals(outcome, fixture.store.read(fixture.playerId))
+            assertEquals(refusal, fixture.store.quarantine(fixture.playerId))
+            assertArrayBytesEqual(bytes.hexToByteArray(), fixture.data[fixture.quarantineKey] as ByteArray)
+        }
+
+        assertEquals(0, fixture.saveCount)
     }
 
     @Test
@@ -97,7 +124,7 @@ internal class PaperPlayerProfilesTest {
         fixture.data[fixture.profileKey] = original
         fixture.failNextSave = true
 
-        assertEquals(ProfileWrite.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
         assertArrayBytesEqual(original, fixture.data[fixture.profileKey] as ByteArray)
         assertEquals(1, fixture.saveCount)
     }
@@ -107,7 +134,7 @@ internal class PaperPlayerProfilesTest {
         val fixture = ProfileFixture()
         fixture.failNextSave = true
 
-        assertEquals(ProfileWrite.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
         assertFalse(fixture.data.containsKey(fixture.profileKey))
         assertEquals(1, fixture.saveCount)
     }
@@ -117,21 +144,21 @@ internal class PaperPlayerProfilesTest {
         val fixture = ProfileFixture()
         fixture.savingDisabled = true
 
-        assertEquals(ProfileWrite.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
-        assertEquals(ProfileRead.Missing, fixture.store.read(fixture.playerId))
+        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+        assertEquals(PlayerProfiles.Read.Missing, fixture.store.read(fixture.playerId))
         assertFalse(Files.exists(fixture.playerFile))
     }
 
     @Test
     fun rejectsAStaleGenerationWithTheSameActiveMode() {
         val fixture = ProfileFixture()
-        assertEquals(ProfileWrite.WRITTEN, fixture.store.write(fixture.playerId, fixture.record))
+        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.write(fixture.playerId, fixture.record))
         val original = Files.readAllBytes(fixture.playerFile)
         fixture.savingDisabled = true
 
         val next = fixture.record.copy(generation = fixture.record.generation + 1)
-        assertEquals(ProfileWrite.UNAVAILABLE, fixture.store.write(fixture.playerId, next))
-        assertEquals(ProfileRead.Valid(fixture.record), fixture.store.read(fixture.playerId))
+        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, next))
+        assertEquals(PlayerProfiles.Read.Valid(fixture.record), fixture.store.read(fixture.playerId))
         assertArrayBytesEqual(original, Files.readAllBytes(fixture.playerFile))
     }
 
@@ -140,33 +167,33 @@ internal class PaperPlayerProfilesTest {
         val fixture = ProfileFixture()
         val empty = InventorySnapshot.empty(43)
         val prepared = checkNotNull(ProfileRules.prepare(fixture.record, ProfileMode.CREATIVE, empty, empty))
-        assertEquals(ProfileWrite.WRITTEN, fixture.store.write(fixture.playerId, prepared))
+        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.write(fixture.playerId, prepared))
 
         val original = Files.readAllBytes(fixture.playerFile)
         val transition = checkNotNull(prepared.transition)
-        val applied = prepared.copy(transition = transition.copy(phase = TransitionPhase.APPLIED))
+        val applied = prepared.copy(transition = transition.copy(phase = ProfileTransition.Phase.APPLIED))
         fixture.savingDisabled = true
 
-        assertEquals(ProfileWrite.UNAVAILABLE, fixture.store.write(fixture.playerId, applied))
-        assertEquals(ProfileRead.Valid(prepared), fixture.store.read(fixture.playerId))
+        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, applied))
+        assertEquals(PlayerProfiles.Read.Valid(prepared), fixture.store.read(fixture.playerId))
         assertArrayBytesEqual(original, Files.readAllBytes(fixture.playerFile))
     }
 
     @Test
     fun aPreviousSaveCannotConfirmAQuarantineMarker() {
         val fixture = ProfileFixture()
-        assertEquals(ProfileWrite.WRITTEN, fixture.store.write(fixture.playerId, fixture.record))
+        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.write(fixture.playerId, fixture.record))
         val original = Files.readAllBytes(fixture.playerFile)
-        assertEquals(ProfileWrite.WRITTEN, fixture.store.quarantine(fixture.playerId))
+        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.quarantine(fixture.playerId))
 
         // Keep the marker in memory and in Paper's backup, with only the old record in the primary file.
         Files.copy(fixture.playerFile, fixture.playerFile.resolveSibling("${fixture.playerId}.dat_old"))
         Files.write(fixture.playerFile, original)
         fixture.savingDisabled = true
 
-        assertEquals(ProfileWrite.UNAVAILABLE, fixture.store.quarantine(fixture.playerId))
+        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.quarantine(fixture.playerId))
         assertArrayBytesEqual(original, Files.readAllBytes(fixture.playerFile))
-        assertEquals(ProfileRead.Quarantined, fixture.store.read(fixture.playerId))
+        assertEquals(PlayerProfiles.Read.Quarantined, fixture.store.read(fixture.playerId))
     }
 
     @Test
@@ -176,7 +203,7 @@ internal class PaperPlayerProfilesTest {
         fixture.data[fixture.profileKey] = rawRecord
         fixture.savingDisabled = true
 
-        assertEquals(ProfileWrite.UNAVAILABLE, fixture.store.quarantine(fixture.playerId))
+        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.quarantine(fixture.playerId))
         assertFalse(fixture.data.containsKey(fixture.quarantineKey))
         assertArrayBytesEqual(rawRecord, fixture.data[fixture.profileKey] as ByteArray)
     }

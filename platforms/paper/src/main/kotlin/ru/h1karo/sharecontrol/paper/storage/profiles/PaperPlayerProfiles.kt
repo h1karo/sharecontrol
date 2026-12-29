@@ -11,9 +11,7 @@ import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
-import ru.h1karo.sharecontrol.core.profiles.ProfileRead
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
-import ru.h1karo.sharecontrol.core.profiles.ProfileWrite
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -49,77 +47,77 @@ internal class PaperPlayerProfiles
             quarantineKey: NamespacedKey,
         ) : this(server, saved, Keys(profileKey, quarantineKey))
 
-        override fun read(playerId: UUID): ProfileRead {
-            val player = server.getPlayer(playerId) ?: return ProfileRead.Unavailable
+        override fun read(playerId: UUID): PlayerProfiles.Read {
+            val player = server.getPlayer(playerId) ?: return PlayerProfiles.Read.Unavailable
 
             return try {
                 val container = player.persistentDataContainer
                 when (readQuarantineMarker(container)) {
-                    MarkerRead.Quarantined -> ProfileRead.Quarantined
-                    MarkerRead.Corrupt -> ProfileRead.Corrupt
-                    MarkerRead.Unsupported -> ProfileRead.Unsupported
+                    MarkerRead.Quarantined -> PlayerProfiles.Read.Quarantined
+                    MarkerRead.Corrupt -> PlayerProfiles.Read.Corrupt
+                    MarkerRead.Unsupported -> PlayerProfiles.Read.Unsupported
                     MarkerRead.Missing -> readProfileRecord(container)
                 }
             } catch (_: RuntimeException) {
-                ProfileRead.Unavailable
+                PlayerProfiles.Read.Unavailable
             }
         }
 
         override fun write(
             playerId: UUID,
             record: ProfileRecord,
-        ): ProfileWrite =
+        ): PlayerProfiles.Write =
             try {
                 val player = server.getPlayer(playerId)
                 if (player == null) {
-                    ProfileWrite.UNAVAILABLE
+                    PlayerProfiles.Write.UNAVAILABLE
                 } else {
                     val container = player.persistentDataContainer
                     when (readQuarantineMarker(container)) {
                         MarkerRead.Quarantined,
                         MarkerRead.Corrupt,
                         -> {
-                            ProfileWrite.CORRUPT
+                            PlayerProfiles.Write.CORRUPT
                         }
 
                         MarkerRead.Unsupported -> {
-                            ProfileWrite.UNSUPPORTED
+                            PlayerProfiles.Write.UNSUPPORTED
                         }
 
                         MarkerRead.Missing -> {
                             when (readProfileRecord(container)) {
-                                ProfileRead.Missing,
-                                is ProfileRead.Valid,
+                                PlayerProfiles.Read.Missing,
+                                is PlayerProfiles.Read.Valid,
                                 -> {
                                     encodeAndWrite(player, container, record)
                                 }
 
-                                ProfileRead.Unavailable -> {
-                                    ProfileWrite.UNAVAILABLE
+                                PlayerProfiles.Read.Unavailable -> {
+                                    PlayerProfiles.Write.UNAVAILABLE
                                 }
 
-                                ProfileRead.Corrupt,
-                                ProfileRead.Quarantined,
+                                PlayerProfiles.Read.Corrupt,
+                                PlayerProfiles.Read.Quarantined,
                                 -> {
-                                    ProfileWrite.CORRUPT
+                                    PlayerProfiles.Write.CORRUPT
                                 }
 
-                                ProfileRead.Unsupported -> {
-                                    ProfileWrite.UNSUPPORTED
+                                PlayerProfiles.Read.Unsupported -> {
+                                    PlayerProfiles.Write.UNSUPPORTED
                                 }
                             }
                         }
                     }
                 }
             } catch (_: RuntimeException) {
-                ProfileWrite.UNAVAILABLE
+                PlayerProfiles.Write.UNAVAILABLE
             }
 
-        override fun quarantine(playerId: UUID): ProfileWrite =
+        override fun quarantine(playerId: UUID): PlayerProfiles.Write =
             try {
                 val player = server.getPlayer(playerId)
                 if (player == null) {
-                    ProfileWrite.UNAVAILABLE
+                    PlayerProfiles.Write.UNAVAILABLE
                 } else {
                     val container = player.persistentDataContainer
                     when (readQuarantineMarker(container)) {
@@ -128,11 +126,11 @@ internal class PaperPlayerProfiles
                         }
 
                         MarkerRead.Corrupt -> {
-                            ProfileWrite.CORRUPT
+                            PlayerProfiles.Write.CORRUPT
                         }
 
                         MarkerRead.Unsupported -> {
-                            ProfileWrite.UNSUPPORTED
+                            PlayerProfiles.Write.UNSUPPORTED
                         }
 
                         MarkerRead.Missing -> {
@@ -141,46 +139,46 @@ internal class PaperPlayerProfiles
                     }
                 }
             } catch (_: RuntimeException) {
-                ProfileWrite.UNAVAILABLE
+                PlayerProfiles.Write.UNAVAILABLE
             }
 
         private fun encodeAndWrite(
             player: Player,
             container: PersistentDataContainer,
             record: ProfileRecord,
-        ): ProfileWrite =
+        ): PlayerProfiles.Write =
             try {
                 val encoded = PlayerProfileCodec.encode(record)
                 writeBytes(player, container, profileKey, encoded)
             } catch (_: IllegalArgumentException) {
-                ProfileWrite.CORRUPT
+                PlayerProfiles.Write.CORRUPT
             }
 
-        private fun readProfileRecord(container: PersistentDataContainer): ProfileRead =
+        private fun readProfileRecord(container: PersistentDataContainer): PlayerProfiles.Read =
             when {
                 !container.has(profileKey) -> {
-                    ProfileRead.Missing
+                    PlayerProfiles.Read.Missing
                 }
 
                 !container.has(profileKey, PersistentDataType.BYTE_ARRAY) -> {
-                    ProfileRead.Corrupt
+                    PlayerProfiles.Read.Corrupt
                 }
 
                 else -> {
                     val encoded = container.get(profileKey, PersistentDataType.BYTE_ARRAY)
                     when (val decoded = encoded?.let(PlayerProfileCodec::decode)) {
                         is PlayerProfileCodec.DecodeResult.Decoded -> {
-                            ProfileRead.Valid(decoded.record)
+                            PlayerProfiles.Read.Valid(decoded.record)
                         }
 
                         PlayerProfileCodec.DecodeResult.Malformed,
                         null,
                         -> {
-                            ProfileRead.Corrupt
+                            PlayerProfiles.Read.Corrupt
                         }
 
                         PlayerProfileCodec.DecodeResult.UnsupportedVersion -> {
-                            ProfileRead.Unsupported
+                            PlayerProfiles.Read.Unsupported
                         }
                     }
                 }
@@ -207,10 +205,10 @@ internal class PaperPlayerProfiles
             container: PersistentDataContainer,
             key: NamespacedKey,
             attempted: ByteArray,
-        ): ProfileWrite =
+        ): PlayerProfiles.Write =
             when (val previous = readPrevious(container, key)) {
-                PreviousRead.Unavailable -> ProfileWrite.UNAVAILABLE
-                PreviousRead.Corrupt -> ProfileWrite.CORRUPT
+                PreviousRead.Unavailable -> PlayerProfiles.Write.UNAVAILABLE
+                PreviousRead.Corrupt -> PlayerProfiles.Write.CORRUPT
                 is PreviousRead.Available -> saveBytes(player, container, key, attempted, previous.value)
             }
 
@@ -244,7 +242,7 @@ internal class PaperPlayerProfiles
             key: NamespacedKey,
             attempted: ByteArray,
             previous: PreviousBytes,
-        ): ProfileWrite {
+        ): PlayerProfiles.Write {
             val confirmed =
                 try {
                     container.set(key, PersistentDataType.BYTE_ARRAY, attempted)
@@ -269,7 +267,8 @@ internal class PaperPlayerProfiles
             return saved.contains(player.uniqueId, key, attempted)
         }
 
-        private fun Boolean.toWriteResult(): ProfileWrite = if (this) ProfileWrite.WRITTEN else ProfileWrite.UNAVAILABLE
+        private fun Boolean.toWriteResult(): PlayerProfiles.Write =
+            if (this) PlayerProfiles.Write.WRITTEN else PlayerProfiles.Write.UNAVAILABLE
 
         private fun restore(
             container: PersistentDataContainer,
