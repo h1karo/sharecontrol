@@ -1,6 +1,6 @@
 # ShareControl release roadmap
 
-The current Paper build covers plugin startup and clean shutdown. The first gameplay milestone will track blocks placed in Creative and let moderators inspect them after a restart.
+The [architecture guide](docs/architecture/README.md) describes the features currently wired into Paper. Use release evidence for the exact JAR, server build and Java runtime to determine tested support.
 
 The stages below give the intended release order. Each release will list the server builds and Java versions on which its JAR passed the gameplay checks.
 
