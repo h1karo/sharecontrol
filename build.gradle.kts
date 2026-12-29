@@ -12,9 +12,15 @@ plugins {
 
 val releaseVersion = providers.gradleProperty("releaseVersion").orNull
 val releaseVersionPattern = Regex("""([3-9]|[1-9][0-9]+)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)""")
+
+fun acceptsReleaseVersion(
+    value: String,
+    rehearse: () -> Boolean,
+): Boolean = (value == "1.2.3" && rehearse()) || releaseVersionPattern.matches(value)
+
 if (releaseVersion != null) {
-    val rehearsal = releaseVersion == "1.2.3" && providers.gradleProperty("rehearseRelease").orNull == "true"
-    require(rehearsal || releaseVersionPattern.matches(releaseVersion)) {
+    val accepted = acceptsReleaseVersion(releaseVersion) { providers.gradleProperty("rehearseRelease").orNull == "true" }
+    require(accepted) {
         "releaseVersion must be X.Y.Z with a major version of 3 or higher (received $releaseVersion)"
     }
 }
@@ -70,6 +76,22 @@ dependencies {
     kover(project(":runtime-api"))
     kover(project(":updates"))
 }
+
+tasks.register("checkReleaseVersions") {
+    description = "Checks numeric release versions and the opt-in rehearsal exception."
+    group = "verification"
+    val examples = layout.projectDirectory.file(".github/scripts/release/fixtures/versions.txt")
+    inputs.file(examples)
+    doLast {
+        examples.asFile.forEachLine { row ->
+            val (kind, value) = row.split(" ")
+            check(acceptsReleaseVersion(value) { false } == (kind == "release")) { row }
+            check(acceptsReleaseVersion(value) { true } == (kind == "release" || kind == "rehearsal")) { row }
+        }
+    }
+}
+
+tasks.check { dependsOn("checkReleaseVersions") }
 
 val platformsDirectory = rootDir.resolve("platforms").toPath()
 val sharedProjects = subprojects.filterNot { it.projectDir.toPath().startsWith(platformsDirectory) }
