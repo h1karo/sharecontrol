@@ -8,6 +8,8 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -20,12 +22,12 @@ internal class BlockMarkCleanup(
         block: Block,
         expectedMark: BlockMark,
         confirmed: () -> Boolean,
-    ): Boolean {
+    ) {
         val position = block.position()
         var retries = 0
-        return pending.add(block) {
+        pending.reserve(listOf(block)) {
             if (!confirmed()) {
-                return@add true
+                return@reserve true
             }
 
             try {

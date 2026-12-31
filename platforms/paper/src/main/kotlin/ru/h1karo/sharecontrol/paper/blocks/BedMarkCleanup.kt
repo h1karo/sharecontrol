@@ -19,7 +19,14 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
-import ru.h1karo.sharecontrol.core.context.WorldId
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.BlockMarkCodec
+import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkMarkData
+import ru.h1karo.sharecontrol.paper.blocks.position.ChunkPosition
+import ru.h1karo.sharecontrol.paper.blocks.position.chunkIndex
+import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
+import ru.h1karo.sharecontrol.paper.blocks.position.isLoaded
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import kotlin.math.abs
 
 /** Keep the dismantled revision with its chunk without holding a ticket while records are unreadable. */
@@ -31,7 +38,7 @@ internal class BedMarkCleanup(
     private val plugin by lazy(pluginProvider)
     private val records = ChunkMarkData()
     private val prefix by lazy { NamespacedKey(plugin, "bed_cleanup_") }
-    private val active = mutableSetOf<MarkChunk>()
+    private val active = mutableSetOf<ChunkPosition>()
 
     fun trackLoaded() {
         plugin.server.worlds.forEach { world -> world.loadedChunks.forEach(::track) }
@@ -92,7 +99,7 @@ internal class BedMarkCleanup(
 
     private fun track(chunk: Chunk) {
         if (keys(chunk).isNotEmpty()) {
-            active += MarkChunk(WorldId(chunk.world.uid), chunk.x, chunk.z)
+            active += chunk.chunkPosition()
         }
     }
 
@@ -101,11 +108,22 @@ internal class BedMarkCleanup(
 
     @EventHandler
     fun retry(event: ServerTickEndEvent) {
-        if (event.tickNumber % RETRY_INTERVAL == 0) {
-            active.removeAll { position ->
-                val world = plugin.server.getWorld(position.world.value)
-                world == null || !world.isChunkLoaded(position.x, position.z) ||
-                    retryLoaded(world.getChunkAt(position.x, position.z))
+        if (event.tickNumber % RETRY_INTERVAL != 0) {
+            return
+        }
+
+        val chunks = active.iterator()
+        while (chunks.hasNext()) {
+            val position = chunks.next()
+            val world = plugin.server.getWorld(position.world.value)
+            if (world == null || !world.isLoaded(position)) {
+                chunks.remove()
+                continue
+            }
+
+            val complete = retryLoaded(world.getChunkAt(position.x, position.z))
+            if (complete) {
+                chunks.remove()
             }
         }
     }
@@ -123,12 +141,15 @@ internal class BedMarkCleanup(
             }
 
             val retireCounterpart = key.key.endsWith(RETIRE_COUNTERPART)
-            if (blocks.none { pending.contains(it.position()) } && clear(blocks, mark, retireCounterpart)) {
+            val reserved = blocks.any { pending.contains(it.position()) }
+            val cleared = if (reserved) false else clear(blocks, mark, retireCounterpart)
+            if (cleared) {
                 storage.remove(key)
             } else {
                 complete = false
             }
         }
+
         return complete
     }
 
@@ -143,12 +164,13 @@ internal class BedMarkCleanup(
         if (fields.size != COORDINATES || numbers.size != COORDINATES) {
             return null
         }
+
         val (x, y, z, otherX, otherZ) = numbers
         val world = chunk.world
         return when {
             y !in world.minHeight until world.maxHeight -> null
-            x shr SHIFT != chunk.x || otherX shr SHIFT != chunk.x -> null
-            z shr SHIFT != chunk.z || otherZ shr SHIFT != chunk.z -> null
+            chunkIndex(x) != chunk.x || chunkIndex(otherX) != chunk.x -> null
+            chunkIndex(z) != chunk.z || chunkIndex(otherZ) != chunk.z -> null
             abs(x - otherX) + abs(z - otherZ) != 1 -> null
             else -> listOf(world.getBlockAt(x, y, z), world.getBlockAt(otherX, y, otherZ))
         }
@@ -156,7 +178,6 @@ internal class BedMarkCleanup(
 
     private companion object {
         const val RETIRE_COUNTERPART = "_orphan"
-        const val SHIFT = 4
         const val COORDINATES = 5
         const val RETRY_INTERVAL = 20
     }

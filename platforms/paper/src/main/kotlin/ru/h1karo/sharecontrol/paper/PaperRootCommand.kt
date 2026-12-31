@@ -18,7 +18,7 @@ import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.blocks.isVanillaOre
-import ru.h1karo.sharecontrol.paper.blocks.position
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import ru.h1karo.sharecontrol.paper.command.BlockCommandContext
 import ru.h1karo.sharecontrol.paper.command.BlockCommandTarget

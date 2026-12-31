@@ -26,6 +26,7 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
+import org.bukkit.plugin.Plugin
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -39,6 +40,8 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
@@ -69,7 +72,7 @@ internal class BlockProfileActionGuardTest {
         )
     private val marks = proxy(BlockMarks::class.java)
     private val batches = proxy(BlockMarkBatches::class.java)
-    private val pending = PendingBlockChanges { error("No chunk tickets expected") }
+    private val pending = PendingBlockChanges(proxy(Plugin::class.java), PendingBlockLookup { false })
     private val logger = Logger.getAnonymousLogger()
     private val cleanup = BlockMarkCleanup(logger, marks, pending)
     private val restore = RestoreBlockStates(logger)

@@ -14,10 +14,10 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.InventoryHolder
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
+import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
 import org.bukkit.block.data.type.ChiseledBookshelf as BookshelfData
 
 private const val FRAME_DISTANCE = 2
-private const val CHUNK_SHIFT = 4
 private val offsets = -1..1
 private val sides = listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
 
@@ -52,7 +52,7 @@ private fun Block.completesRing(last: Block): Boolean =
         val edge = getRelative(outward, FRAME_DISTANCE)
         offsets.all { offset ->
             val part = edge.along(outward, offset)
-            part == last || !part.loaded() || part.matchesFrame(outward.oppositeFace)
+            part == last || !part.isBlockChunkLoaded() || part.matchesFrame(outward.oppositeFace)
         }
     }
 
@@ -65,7 +65,7 @@ private fun ProductionOrigins.safeInterior(center: Block): Boolean =
     offsets.all { x ->
         offsets.all { z ->
             val block = center.getRelative(x, 0, z)
-            block.loaded() && ordinary(block)
+            block.isBlockChunkLoaded() && ordinary(block)
         }
     }
 
@@ -73,8 +73,6 @@ private fun Block.along(
     normal: BlockFace,
     distance: Int,
 ): Block = getRelative(-normal.modZ * distance, 0, normal.modX * distance)
-
-private fun Block.loaded(): Boolean = world.isChunkLoaded(x shr CHUNK_SHIFT, z shr CHUNK_SHIFT)
 
 internal fun Block.bookshelfInput(
     event: PlayerInteractEvent,

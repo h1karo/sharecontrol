@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.marks.chunk
 
 import org.bukkit.NamespacedKey
 import org.bukkit.persistence.PersistentDataContainer
@@ -13,7 +13,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
-import ru.h1karo.sharecontrol.paper.blocks.ChunkMarkData.StoredRecord
+import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkMarkData.StoredRecord
 
 /** Conditional per-coordinate PDC record operations shared by Paper block-mark callers. */
 internal class ChunkBlockMarkRecords(
@@ -134,9 +134,9 @@ internal class ChunkBlockMarkRecords(
         val previous = requireRecord(container, key, BlockMarks.Expected.Present(expectedMark))
         data.remove(container, key, checkNotNull(previous).encoded)
     }
-}
 
-internal data class LiveBlockShape(
-    val materialKey: String,
-    val multipart: Boolean,
-)
+    data class LiveBlockShape(
+        val materialKey: String,
+        val multipart: Boolean,
+    )
+}

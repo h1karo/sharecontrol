@@ -18,6 +18,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchRejection
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.context.WorldId
+import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
 import java.util.UUID
 
 internal class MovementIntentTest {

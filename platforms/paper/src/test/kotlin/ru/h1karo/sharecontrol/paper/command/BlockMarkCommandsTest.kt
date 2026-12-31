@@ -32,7 +32,7 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
-import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.delivery.component

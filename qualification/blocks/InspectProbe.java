@@ -30,9 +30,9 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks;
-import ru.h1karo.sharecontrol.paper.blocks.PaperBlockMarks;
-import ru.h1karo.sharecontrol.paper.blocks.PendingBlockChangesKt;
-import ru.h1karo.sharecontrol.paper.blocks.PendingBlockChanges;
+import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarks;
+import ru.h1karo.sharecontrol.paper.blocks.position.BlockPositionsKt;
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges;
 import ru.h1karo.sharecontrol.paper.command.BlockMarkCommand;
 import ru.h1karo.sharecontrol.paper.command.BlockMarkCommands;
 import ru.h1karo.sharecontrol.paper.command.BlockMarkMessages;
@@ -50,13 +50,14 @@ final class InspectProbe {
     static void check(JavaPlugin fixture, Player real, UUID owner, Block expected) throws Exception {
         var plugin = (JavaPlugin) Bukkit.getPluginManager().getPlugin("ShareControl");
         if (plugin == null || !plugin.isEnabled()) throw new AssertionError("ShareControl inactive");
+        BlockStorageProbe.check(plugin, expected);
         var policy = new PluginConfigurationReader().read(Files.readString(plugin.getDataFolder().toPath().resolve("config.yml")));
         PluginSettings settings = () -> policy;
         var catalog = new MessageCatalogStore(Set.of(BlockMarkMessages.INSTANCE.getDomain()));
         var locales = new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.FORCE);
         var snapshot = catalog.loadPackaged(locales);
         var messages = new MessageService(() -> snapshot);
-        var pending = new PendingBlockChanges(() -> plugin);
+        var pending = new PendingBlockChanges(plugin, ignored -> false);
         var marks = new PaperBlockMarks(plugin, Bukkit.getServer(), pending);
         var access = new PaperAccess((sender, node) -> sender.hasPermission(node), node -> null);
         var commands = new BlockMarkCommands(marks, settings, pending, new CommandAuthorizer(), plugin);
@@ -115,7 +116,7 @@ final class InspectProbe {
             }
             batchFailure(fixture, expected, false);
             batchFailure(fixture, expected, true);
-            var position = PendingBlockChangesKt.position(expected);
+            var position = BlockPositionsKt.position(expected);
             var prior = ((BlockMarkReadResult.Marked) marks.read(position, "diamond_ore")).getMark();
             var present = new BlockMarks.Expected.Present(prior);
             var unchanged = new BlockMarkEdit.Mark(prior.getAttribution());
@@ -123,7 +124,7 @@ final class InspectProbe {
                 () -> marks.editBlockMark(position, "stone", present, unchanged));
             expectConflict(BlockMarkConflictException.Reason.MARK_CHANGED,
                 () -> marks.editBlockMark(position, "diamond_ore", BlockMarks.Expected.Absent.INSTANCE, unchanged));
-            if (!pending.add(expected, () -> true)) throw new AssertionError("reserve marked position");
+            pending.reserve(List.of(expected), () -> true);
             expectConflict(BlockMarkConflictException.Reason.CHANGE_PENDING,
                 () -> marks.editBlockMark(position, "diamond_ore", present, unchanged));
             if (!marks.read(position, "diamond_ore").equals(new BlockMarkReadResult.Marked(prior))) {
@@ -157,7 +158,7 @@ final class InspectProbe {
                 return result;
             });
         try {
-            ru.h1karo.sharecontrol.paper.blocks.ChunkBlockMarkBatchWriteKt.writeChunkMarkBatch(
+            ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkBatchWriteKt.writeChunkMarkBatch(
                 wrapper, Collections.singletonMap(key, null));
             throw new AssertionError("batch did not propagate failure");
         } catch (IllegalStateException failure) {
