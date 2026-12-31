@@ -10,6 +10,17 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.updates.github.Listing
+import ru.h1karo.sharecontrol.updates.github.ReleaseManifestReader
+import ru.h1karo.sharecontrol.updates.github.listingFor
+import ru.h1karo.sharecontrol.updates.release.Artifact
+import ru.h1karo.sharecontrol.updates.release.PlatformVersion
+import ru.h1karo.sharecontrol.updates.release.Release
+import ru.h1karo.sharecontrol.updates.release.ReleaseCandidate
+import ru.h1karo.sharecontrol.updates.release.SelectionInput
+import ru.h1karo.sharecontrol.updates.release.SelectionResult
+import ru.h1karo.sharecontrol.updates.release.numericBuilds
+import ru.h1karo.sharecontrol.updates.release.selectRelease
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -61,7 +72,7 @@ internal class ReleasePlatformManifestTest {
 
         val failure =
             assertThrows(IllegalArgumentException::class.java) {
-                val release = ReleaseParser.manifest(listing, manifest)
+                val release = ReleaseManifestReader.read(listing, manifest)
                 selectResult(release, listing, PlatformVersion(type = "paper", version = "265"), "26.3")
             }
 
@@ -78,7 +89,7 @@ internal class ReleasePlatformManifestTest {
         val duplicateListing = listingFor(duplicateRoot, duplicateManifest)
 
         assertThrows(IllegalArgumentException::class.java) {
-            ReleaseParser.manifest(duplicateListing, duplicateManifest)
+            ReleaseManifestReader.read(duplicateListing, duplicateManifest)
         }
 
         val numericRoot = JsonParser.parseString(source).asJsonObject
@@ -95,7 +106,7 @@ internal class ReleasePlatformManifestTest {
         val numericListing = listingFor(numericRoot, numericManifest)
 
         assertThrows(IllegalArgumentException::class.java) {
-            ReleaseParser.manifest(numericListing, numericManifest)
+            ReleaseManifestReader.read(numericListing, numericManifest)
         }
     }
 
@@ -112,7 +123,7 @@ internal class ReleasePlatformManifestTest {
         val manifestJson = Files.readString(manifestFile)
         val root = JsonParser.parseString(manifestJson).asJsonObject
         val listing = listingFor(root, manifestJson, manifestFile = manifestFile, jarFile = jar)
-        val release = ReleaseParser.manifest(listing, manifestJson)
+        val release = ReleaseManifestReader.read(listing, manifestJson)
         val artifact = release.artifacts.single()
         val environments = evidence.getAsJsonArray("testedEnvironments")
         val manifestEnvironments = artifact.testedEnvironments
@@ -143,14 +154,7 @@ internal class ReleasePlatformManifestTest {
                     val sameTarget = it.minecraftVersion == minecraftVersion && it.platform == platform
                     sameTarget && it.javaRuntime == javaRuntime
                 }
-            val result =
-                selectResult(
-                    release,
-                    listing,
-                    platform,
-                    minecraftVersion,
-                    javaFeature,
-                )
+            val result = selectResult(release, listing, platform, minecraftVersion, javaFeature)
             val update = assertInstanceOf(SelectionResult.Update::class.java, result)
 
             assertEquals(artifact.file, update.artifact.file)
@@ -195,7 +199,7 @@ internal class ReleasePlatformManifestTest {
         val manifest = fixture("manifest-mixed.json")
         val root = JsonParser.parseString(manifest).asJsonObject
         val listing = listingFor(root, manifest)
-        return listing to ReleaseParser.manifest(listing, manifest)
+        return listing to ReleaseManifestReader.read(listing, manifest)
     }
 
     private fun select(
@@ -224,9 +228,9 @@ internal class ReleasePlatformManifestTest {
                 channel = "stable",
                 installedVersion = "0.0.0-dev",
             ),
-            listOf(listing),
+            listOf(ReleaseCandidate(listing.tag) { release }),
             mapOf("paper" to numericBuilds),
-        ) { release }
+        )
 
     private fun fixture(name: String): String =
         requireNotNull(javaClass.getResource("/ru/h1karo/sharecontrol/updates/$name")) {

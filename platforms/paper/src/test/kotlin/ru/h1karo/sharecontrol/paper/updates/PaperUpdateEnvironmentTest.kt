@@ -8,9 +8,8 @@ import net.kyori.adventure.key.Key
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.paper.selectionInputFor
-import ru.h1karo.sharecontrol.updates.PlatformVersion
-import ru.h1karo.sharecontrol.updates.SelectionInput
+import ru.h1karo.sharecontrol.updates.release.PlatformVersion
+import ru.h1karo.sharecontrol.updates.release.SelectionInput
 import java.lang.reflect.Proxy
 import java.util.OptionalInt
 

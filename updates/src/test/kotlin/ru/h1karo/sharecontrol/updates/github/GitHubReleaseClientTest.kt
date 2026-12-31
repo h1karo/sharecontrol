@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.updates
+package ru.h1karo.sharecontrol.updates.github
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonNull
@@ -15,13 +15,16 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import ru.h1karo.sharecontrol.updates.release.PlatformVersion
+import ru.h1karo.sharecontrol.updates.release.SelectionInput
+import ru.h1karo.sharecontrol.updates.release.SelectionResult
 import java.io.IOException
 import java.net.URI
 
 internal class GitHubReleaseClientTest {
     private val input =
         SelectionInput(
-            platform = PlatformVersion("paper", "265"),
+            platform = PlatformVersion(type = "paper", version = "265"),
             minecraftVersion = "26.3",
             javaFeature = 25,
             channel = "stable",
@@ -36,7 +39,7 @@ internal class GitHubReleaseClientTest {
         assertEquals("1.2.3", update.version)
         assertEquals("ShareControl-Paper26.3.jar", update.artifact.file)
         assertEquals(
-            PlatformVersion("paper", "265"),
+            PlatformVersion(type = "paper", version = "265"),
             update.artifact.testedEnvironments
                 .single()
                 .platform,
@@ -54,9 +57,9 @@ internal class GitHubReleaseClientTest {
     fun reportsNoCompatibleBuildForWrongPlatformMinecraftBuildOrJavaFeature() {
         val requests =
             listOf(
-                input.copy(platform = PlatformVersion("fabric", "0.17.2")),
+                input.copy(platform = PlatformVersion(type = "fabric", version = "0.17.2")),
                 input.copy(minecraftVersion = "26.2"),
-                input.copy(platform = PlatformVersion("paper", "264")),
+                input.copy(platform = PlatformVersion(type = "paper", version = "264")),
                 input.copy(javaFeature = 24),
             )
 
@@ -88,22 +91,7 @@ internal class GitHubReleaseClientTest {
                     }
                 releases.add(draft)
 
-                val manifestOnly =
-                    releases
-                        .first { release -> release.asJsonObject.get("tag_name").asString == "v1.2.3" }
-                        .asJsonObject
-                        .deepCopy()
-                        .apply {
-                            addProperty("tag_name", "v1.2.6")
-                            addProperty("body", "")
-                            getAsJsonArray("assets").forEach { asset ->
-                                if (asset.asJsonObject.get("name").asString == "sharecontrol-release.json") {
-                                    asset.asJsonObject.addProperty("id", 1060)
-                                } else {
-                                    asset.asJsonObject.addProperty("id", 2060)
-                                }
-                            }
-                        }
+                val manifestOnly = manifestOnlyRelease(releases)
                 releases.add(manifestOnly)
             }
 
@@ -432,26 +420,18 @@ internal class GitHubReleaseClientTest {
     fun malformedManifestIsRejectedByProductionParser() {
         val listing =
             ReleaseParser
-                .listings(resource("releases.json"))
+                .page(resource("releases.json"))
+                .listings
                 .first { release -> release.tag == "v1.2.3" }
 
         assertThrows(IllegalArgumentException::class.java) {
-            ReleaseParser.manifest(listing, "{broken")
+            ReleaseManifestReader.read(listing, "{broken")
         }
     }
 
     @Test
     fun paginationContinuesAfterFullPageOfHistoricalReleases() {
-        val oldReleases = JsonArray()
-        val historicalReleases = JsonParser.parseString(resource("releases.json")).asJsonArray
-        val historical = releaseFor(historicalReleases, "v2.6.4")
-        repeat(100) { index ->
-            oldReleases.add(
-                historical.deepCopy().apply {
-                    addProperty("tag_name", "v2.6.$index")
-                },
-            )
-        }
+        val oldReleases = historicalPage()
         val requests = mutableListOf<URI>()
         val client =
             GitHubReleaseClient { uri ->
@@ -477,6 +457,73 @@ internal class GitHubReleaseClientTest {
 
         assertEquals("1.2.3", update.version)
         assertTrue(requests.any { it.rawQuery.endsWith("page=2") })
+    }
+
+    @Test
+    fun fullPagesStopAtTheListingLimit() {
+        val page = historicalPage().toString()
+        var requests = 0
+        val client =
+            GitHubReleaseClient {
+                requests++
+                page
+            }
+
+        val unavailable = assertInstanceOf(SelectionResult.Unavailable::class.java, client.check(input))
+        assertTrue(unavailable.reason.contains("10 page limit"))
+        assertEquals(10, requests)
+    }
+
+    @Test
+    fun incompatibleReleasesStopAtTheManifestLimit() {
+        val releases = JsonParser.parseString(resource("releases.json")).asJsonArray
+        val release = releaseFor(releases, "v1.2.3")
+        val page = JsonArray()
+        repeat(26) { page.add(release) }
+
+        var requests = 0
+        val client =
+            GitHubReleaseClient { uri ->
+                if (uri.path.endsWith("/releases")) {
+                    page.toString()
+                } else {
+                    requests++
+                    manifest("1.2.3")
+                }
+            }
+
+        val result = client.check(input.copy(javaFeature = 24))
+        val unavailable = assertInstanceOf(SelectionResult.Unavailable::class.java, result)
+        assertTrue(unavailable.reason.contains("manifest validation limit"))
+        assertEquals(25, requests)
+    }
+
+    private fun manifestOnlyRelease(releases: JsonArray): JsonObject {
+        val release = releaseFor(releases, "v1.2.3").deepCopy()
+        release.addProperty("tag_name", "v1.2.6")
+        release.addProperty("body", "")
+        for (element in release.getAsJsonArray("assets")) {
+            val asset = element.asJsonObject
+            val manifest = asset.get("name").asString == "sharecontrol-release.json"
+            asset.addProperty("id", if (manifest) 1060 else 2060)
+        }
+
+        return release
+    }
+
+    private fun historicalPage(): JsonArray {
+        val oldReleases = JsonArray()
+        val historicalReleases = JsonParser.parseString(resource("releases.json")).asJsonArray
+        val historical = releaseFor(historicalReleases, "v2.6.4")
+        repeat(100) { index ->
+            oldReleases.add(
+                historical.deepCopy().apply {
+                    addProperty("tag_name", "v2.6.$index")
+                },
+            )
+        }
+
+        return oldReleases
     }
 
     private fun clientWith(

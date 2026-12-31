@@ -1,82 +1,27 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.updates
-
-data class PlatformVersion(
-    val type: String,
-    val version: String,
-)
-
-data class TestedEnvironment(
-    val minecraftVersion: String,
-    val platform: PlatformVersion,
-    val javaRuntime: String,
-)
-
-class Artifact(
-    val file: String,
-    val sha256: String,
-    val minimumJava: Int,
-    testedEnvironments: List<TestedEnvironment>,
-) {
-    val testedEnvironments: List<TestedEnvironment> = java.util.List.copyOf(testedEnvironments)
-}
-
-class Release(
-    val version: String,
-    val channel: String,
-    artifacts: List<Artifact>,
-) {
-    val artifacts: List<Artifact> = java.util.List.copyOf(artifacts)
-}
-
-data class SelectionInput(
-    val platform: PlatformVersion,
-    val minecraftVersion: String,
-    val javaFeature: Int,
-    val channel: String,
-    val installedVersion: String,
-)
+package ru.h1karo.sharecontrol.updates.release
 
 private val exactPlatformVersionCompatibility =
     PlatformVersionCompatibility { testedVersion, runningVersion ->
         0.takeIf { testedVersion == runningVersion }
     }
 
-sealed interface SelectionResult {
-    data class Update(
-        val version: String,
-        val artifact: Artifact,
-    ) : SelectionResult
-
-    data class Current(
-        val version: String,
-    ) : SelectionResult
-
-    data object NoCompatibleBuild : SelectionResult
-
-    data class Unavailable(
-        val reason: String,
-    ) : SelectionResult
-}
-
+/** Validates all tags before requesting manifests in order. Invalid evidence aborts selection. */
 internal fun selectRelease(
     input: SelectionInput,
-    listings: List<Listing>,
+    candidates: List<ReleaseCandidate>,
     platformVersionCompatibility: Map<String, PlatformVersionCompatibility> = emptyMap(),
-    manifest: (Listing) -> Release,
 ): SelectionResult {
     val installed = ProductVersion.parse(input.installedVersion)
     val versionCompatibility =
         platformVersionCompatibility[input.platform.type] ?: exactPlatformVersionCompatibility
-    val candidates = listings.map { listing -> listing.stableVersion() to listing }
-    val newestFirst = compareByDescending<Pair<ProductVersion, Listing>> { it.first }.thenBy { it.second.tag }
 
-    for ((version, listing) in candidates.sortedWith(newestFirst)) {
-        val release = manifest(listing)
+    for ((version, candidate) in rankedCandidates(candidates)) {
+        val release = candidate.readManifest()
         release.validatePlatformVersions(platformVersionCompatibility)
-        val artifact = release.preferredArtifact(input, versionCompatibility, listing.tag) ?: continue
+        val artifact = release.preferredArtifact(input, versionCompatibility, candidate.tag) ?: continue
 
         return if (version > installed) {
             SelectionResult.Update(release.version, artifact)
@@ -96,7 +41,12 @@ private fun Release.validatePlatformVersions(policies: Map<String, PlatformVersi
     }
 }
 
-private fun Listing.stableVersion(): ProductVersion {
+private fun rankedCandidates(candidates: List<ReleaseCandidate>): List<Pair<ProductVersion, ReleaseCandidate>> {
+    val newestFirst = compareByDescending<Pair<ProductVersion, ReleaseCandidate>> { it.first }.thenBy { it.second.tag }
+    return candidates.map { candidate -> candidate.stableVersion() to candidate }.sortedWith(newestFirst)
+}
+
+private fun ReleaseCandidate.stableVersion(): ProductVersion {
     require(tag.startsWith("v")) { "Invalid product tag: $tag" }
     val version = ProductVersion.parse(tag.substring(1))
     require(version.stable) { "Stable release has prerelease tag: $tag" }

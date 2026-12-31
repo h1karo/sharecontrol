@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.updates
+package ru.h1karo.sharecontrol.updates.github
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
@@ -33,38 +33,35 @@ internal fun parseReleaseJson(json: String): JsonElement =
 
 private fun readValue(reader: JsonReader): JsonElement =
     when (reader.peek()) {
-        JsonToken.BEGIN_OBJECT -> {
-            val obj = JsonObject()
-            reader.beginObject()
-
-            while (reader.hasNext()) {
-                val name = reader.nextName()
-                require(!obj.has(name)) { "Duplicate JSON field at ${reader.path}" }
-
-                obj.add(name, readValue(reader))
-            }
-
-            reader.endObject()
-            obj
-        }
-
-        JsonToken.BEGIN_ARRAY -> {
-            val array = JsonArray()
-            reader.beginArray()
-
-            while (reader.hasNext()) {
-                array.add(readValue(reader))
-            }
-
-            reader.endArray()
-            array
-        }
-
-        JsonToken.STRING, JsonToken.NUMBER, JsonToken.BOOLEAN, JsonToken.NULL -> {
-            JsonParser.parseReader(reader)
-        }
-
-        else -> {
-            throw IllegalArgumentException("Expected a JSON value at ${reader.path}")
-        }
+        JsonToken.BEGIN_OBJECT -> readObject(reader)
+        JsonToken.BEGIN_ARRAY -> readArray(reader)
+        JsonToken.STRING, JsonToken.NUMBER, JsonToken.BOOLEAN, JsonToken.NULL -> JsonParser.parseReader(reader)
+        else -> throw IllegalArgumentException("Expected a JSON value at ${reader.path}")
     }
+
+private fun readObject(reader: JsonReader): JsonObject {
+    val obj = JsonObject()
+    reader.beginObject()
+
+    while (reader.hasNext()) {
+        val name = reader.nextName()
+        require(!obj.has(name)) { "Duplicate JSON field at ${reader.path}" }
+
+        obj.add(name, readValue(reader))
+    }
+
+    reader.endObject()
+    return obj
+}
+
+private fun readArray(reader: JsonReader): JsonArray {
+    val array = JsonArray()
+    reader.beginArray()
+
+    while (reader.hasNext()) {
+        array.add(readValue(reader))
+    }
+
+    reader.endArray()
+    return array
+}

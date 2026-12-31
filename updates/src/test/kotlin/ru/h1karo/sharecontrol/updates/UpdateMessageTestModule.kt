@@ -19,7 +19,7 @@ internal class UpdateMessageTestModule : AbstractModule() {
         Multibinder
             .newSetBinder(binder(), MessageDomain::class.java)
             .addBinding()
-            .toInstance(UPDATE_MESSAGE_DOMAIN)
+            .toInstance(UpdateMessages.domain)
     }
 
     @Provides
