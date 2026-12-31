@@ -24,8 +24,8 @@ import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileTemporaryItems
-import ru.h1karo.sharecontrol.paper.event.profiles.TemporaryProfileInventory
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryProfileInventory
 
 internal class ItemListener
     @Inject
@@ -95,7 +95,7 @@ internal class ItemListener
 
             // Count each stack independently. If a merge is necessary, let the profile queue do it safely.
             val inventory = player.inventory
-            val inputs = TemporaryProfileInventory(view)
+            val inputs = TemporaryProfileInventory.capture(view)
             val slots =
                 inputs.items.sumOf { item ->
                     val limit = minOf(inventory.maxStackSize, item.maxStackSize)

@@ -5,7 +5,6 @@ package ru.h1karo.sharecontrol.paper.event.profiles
 
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent
 import com.google.inject.Inject
-import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -15,15 +14,22 @@ import org.bukkit.event.entity.EntityResurrectEvent
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerRespawnEvent
-import org.bukkit.persistence.PersistentDataType
 import org.bukkit.potion.PotionEffect
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileAdmission
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
+import ru.h1karo.sharecontrol.paper.storage.profiles.clearProtectedProfileDeath
+import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath
+import ru.h1karo.sharecontrol.paper.storage.profiles.restoreProtectedProfileExperience
+import ru.h1karo.sharecontrol.paper.storage.profiles.retainProtectedProfileExperience
 import java.util.IdentityHashMap
 
 internal class ProfileDeathListener
     @Inject
     constructor(
         private val profiles: ProfileCoordinator,
-        private val modeListener: ProfileModeListener,
+        private val admission: ProfileAdmission,
         private val actions: ProfileActionGuard,
         private val temporaryItems: ProfileTemporaryItems,
     ) : Listener {
@@ -36,7 +42,9 @@ internal class ProfileDeathListener
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         fun onDeath(event: PlayerDeathEvent) {
-            if (actions.blocks(event.entity)) preserveProfile(event)
+            if (actions.blocks(event.entity)) {
+                preserveProfile(event)
+            }
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
@@ -52,15 +60,19 @@ internal class ProfileDeathListener
 
                 if (!temporaryItems.retain(player, state.activeMode.takeIf { state.usableProfile })) {
                     if (!alreadyProtected) {
-                        player.persistentDataContainer.remove(protectedProfileDeath)
+                        player.clearProtectedProfileDeath()
                     }
+
                     event.isCancelled = true
                     return
                 }
 
                 retainedEffects[player] = player.activePotionEffects.toList()
             } else {
-                if (!event.isCancelled) player.persistentDataContainer.remove(protectedProfileDeath)
+                if (!event.isCancelled) {
+                    player.clearProtectedProfileDeath()
+                }
+
                 retainedEffects.remove(player)
             }
         }
@@ -86,7 +98,9 @@ internal class ProfileDeathListener
         @EventHandler(priority = EventPriority.LOWEST)
         fun beforeRespawn(event: PlayerRespawnEvent) {
             val player = event.player
-            if (event.respawnReason == PlayerRespawnEvent.RespawnReason.END_PORTAL) return
+            if (event.respawnReason == PlayerRespawnEvent.RespawnReason.END_PORTAL) {
+                return
+            }
 
             profiles.beginRespawn(player)
             if (player.hasProtectedProfileDeath()) {
@@ -99,7 +113,7 @@ internal class ProfileDeathListener
             val player = event.player
             val effects = retainedEffects.remove(player).orEmpty()
             if (event.respawnReason == PlayerRespawnEvent.RespawnReason.END_PORTAL) {
-                modeListener.onRespawnReady(player)
+                admission.resume(player)
                 return
             }
 
@@ -110,11 +124,12 @@ internal class ProfileDeathListener
                         player.addPotionEffect(effect)
                     }
                 }
-                player.persistentDataContainer.remove(protectedProfileDeath)
+
+                player.clearProtectedProfileDeath()
             }
 
             profiles.completeRespawn(player)
-            modeListener.onRespawnReady(player)
+            admission.resume(player)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
@@ -122,45 +137,3 @@ internal class ProfileDeathListener
             retainedEffects.remove(event.player)
         }
     }
-
-private val protectedProfileDeath = requireNotNull(NamespacedKey.fromString("sharecontrol:profiles_protected_death"))
-private const val PROTECTED_EXPERIENCE_FIELDS = 3
-
-internal fun Player.hasProtectedProfileDeath(): Boolean = persistentDataContainer.has(protectedProfileDeath)
-
-private fun Player.retainProtectedProfileExperience() {
-    persistentDataContainer.set(
-        protectedProfileDeath,
-        PersistentDataType.INTEGER_ARRAY,
-        intArrayOf(level, exp.toRawBits(), totalExperience),
-    )
-}
-
-private fun Player.restoreProtectedProfileExperience(): Boolean {
-    if (!hasProtectedProfileDeath()) return true
-    val experience =
-        persistentDataContainer
-            .takeIf { it.has(protectedProfileDeath, PersistentDataType.INTEGER_ARRAY) }
-            ?.get(protectedProfileDeath, PersistentDataType.INTEGER_ARRAY)
-            ?.takeIf { it.size == PROTECTED_EXPERIENCE_FIELDS }
-    return experience != null && applyProtectedExperience(experience)
-}
-
-private fun Player.applyProtectedExperience(experience: IntArray): Boolean {
-    val (savedLevel, progressBits, savedTotal) = experience
-    val progress = Float.fromBits(progressBits)
-    val valid = savedLevel >= 0 && progress in 0f..1f && savedTotal >= 0
-    if (valid) {
-        level = savedLevel
-        exp = progress
-        totalExperience = savedTotal
-    }
-    return valid
-}
-
-internal fun Player.recoverInterruptedProfileRespawn(): Boolean {
-    if (isDead || !hasProtectedProfileDeath()) return true
-    return restoreProtectedProfileExperience().also { restored ->
-        if (restored) persistentDataContainer.remove(protectedProfileDeath)
-    }
-}

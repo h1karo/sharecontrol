@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.event.profiles.admission
+
+import com.google.inject.Inject
+import com.google.inject.Singleton
+import org.bukkit.GameMode
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerGameModeChangeEvent
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import java.util.WeakHashMap
+
+@Singleton
+internal class ProfileModeListener
+    @Inject
+    constructor(
+        private val admission: ProfileAdmission,
+        private val settings: PluginSettings,
+    ) : Listener {
+        private val decisions = WeakHashMap<PlayerGameModeChangeEvent, ModeRequests.Decision>()
+
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        fun onModeChange(event: PlayerGameModeChangeEvent) {
+            if (!event.isInitialModeAssignment()) {
+                decisions[event] = handleModeRequest(event)
+            }
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onModeChangeComplete(event: PlayerGameModeChangeEvent) {
+            if (event.isInitialModeAssignment()) {
+                if (!event.isCancelled) {
+                    // Paper restores the saved mode when this event is cancelled. Its PDC is read later.
+                    admission.defer(event.player, event.newGameMode)
+                    event.isCancelled = true
+                }
+
+                return
+            }
+
+            val decision = decisions.remove(event) ?: handleReopened(event) ?: return
+            when (decision.outcome) {
+                TransitionOutcome.STARTED -> completeStarted(event, decision.origin)
+                TransitionOutcome.ALLOWED -> Unit
+                else -> event.isCancelled = true
+            }
+        }
+
+        private fun handleReopened(event: PlayerGameModeChangeEvent): ModeRequests.Decision? =
+            if (event.isCancelled) null else handleModeRequest(event)
+
+        private fun handleModeRequest(event: PlayerGameModeChangeEvent): ModeRequests.Decision {
+            val player = event.player
+            val mode = event.newGameMode
+            val pluginRequest = event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN
+            val decision = admission.prepareModeChange(player, mode, pluginRequest)
+            if (decision.outcome != TransitionOutcome.ALLOWED && decision.outcome != TransitionOutcome.STARTED) {
+                event.isCancelled = true
+                admission.reportDenial(player, decision.outcome)
+            }
+
+            return decision
+        }
+
+        private fun completeStarted(
+            event: PlayerGameModeChangeEvent,
+            origin: ModeRequests.Origin,
+        ) {
+            val world = event.player.world
+            if (event.newGameMode == GameMode.CREATIVE && !settings.current.worlds.admitsCreative(world.name)) {
+                event.isCancelled = true
+            }
+
+            // Paper commits the mode after the event returns. Login reconciles synchronously after dispatch.
+            if (origin != ModeRequests.Origin.LOGIN) {
+                admission.finishNextTick(event.player, origin)
+            }
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onJoin(event: PlayerJoinEvent) = admission.join(event.player)
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onQuit(event: PlayerQuitEvent) = admission.quit(event.player)
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        fun onChangedWorld(event: PlayerChangedWorldEvent) = admission.changedWorld(event.player)
+    }
+
+private fun PlayerGameModeChangeEvent.isInitialModeAssignment(): Boolean =
+    cause == PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE && !player.isOnline

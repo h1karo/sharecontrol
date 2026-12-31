@@ -15,8 +15,10 @@ import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund
 import ru.h1karo.sharecontrol.paper.context.playerMode
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerEvidence.SavedMarker
@@ -60,18 +62,19 @@ internal class BedRefunds private constructor(
     }
 
     @Suppress("TooGenericExceptionCaught")
+    @Throws(SaveBedRefund.DebitFailure::class)
     override fun record(
         player: Player,
         refund: PendingBedRefund,
-    ): Boolean =
+    ) {
         try {
             evidence.recordDebit(player, refund)
-            true
         } catch (failure: RuntimeException) {
             val message = "Cannot record bed debit ${refund.id} for ${refund.playerId}. Check placement."
             plugin.logger.log(Level.SEVERE, message, failure)
-            false
+            throw SaveBedRefund.DebitFailure(failure)
         }
+    }
 
     override fun committed(refund: PendingBedRefund) {
         val player = findPlayer(refund.playerId)
@@ -82,13 +85,13 @@ internal class BedRefunds private constructor(
         }
     }
 
-    override fun enqueue(refund: PendingBedRefund): Boolean {
+    @Throws(SaveBedRefund.Conflict::class)
+    override fun enqueue(refund: PendingBedRefund) {
         val existing = pending[refund.id]
-        if (existing != null) {
-            return existing == refund
+        val accepted = if (existing != null) existing == refund else saves.withDeferredDiagnostics { publish(refund) }
+        if (!accepted) {
+            throw SaveBedRefund.Conflict()
         }
-
-        return saves.withDeferredDiagnostics { publish(refund) }
     }
 
     private fun publish(refund: PendingBedRefund): Boolean {

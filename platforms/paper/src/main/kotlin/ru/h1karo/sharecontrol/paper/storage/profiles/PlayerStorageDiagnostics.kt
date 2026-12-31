@@ -19,7 +19,6 @@ internal class PlayerStorageDiagnostics(
 ) {
     private val recent = linkedMapOf<Incident, TimeMark>()
 
-    @Suppress("TooGenericExceptionCaught")
     fun report(
         operation: String,
         id: UUID,
@@ -27,6 +26,26 @@ internal class PlayerStorageDiagnostics(
         rollback: RuntimeException? = null,
     ) {
         val incident = Incident(operation, id, site(failure), rollback?.let(::site))
+        report(incident, failure, rollback)
+    }
+
+    fun reportTemporaryItems(
+        id: UUID,
+        failure: RuntimeException,
+    ) {
+        // A later failure to restore slots or archive inputs is a distinct recovery incident.
+        val sites = failure.suppressed.map(::site)
+        val recovery = sites.distinct().joinToString()
+        val incident = Incident("preserve temporary profile items", id, site(failure), recovery)
+        report(incident, failure, null)
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun report(
+        incident: Incident,
+        failure: Exception,
+        rollback: RuntimeException?,
+    ) {
         expireWarnings()
         if (incident in recent) {
             return
@@ -43,7 +62,7 @@ internal class PlayerStorageDiagnostics(
                     // Providers may reuse an exception. Attach rollback evidence to this attempt only.
                     IllegalStateException("Profile checkpoint failed", failure).apply { addSuppressed(rollback) }
                 }
-            logger().log(Level.WARNING, "Cannot $operation for $id.$recovery", diagnostic)
+            logger().log(Level.WARNING, "Cannot ${incident.operation} for ${incident.player}.$recovery", diagnostic)
         } catch (_: RuntimeException) {
             // A broken logging handler must neither change recovery nor consume the next attempt.
             recent.remove(incident)
@@ -64,7 +83,7 @@ internal class PlayerStorageDiagnostics(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun site(failure: Exception): String =
+    private fun site(failure: Throwable): String =
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             val visited = IdentityHashMap<Throwable, Boolean>()

@@ -11,10 +11,23 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
+import ru.h1karo.sharecontrol.paper.blocks.beds.BedUseGuard
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventMessages
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockMarkCleanup
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.RestoreBlockStates
+import ru.h1karo.sharecontrol.paper.blocks.mining.BedBlockMining
+import ru.h1karo.sharecontrol.paper.blocks.mining.BedMarkCleanup
+import ru.h1karo.sharecontrol.paper.blocks.mining.BlockMiningListener
+import ru.h1karo.sharecontrol.paper.blocks.placement.BlockPlacementListener
+import ru.h1karo.sharecontrol.paper.blocks.placement.MultipartBlockPlacement
+import ru.h1karo.sharecontrol.paper.blocks.placement.SingleBlockPlacement
+import ru.h1karo.sharecontrol.paper.blocks.placement.items.PaperPlacementItemChecks
+import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.lifecycle.Cleanup
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
@@ -47,21 +60,49 @@ internal class BlockOriginLifecycle
         override fun start() = group.attach(::createListeners)
 
         private fun createListeners(): List<Listener> {
-            val eventMessages = BlockEventMessages(plugin.logger, messages)
+            val logger = plugin.logger
+            val eventMessages = BlockEventMessages(logger, messages)
             val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
             val restore = RestoreBlockStates(plugin.logger)
             val refunds = BedRefunds.load(plugin, profiles, actions, plugin.server::getPlayer)
             this.refunds = refunds
-            val itemUses = PlacementItemUses(refunds, actions, inventoryUses)
+            val checks = PaperPlacementItemChecks.resolve()
+            val itemUses = PlacementItemUses(refunds, actions, inventoryUses, checks)
             this.itemUses = itemUses
 
             val single = SingleBlockPlacement(plugin.logger, marks, pending, markCleanup)
-            val multipart = MultipartBlockPlacement(batches, pending, restore, itemUses, eventMessages)
-            val cleanup = BedMarkCleanup({ plugin }, batches, pending).also(BedMarkCleanup::trackLoaded)
-            val mining = BedBlockMining(batches, pending, restore, cleanup)
-            val placement = BlockOriginListener(settings, access, pending, single, multipart, eventMessages, actions)
-            val breaks = miningListener(mining, eventMessages)
-            val bedUse = BedUseGuard(mining)
+            val multipart = MultipartBlockPlacement(batches, pending, restore, itemUses, eventMessages, logger)
+
+            val cleanup = BedMarkCleanup({ plugin }, batches, pending)
+            cleanup.trackLoaded()
+            val beds = BedOriginReader(batches, pending)
+            val mining = BedBlockMining(pending, restore, cleanup)
+            val placement =
+                BlockPlacementListener(
+                    settings,
+                    access,
+                    pending,
+                    single,
+                    multipart,
+                    eventMessages,
+                    actions,
+                    itemUses,
+                    logger,
+                )
+            val breaks =
+                BlockMiningListener(
+                    settings,
+                    access,
+                    marks,
+                    pending,
+                    beds,
+                    mining,
+                    markCleanup,
+                    eventMessages,
+                    actions,
+                    inventoryUses,
+                )
+            val bedUse = BedUseGuard(beds)
 
             journal.start()
             val movement = PistonMovement(batches, pending, journal, settings, plugin.logger)
@@ -71,26 +112,11 @@ internal class BlockOriginLifecycle
                 refunds,
                 breaks,
                 bedUse,
-                BlockMovementGuard(marks, pending, movement, mining),
+                BlockMovementGuard(marks, pending, movement, beds),
                 journal,
                 BlockTransformationGuard(marks, pending),
             )
         }
-
-        private fun miningListener(
-            mining: BedBlockMining,
-            eventMessages: BlockEventMessages,
-        ): BlockMiningListener =
-            BlockMiningListener(
-                settings,
-                access,
-                marks,
-                pending,
-                mining,
-                eventMessages,
-                actions,
-                inventoryUses,
-            )
 
         override fun stop() = group.close()
 
