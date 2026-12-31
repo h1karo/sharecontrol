@@ -1,11 +1,15 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.config
+package ru.h1karo.sharecontrol.paper.config.runtime
 
 import ru.h1karo.sharecontrol.messages.MessageCatalogSnapshot
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
+import ru.h1karo.sharecontrol.paper.config.PluginConfigurationException
+import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot
 import ru.h1karo.sharecontrol.updates.UpdateSettings
 import java.io.IOException
 import java.nio.file.Files
@@ -20,7 +24,7 @@ internal class PaperConfiguration(
     private val catalogs: MessageCatalogStore,
 ) : PluginSettings,
     MessageSnapshotProvider {
-    private val reader = WorldPolicyConfigReader()
+    private val reader = PluginConfigurationReader()
     private val configFile = dataDirectory.resolve("config.yml")
 
     private var updateObserver: ((UpdateSettings) -> Runnable)? = null
@@ -35,10 +39,10 @@ internal class PaperConfiguration(
     @Volatile
     private var active: Snapshot? = null
 
-    override val current: WorldPolicySnapshot
-        get() = requireSnapshot().settings
+    override val current: PluginSettingsSnapshot
+        get() = getSnapshot().settings
 
-    override fun snapshot(): MessageCatalogSnapshot = requireSnapshot().messages
+    override fun snapshot(): MessageCatalogSnapshot = getSnapshot().messages
 
     fun initialize(saveDefaultConfig: () -> Unit = {}) {
         check(active == null) { "ShareControl configuration was already initialized" }
@@ -46,7 +50,7 @@ internal class PaperConfiguration(
             try {
                 saveDefaultConfig()
                 readSettings()
-            } catch (failure: WorldPolicyConfigException) {
+            } catch (failure: PluginConfigurationException) {
                 recoverSettings(failure)
             } catch (failure: IOException) {
                 recoverSettings(failure)
@@ -59,39 +63,30 @@ internal class PaperConfiguration(
                 logger.log(Level.WARNING, "Cannot load installed locales. Using packaged catalogs.", failure)
                 catalogs.loadPackaged(settings.locales)
             }
-        activate(Snapshot(settings, messages))
+        publish(Snapshot(settings, messages))
     }
 
-    fun reload(): ReloadResult =
-        try {
-            requireSnapshot()
-            val settings = readSettings()
-            val messages = catalogs.loadInstalled(dataDirectory, settings.locales, exportShipped = false)
-            val activateUpdates = updateObserver?.invoke(settings.updates)
+    fun loadCandidate(): Snapshot {
+        getSnapshot()
+        val settings = readSettings()
+        val messages = catalogs.loadInstalled(dataDirectory, settings.locales, exportShipped = false)
+        return Snapshot(settings, messages)
+    }
 
-            activate(Snapshot(settings, messages))
-            activateUpdates?.run()
-            ReloadResult.Applied(messages.diagnostics.size)
-        } catch (failure: UpdateScheduleException) {
-            reject(failure)
-        } catch (failure: WorldPolicyConfigException) {
-            reject(failure)
-        } catch (failure: IOException) {
-            reject(failure)
-        }
+    fun prepareUpdates(settings: UpdateSettings): Runnable? = updateObserver?.invoke(settings)
 
-    private fun readSettings(): WorldPolicySnapshot = reader.read(Files.readString(configFile))
+    private fun readSettings(): PluginSettingsSnapshot = reader.read(Files.readString(configFile))
 
-    private fun activate(candidate: Snapshot) {
+    fun publish(candidate: Snapshot) {
         active = candidate
         for (diagnostic in candidate.messages.diagnostics) {
             logger.warning(diagnostic.toString())
         }
     }
 
-    private fun requireSnapshot(): Snapshot = checkNotNull(active) { "ShareControl configuration is unavailable" }
+    private fun getSnapshot(): Snapshot = checkNotNull(active) { "ShareControl configuration is unavailable" }
 
-    private fun recoverSettings(failure: Exception): WorldPolicySnapshot {
+    private fun recoverSettings(failure: Exception): PluginSettingsSnapshot {
         val details = failure.message ?: failure.javaClass.simpleName
         logger.log(
             Level.SEVERE,
@@ -99,35 +94,15 @@ internal class PaperConfiguration(
                 "Fix config.yml and run /sc reload.",
             failure,
         )
-        return WorldPolicySnapshot.recovery()
+        return PluginSettingsSnapshot.recovery()
     }
 
-    private fun reject(failure: Exception): ReloadResult.Rejected {
-        val detail = failure.message ?: failure.javaClass.simpleName
+    fun reportRejection(detail: String) {
         logger.warning("Cannot reload ShareControl configuration ($detail).")
-        return ReloadResult.Rejected(detail)
     }
 
-    private data class Snapshot(
-        val settings: WorldPolicySnapshot,
+    data class Snapshot(
+        val settings: PluginSettingsSnapshot,
         val messages: MessageCatalogSnapshot,
     )
 }
-
-internal sealed interface ReloadResult {
-    data class Applied(
-        val warnings: Int,
-    ) : ReloadResult
-
-    data class Rejected(
-        val detail: String,
-    ) : ReloadResult
-}
-
-internal fun interface ConfigurationReloadListener {
-    fun onConfigurationReload()
-}
-
-internal class UpdateScheduleException(
-    cause: RuntimeException,
-) : IllegalStateException("Cannot schedule update checks: ${cause.message}", cause)

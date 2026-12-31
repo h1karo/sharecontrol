@@ -14,7 +14,7 @@ import ru.h1karo.sharecontrol.paper.command.BaseCommandsModule
 import ru.h1karo.sharecontrol.paper.command.BlockMarkCommandsModule
 import ru.h1karo.sharecontrol.paper.command.ConfigCommandsModule
 import ru.h1karo.sharecontrol.paper.command.LocaleCommandsModule
-import ru.h1karo.sharecontrol.paper.config.ConfigurationModule
+import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationModule
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileModule
 import ru.h1karo.sharecontrol.paper.event.restrictions.ProductionModule
 import ru.h1karo.sharecontrol.paper.event.restrictions.transfer.TransferModule

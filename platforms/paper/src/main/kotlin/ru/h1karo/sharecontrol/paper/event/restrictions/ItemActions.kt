@@ -53,7 +53,7 @@ internal class ItemActions
 
         private fun checkUse(event: PlayerInteractEvent) {
             val held = event.heldMaterials()
-            val rules = settings.current.resolve(event.player.world.name)
+            val rules = settings.current.worlds.resolve(event.player.world.name)
             val items = held.filterNot { it.isAir || rules.reviewedPlacement(it.key.key) }
             val denied = Event.Result.DENY
             val player = event.player

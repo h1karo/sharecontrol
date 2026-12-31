@@ -25,7 +25,7 @@ internal class WorldPolicyLifecycle
                 val server = plugin.server
                 val admission =
                     CreativeAdmission(
-                        creativeAdmissionEnabled = { settings.current.creativeAdmissionEnabled },
+                        creativeAdmissionEnabled = { settings.current.worlds.creativeAdmissionEnabled },
                         defaultGameMode = { server.readInitialPlayerMode() },
                         savedMode = SavedPlayerMode(server.levelDirectory, server.onlineMode),
                         logger = plugin.logger,

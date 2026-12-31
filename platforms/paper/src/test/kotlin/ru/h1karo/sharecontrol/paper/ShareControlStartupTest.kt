@@ -37,10 +37,10 @@ import ru.h1karo.sharecontrol.paper.access.AccessModule
 import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import ru.h1karo.sharecontrol.paper.command.PaperCommandRegistrationLifecycle
-import ru.h1karo.sharecontrol.paper.config.ConfigurationLifecycle
-import ru.h1karo.sharecontrol.paper.config.ConfigurationModule
-import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationLifecycle
+import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationModule
+import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule

@@ -271,59 +271,59 @@ internal class CreativeAdmissionTest {
     }
 
     private val logger = Logger.getAnonymousLogger()
-}
 
-private class ConfigurationSession {
-    val id: UUID = UUID.randomUUID()
-    var disconnectMessage: Component? = null
-        private set
+    private class ConfigurationSession {
+        val id: UUID = UUID.randomUUID()
+        var disconnectMessage: Component? = null
+            private set
 
-    private val profile =
-        proxy(PlayerProfile::class.java) { method, _ ->
-            when (method) {
-                "getId" -> id
-                "getName" -> "Reader"
-                else -> error("Unexpected profile call: $method")
-            }
-        }
-
-    fun preLoginEvent(): AsyncPlayerPreLoginEvent {
-        val loginConnection =
-            proxy(PlayerLoginConnection::class.java) { method, args ->
-                check(method == "disconnect") { "Unexpected login connection call: $method" }
-                disconnectMessage = args.single() as Component
-                null
-            }
-        val address = InetAddress.getLoopbackAddress()
-        return AsyncPlayerPreLoginEvent(
-            "Reader",
-            address,
-            InetSocketAddress(address, 25565),
-            id,
-            false,
-            profile,
-            "localhost",
-            loginConnection,
-        )
-    }
-
-    val connection =
-        proxy(PlayerConfigurationConnection::class.java) { method, args ->
-            when (method) {
-                "getProfile" -> {
-                    profile
+        private val profile =
+            proxy(PlayerProfile::class.java) { method, _ ->
+                when (method) {
+                    "getId" -> id
+                    "getName" -> "Reader"
+                    else -> error("Unexpected profile call: $method")
                 }
+            }
 
-                "disconnect" -> {
+        fun preLoginEvent(): AsyncPlayerPreLoginEvent {
+            val loginConnection =
+                proxy(PlayerLoginConnection::class.java) { method, args ->
+                    check(method == "disconnect") { "Unexpected login connection call: $method" }
                     disconnectMessage = args.single() as Component
                     null
                 }
+            val address = InetAddress.getLoopbackAddress()
+            return AsyncPlayerPreLoginEvent(
+                "Reader",
+                address,
+                InetSocketAddress(address, 25565),
+                id,
+                false,
+                profile,
+                "localhost",
+                loginConnection,
+            )
+        }
 
-                else -> {
-                    error("Unexpected connection call: $method")
+        val connection =
+            proxy(PlayerConfigurationConnection::class.java) { method, args ->
+                when (method) {
+                    "getProfile" -> {
+                        profile
+                    }
+
+                    "disconnect" -> {
+                        disconnectMessage = args.single() as Component
+                        null
+                    }
+
+                    else -> {
+                        error("Unexpected connection call: $method")
+                    }
                 }
             }
-        }
+    }
 }
 
 private fun <T> proxy(

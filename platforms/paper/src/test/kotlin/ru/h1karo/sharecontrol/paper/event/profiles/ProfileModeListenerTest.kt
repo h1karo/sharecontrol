@@ -51,8 +51,8 @@ import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
+import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import java.util.UUID
 import java.util.logging.Logger
@@ -903,7 +903,7 @@ internal class ProfileModeListenerTest {
             val settings =
                 object : PluginSettings {
                     override val current =
-                        WorldPolicyConfigReader().read(
+                        PluginConfigurationReader().read(
                             """
                             config-version: 1
                             defaults:

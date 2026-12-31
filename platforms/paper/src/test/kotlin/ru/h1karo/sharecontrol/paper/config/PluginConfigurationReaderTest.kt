@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper
+package ru.h1karo.sharecontrol.paper.config
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -11,48 +11,31 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.messages.LocaleSettings
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigException
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
-import ru.h1karo.sharecontrol.paper.config.WorldPolicySnapshot
 import java.util.Locale
 
-internal class WorldPolicyConfigReaderTest {
-    private val reader = WorldPolicyConfigReader()
+internal class PluginConfigurationReaderTest {
+    private val reader = PluginConfigurationReader()
 
     @Test
     fun defaultsAndCaseInsensitiveWorldOverrideResolveToImmutablePolicies() {
-        val snapshot =
-            reader.read(
-                """
-                config-version: 1
-                defaults:
-                  marked-block-break: protect
-                  creative-materials:
-                    - stone
-                    - oak_planks
-                worlds:
-                  minigame:
-                    marked-block-break: dismantle-without-rewards
-                    creative-materials:
-                      - stone
-                """.trimIndent(),
-            )
+        val snapshot = reader.read(MINIGAME_POLICY)
 
-        assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.resolve("world").markedBlockBreak)
+        assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.worlds.resolve("world").markedBlockBreak)
         assertEquals(
             setOf(CreativeBlockMaterial.STONE, CreativeBlockMaterial.OAK_PLANKS),
-            snapshot.resolve("world").creativeMaterials,
+            snapshot.worlds.resolve("world").creativeMaterials,
         )
-        assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, snapshot.resolve("MINIGAME").markedBlockBreak)
-        assertEquals(setOf(CreativeBlockMaterial.STONE), snapshot.resolve("minigame").creativeMaterials)
-        assertTrue(snapshot.creativeAdmissionEnabled)
+        val minigame = snapshot.worlds.resolve("MINIGAME")
+        assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, minigame.markedBlockBreak)
+        assertEquals(setOf(CreativeBlockMaterial.STONE), snapshot.worlds.resolve("minigame").creativeMaterials)
+        assertTrue(snapshot.worlds.creativeAdmissionEnabled)
         assertEquals(ENGLISH_AUTO, snapshot.locales)
 
         assertThrows(UnsupportedOperationException::class.java) {
-            (snapshot.worldOverrides as MutableMap)["another"] = snapshot.defaults
+            (snapshot.worlds.worldOverrides as MutableMap)["another"] = snapshot.worlds.defaults
         }
         assertThrows(UnsupportedOperationException::class.java) {
-            (snapshot.defaults.creativeMaterials as MutableSet).clear()
+            (snapshot.worlds.defaults.creativeMaterials as MutableSet).clear()
         }
     }
 
@@ -70,11 +53,11 @@ internal class WorldPolicyConfigReaderTest {
                 CreativeBlockMaterial.GLASS,
                 CreativeBlockMaterial.SMOOTH_STONE,
             ),
-            snapshot.defaults.creativeMaterials,
+            snapshot.worlds.defaults.creativeMaterials,
         )
-        assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.defaults.markedBlockBreak)
+        assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.worlds.defaults.markedBlockBreak)
         assertEquals(ENGLISH_AUTO, snapshot.locales)
-        assertTrue(snapshot.admitsCreative("world"))
+        assertTrue(snapshot.worlds.admitsCreative("world"))
     }
 
     @Test
@@ -112,30 +95,20 @@ internal class WorldPolicyConfigReaderTest {
     }
 
     @Test
-    fun worldOverrideInheritsOmittedSettingsAndCannotExpandMaterialAllowlist() {
-        val snapshot =
-            reader.read(
-                """
-                config-version: 1
-                defaults:
-                  marked-block-break: dismantle-without-rewards
-                  creative-materials:
-                    - stone
-                    - glass
-                worlds:
-                  build:
-                    marked-block-break: protect
-                """.trimIndent(),
-            )
+    fun worldOverrideInheritsOmittedSettings() {
+        val snapshot = reader.read(INHERITED_MATERIALS)
 
-        assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.resolve("build").markedBlockBreak)
+        assertEquals(MarkedBlockBreakPolicy.PROTECT, snapshot.worlds.resolve("build").markedBlockBreak)
         assertEquals(
             setOf(CreativeBlockMaterial.STONE, CreativeBlockMaterial.GLASS),
-            snapshot.resolve("build").creativeMaterials,
+            snapshot.worlds.resolve("build").creativeMaterials,
         )
+    }
 
+    @Test
+    fun worldOverrideCannotExpandMaterialAllowlist() {
         val failure =
-            assertThrows(WorldPolicyConfigException::class.java) {
+            assertThrows(PluginConfigurationException::class.java) {
                 reader.read(
                     """
                     config-version: 1
@@ -165,7 +138,7 @@ internal class WorldPolicyConfigReaderTest {
 
         assertEquals(
             MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS,
-            snapshot.resolve("creative.plots").markedBlockBreak,
+            snapshot.worlds.resolve("creative.plots").markedBlockBreak,
         )
 
         val failure =
@@ -182,7 +155,7 @@ internal class WorldPolicyConfigReaderTest {
     }
 
     @Test
-    fun unknownKeysUnsupportedVersionsAndAmbiguousWorldNamesHaveCorrectablePaths() {
+    fun unknownPolicyKeyReportsItsPath() {
         val unknownKey =
             assertInvalid(
                 """
@@ -195,7 +168,10 @@ internal class WorldPolicyConfigReaderTest {
                 """.trimIndent(),
             )
         assertEquals("defaults.break-policy", unknownKey.path)
+    }
 
+    @Test
+    fun unsupportedMaterialReportsItsPath() {
         val unknownMaterial =
             assertInvalid(
                 """
@@ -206,7 +182,10 @@ internal class WorldPolicyConfigReaderTest {
                 """.trimIndent(),
             )
         assertEquals("defaults.creative-materials[0]", unknownMaterial.path)
+    }
 
+    @Test
+    fun unsupportedSchemaReportsItsPath() {
         val unsupportedVersion =
             assertInvalid(
                 """
@@ -216,7 +195,10 @@ internal class WorldPolicyConfigReaderTest {
                 """.trimIndent(),
             )
         assertEquals("config-version", unsupportedVersion.path)
+    }
 
+    @Test
+    fun caseCollisionReportsTheSecondWorldPath() {
         val ambiguousName =
             assertInvalid(
                 """
@@ -228,7 +210,10 @@ internal class WorldPolicyConfigReaderTest {
                 """.trimIndent(),
             )
         assertEquals("worlds.build", ambiguousName.path)
+    }
 
+    @Test
+    fun duplicateWorldKeyReportsDuplicateKey() {
         val duplicateKey =
             assertInvalid(
                 """
@@ -243,10 +228,13 @@ internal class WorldPolicyConfigReaderTest {
     }
 
     @Test
-    fun malformedYamlAndWrongValueTypesAreReportedAsConfigurationErrors() {
+    fun malformedYamlReportsItsPath() {
         val malformed = assertInvalid("config-version: [")
         assertEquals("$", malformed.path)
+    }
 
+    @Test
+    fun quotedVersionReportsItsPath() {
         val wrongVersionType =
             assertInvalid(
                 """
@@ -256,7 +244,10 @@ internal class WorldPolicyConfigReaderTest {
                 """.trimIndent(),
             )
         assertEquals("config-version", wrongVersionType.path)
+    }
 
+    @Test
+    fun malformedExplicitIntegerReportsItsPath() {
         val malformedInteger =
             assertInvalid(
                 """
@@ -266,7 +257,10 @@ internal class WorldPolicyConfigReaderTest {
                 """.trimIndent(),
             )
         assertEquals("$", malformedInteger.path)
+    }
 
+    @Test
+    fun nonStringMaterialReportsItsPath() {
         val wrongMaterialType =
             assertInvalid(
                 """
@@ -277,7 +271,10 @@ internal class WorldPolicyConfigReaderTest {
                 """.trimIndent(),
             )
         assertEquals("defaults.creative-materials[1]", wrongMaterialType.path)
+    }
 
+    @Test
+    fun nullBreakPolicyReportsItsPath() {
         val nullPolicy =
             assertInvalid(
                 """
@@ -289,7 +286,10 @@ internal class WorldPolicyConfigReaderTest {
                 """.trimIndent(),
             )
         assertEquals("worlds.build.marked-block-break", nullPolicy.path)
+    }
 
+    @Test
+    fun nullWorldOverrideReportsItsPath() {
         val nullWorldOverride =
             assertInvalid(
                 """
@@ -329,12 +329,13 @@ internal class WorldPolicyConfigReaderTest {
 
     @Test
     fun recoverySnapshotProtectsMarksAndSuspendsCreativeAdmission() {
-        val recovery = WorldPolicySnapshot.recovery()
+        val recovery = PluginSettingsSnapshot.recovery()
 
-        assertFalse(recovery.creativeAdmissionEnabled)
-        assertFalse(recovery.admitsCreative("any-world"))
-        assertEquals(MarkedBlockBreakPolicy.PROTECT, recovery.resolve("any-world").markedBlockBreak)
-        assertTrue(recovery.resolve("any-world").creativeMaterials.isEmpty())
+        assertFalse(recovery.worlds.creativeAdmissionEnabled)
+        assertFalse(recovery.worlds.admitsCreative("any-world"))
+        val rules = recovery.worlds.resolve("any-world")
+        assertEquals(MarkedBlockBreakPolicy.PROTECT, rules.markedBlockBreak)
+        assertTrue(rules.creativeMaterials.isEmpty())
     }
 
     @Test
@@ -356,14 +357,14 @@ internal class WorldPolicyConfigReaderTest {
                 """.trimIndent(),
             )
 
-        assertTrue(snapshot.creativeAdmissionEnabled)
-        assertTrue(snapshot.admitsCreative("CREATIVE"))
+        assertTrue(snapshot.worlds.creativeAdmissionEnabled)
+        assertTrue(snapshot.worlds.admitsCreative("CREATIVE"))
         assertEquals(
             LocaleSettings(Locale.forLanguageTag("ru"), Locale.ENGLISH, LocaleSettings.Mode.FORCE),
             snapshot.locales,
         )
-        assertFalse(snapshot.admitsCreative("quarry"))
-        assertFalse(snapshot.admitsCreative("overworld"))
+        assertFalse(snapshot.worlds.admitsCreative("quarry"))
+        assertFalse(snapshot.worlds.admitsCreative("overworld"))
     }
 
     @Test
@@ -382,10 +383,56 @@ internal class WorldPolicyConfigReaderTest {
         assertEquals("worlds.quarry.creative-admission", failure.path)
     }
 
-    private fun assertInvalid(yaml: String): WorldPolicyConfigException =
-        assertThrows(WorldPolicyConfigException::class.java) { reader.read(yaml) }
+    @Test
+    fun worldPoliciesRetainTheOriginalOrderAndAdmissionWhenSourceMapsChange() {
+        val defaults = reader.read(INHERITED_MATERIALS).worlds.defaults
+        val rules = reader.read(MINIGAME_POLICY).worlds.defaults
+        val overrides = linkedMapOf("Zoo" to rules, "Arena" to defaults)
+        val admission = mutableMapOf("Zoo" to false)
+        val worlds =
+            WorldPolicies.validated(defaults, overrides, creativeByDefault = true, creativeOverrides = admission)
+
+        overrides.clear()
+        admission.clear()
+
+        assertEquals(listOf("Zoo", "Arena"), worlds.worldOverrides.keys.toList())
+        assertEquals(rules, worlds.resolve("zoo"))
+        assertFalse(worlds.admitsCreative("ZOO"))
+        assertTrue(worlds.admitsCreative("arena"))
+    }
+
+    private fun assertInvalid(yaml: String): PluginConfigurationException =
+        assertThrows(PluginConfigurationException::class.java) { reader.read(yaml) }
 
     private companion object {
+        val INHERITED_MATERIALS =
+            """
+            config-version: 1
+            defaults:
+              marked-block-break: dismantle-without-rewards
+              creative-materials:
+                - stone
+                - glass
+            worlds:
+              build:
+                marked-block-break: protect
+            """.trimIndent()
+
+        val MINIGAME_POLICY =
+            """
+            config-version: 1
+            defaults:
+              marked-block-break: protect
+              creative-materials:
+                - stone
+                - oak_planks
+            worlds:
+              minigame:
+                marked-block-break: dismantle-without-rewards
+                creative-materials:
+                  - stone
+            """.trimIndent()
+
         val ENGLISH_AUTO =
             LocaleSettings(
                 console = Locale.ENGLISH,

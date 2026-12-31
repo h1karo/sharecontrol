@@ -29,7 +29,7 @@ import ru.h1karo.sharecontrol.paper.command.BlockMarkCommand;
 import ru.h1karo.sharecontrol.paper.command.BlockMarkCommands;
 import ru.h1karo.sharecontrol.paper.command.BlockMarkMessages;
 import ru.h1karo.sharecontrol.paper.config.PluginSettings;
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader;
+import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader;
 
 final class InspectProbe {
     static String plain(Component c) {
@@ -42,7 +42,7 @@ final class InspectProbe {
     static void check(JavaPlugin fixture, Player real, UUID owner, Block expected) throws Exception {
         var plugin = (JavaPlugin) Bukkit.getPluginManager().getPlugin("ShareControl");
         if (plugin == null || !plugin.isEnabled()) throw new AssertionError("ShareControl inactive");
-        var policy = new WorldPolicyConfigReader().read(Files.readString(plugin.getDataFolder().toPath().resolve("config.yml")));
+        var policy = new PluginConfigurationReader().read(Files.readString(plugin.getDataFolder().toPath().resolve("config.yml")));
         PluginSettings settings = () -> policy;
         var catalog = new MessageCatalogStore(Set.of(BlockMarkMessages.INSTANCE.getDomain()));
         var locales = new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.FORCE);

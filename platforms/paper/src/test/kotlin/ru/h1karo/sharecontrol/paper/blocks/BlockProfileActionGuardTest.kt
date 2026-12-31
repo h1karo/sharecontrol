@@ -39,8 +39,8 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
@@ -52,7 +52,7 @@ internal class BlockProfileActionGuardTest {
     private val settings =
         object : PluginSettings {
             override val current =
-                WorldPolicyConfigReader().read(
+                PluginConfigurationReader().read(
                     """
                     config-version: 1
                     defaults: {}

@@ -81,70 +81,80 @@ public final class PolicyProbe extends JavaPlugin implements Listener {
         if (started || observer == null || ((phase.equals("seed") || phase.equals("repaired")) && builder == null)) return;
         started = true;
         switch (phase) {
-            case "seed" -> {
-                need(builder.getGameMode() == GameMode.SURVIVAL && observer.getGameMode() == GameMode.SURVIVAL,
-                    "both start Survival");
-                builder.getInventory().setItem(0, new ItemStack(Material.IRON_INGOT, 7));
-                builder.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD, 1));
-                builder.setGameMode(GameMode.CREATIVE);
-                later(8, () -> {
-                    need(builder.getGameMode() == GameMode.CREATIVE, "builder switched to Creative");
-                    builder.getInventory().setItem(0, new ItemStack(Material.EMERALD, 17));
-                    builder.getInventory().setItemInOffHand(new ItemStack(Material.TORCH, 11));
-                    original(builder);
-                    builder.saveData();
-                    observer.saveData();
-                    getLogger().info("POLICY INPUT builder Creative inventory and equipment saved");
-                    finish();
-                });
-            }
-            case "invalid" -> {
-                need(observer.getGameMode() == GameMode.SURVIVAL, "saved Survival admitted");
-                observer.setGameMode(GameMode.CREATIVE);
-                need(observer.getGameMode() == GameMode.SURVIVAL, "Creative denied in recovery");
-                observer.setGameMode(GameMode.ADVENTURE);
-                later(8, () -> {
-                    need(observer.getGameMode() == GameMode.ADVENTURE, "Adventure allowed");
-                    observer.setGameMode(GameMode.SPECTATOR);
-                    later(8, () -> {
-                        need(observer.getGameMode() == GameMode.SPECTATOR, "Spectator allowed");
-                        observer.saveData();
-                        settleRecovery();
-                    });
-                });
-            }
-            case "rejoin" -> {
-                need(observer.getGameMode() == GameMode.SPECTATOR, "saved Spectator restored");
-                observer.setGameMode(GameMode.ADVENTURE);
-                later(8, () -> {
-                    need(observer.getGameMode() == GameMode.ADVENTURE, "switch back to Adventure");
-                    observer.saveData();
-                    settleRecovery();
-                });
-            }
-            case "forced" -> {
-                need(observer.getGameMode() == GameMode.SURVIVAL, "server forces Survival");
-                observer.setGameMode(GameMode.CREATIVE);
-                need(observer.getGameMode() == GameMode.SURVIVAL, "Creative still denied");
-                observer.saveData();
-                settleRecovery();
-            }
-            case "repaired" -> {
-                original(builder);
-                need(observer.getGameMode() == GameMode.SURVIVAL, "observer restored Survival");
-                observer.setGameMode(GameMode.CREATIVE);
-                later(8, () -> {
-                    need(observer.getGameMode() == GameMode.CREATIVE, "fresh Creative switch succeeds");
-                    observer.setGameMode(GameMode.SURVIVAL);
-                    later(8, () -> {
-                        need(observer.getGameMode() == GameMode.SURVIVAL &&
-                            builder.getGameMode() == GameMode.CREATIVE, "observer returned to Survival");
-                        prepareReload(builder, observer);
-                    });
-                });
-            }
+            case "seed" -> saveCreativeInventory(builder, observer);
+            case "invalid" -> checkRecoveryModes(observer);
+            case "rejoin" -> checkRestoredSpectator(observer);
+            case "forced" -> checkForcedSurvival(observer);
+            case "repaired" -> checkRepairedAdmission(builder, observer);
             default -> throw new AssertionError("unexpected phase " + phase);
         }
+    }
+
+    private void saveCreativeInventory(Player builder, Player observer) {
+        need(builder.getGameMode() == GameMode.SURVIVAL && observer.getGameMode() == GameMode.SURVIVAL,
+            "both start Survival");
+        builder.getInventory().setItem(0, new ItemStack(Material.IRON_INGOT, 7));
+        builder.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD, 1));
+        builder.setGameMode(GameMode.CREATIVE);
+        later(8, () -> {
+            need(builder.getGameMode() == GameMode.CREATIVE, "builder switched to Creative");
+            builder.getInventory().setItem(0, new ItemStack(Material.EMERALD, 17));
+            builder.getInventory().setItemInOffHand(new ItemStack(Material.TORCH, 11));
+            original(builder);
+            builder.saveData();
+            observer.saveData();
+            getLogger().info("POLICY INPUT builder Creative inventory and equipment saved");
+            finish();
+        });
+    }
+
+    private void checkRecoveryModes(Player observer) {
+        need(observer.getGameMode() == GameMode.SURVIVAL, "saved Survival admitted");
+        observer.setGameMode(GameMode.CREATIVE);
+        need(observer.getGameMode() == GameMode.SURVIVAL, "Creative denied in recovery");
+        observer.setGameMode(GameMode.ADVENTURE);
+        later(8, () -> {
+            need(observer.getGameMode() == GameMode.ADVENTURE, "Adventure allowed");
+            observer.setGameMode(GameMode.SPECTATOR);
+            later(8, () -> {
+                need(observer.getGameMode() == GameMode.SPECTATOR, "Spectator allowed");
+                observer.saveData();
+                settleRecovery();
+            });
+        });
+    }
+
+    private void checkRestoredSpectator(Player observer) {
+        need(observer.getGameMode() == GameMode.SPECTATOR, "saved Spectator restored");
+        observer.setGameMode(GameMode.ADVENTURE);
+        later(8, () -> {
+            need(observer.getGameMode() == GameMode.ADVENTURE, "switch back to Adventure");
+            observer.saveData();
+            settleRecovery();
+        });
+    }
+
+    private void checkForcedSurvival(Player observer) {
+        need(observer.getGameMode() == GameMode.SURVIVAL, "server forces Survival");
+        observer.setGameMode(GameMode.CREATIVE);
+        need(observer.getGameMode() == GameMode.SURVIVAL, "Creative still denied");
+        observer.saveData();
+        settleRecovery();
+    }
+
+    private void checkRepairedAdmission(Player builder, Player observer) {
+        original(builder);
+        need(observer.getGameMode() == GameMode.SURVIVAL, "observer restored Survival");
+        observer.setGameMode(GameMode.CREATIVE);
+        later(8, () -> {
+            need(observer.getGameMode() == GameMode.CREATIVE, "fresh Creative switch succeeds");
+            observer.setGameMode(GameMode.SURVIVAL);
+            later(8, () -> {
+                need(observer.getGameMode() == GameMode.SURVIVAL &&
+                    builder.getGameMode() == GameMode.CREATIVE, "observer returned to Survival");
+                prepareReload(builder, observer);
+            });
+        });
     }
 
     private void settleRecovery() {
@@ -170,6 +180,11 @@ public final class PolicyProbe extends JavaPlugin implements Listener {
             need(permission != null && permission.getDefault() == expected, "permission default " + node);
             need(!observer.hasPermission(node), "observer has no " + node);
         }
+        placeOreFixtures(builder);
+        later(8, () -> captureReloadBaseline(builder, observer));
+    }
+
+    private void placeOreFixtures(Player builder) {
         var loc = builder.getLocation();
         int x = loc.getBlockX() + 5, z = loc.getBlockZ();
         int y = loc.getWorld().getHighestBlockYAt(x, z) + 2;
@@ -188,15 +203,16 @@ public final class PolicyProbe extends JavaPlugin implements Listener {
         ordinary = loc.getWorld().getBlockAt(x, y, z + 2);
         need(ordinary.getType().isAir(), "empty ordinary fixture");
         ordinary.setType(Material.DIAMOND_ORE, false);
-        later(8, () -> {
-            for (int i = 0; i < marked.length; i++) {
-                marks[i] = mark(marked[i]);
-                need(marks[i] != null && marks[i].length > 0, "real Creative mark " + i);
-            }
-            need(mark(ordinary) == null, "ordinary ore unmarked");
-            profileBytes = profileBytes(builder);
-            reloadPolicy(builder, observer, false);
-        });
+    }
+
+    private void captureReloadBaseline(Player builder, Player observer) {
+        for (int i = 0; i < marked.length; i++) {
+            marks[i] = mark(marked[i]);
+            need(marks[i] != null && marks[i].length > 0, "real Creative mark " + i);
+        }
+        need(mark(ordinary) == null, "ordinary ore unmarked");
+        profileBytes = profileBytes(builder);
+        reloadPolicy(builder, observer, false);
     }
 
     private byte[] mark(Block block) {
@@ -283,30 +299,34 @@ public final class PolicyProbe extends JavaPlugin implements Listener {
             Files.writeString(data.resolve("locales/es.properties"), "base.version=POLICY_VERSION_ES {version}.\n");
             Files.writeString(config, updated);
             need(Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "sc reload"), "reload command dispatched");
-            checkUnchanged(builder);
-            if (!valid) {
-                getLogger().info("POLICY REJECTED");
-                waitForRejected(builder, observer, 0);
-                return;
-            }
-            getLogger().info("POLICY RELOAD DONE " + world);
-            later(20, () -> {
-                checkUnchanged(builder);
-                need(builder.getWorld().getName().equals(world), "same world after reload");
-                builder.setGameMode(GameMode.SURVIVAL);
-                later(8, () -> {
-                    survival(builder);
-                    builder.setGameMode(GameMode.CREATIVE);
-                    need(builder.getGameMode() == GameMode.SURVIVAL, "world overlay denies Creative after reload");
-                    survival(builder);
-                    checkRemainingMarks();
-                    getLogger().info("POLICY INPUT world admission denied after reload");
-                    later(80, this::finish);
-                });
-            });
+            observeReload(builder, observer, valid, world);
         } catch (Exception failure) {
             throw new IllegalStateException("cannot prepare reload", failure);
         }
+    }
+
+    private void observeReload(Player builder, Player observer, boolean valid, String world) {
+        checkUnchanged(builder);
+        if (!valid) {
+            getLogger().info("POLICY REJECTED");
+            waitForRejected(builder, observer, 0);
+            return;
+        }
+        getLogger().info("POLICY RELOAD DONE " + world);
+        later(20, () -> {
+            checkUnchanged(builder);
+            need(builder.getWorld().getName().equals(world), "same world after reload");
+            builder.setGameMode(GameMode.SURVIVAL);
+            later(8, () -> {
+                survival(builder);
+                builder.setGameMode(GameMode.CREATIVE);
+                need(builder.getGameMode() == GameMode.SURVIVAL, "world overlay denies Creative after reload");
+                survival(builder);
+                checkRemainingMarks();
+                getLogger().info("POLICY INPUT world admission denied after reload");
+                later(80, this::finish);
+            });
+        });
     }
 
     private void waitForRejected(Player builder, Player observer, int attempts) {

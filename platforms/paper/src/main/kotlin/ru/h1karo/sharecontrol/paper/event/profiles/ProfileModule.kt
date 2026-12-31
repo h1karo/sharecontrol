@@ -17,8 +17,8 @@ import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
-import ru.h1karo.sharecontrol.paper.config.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.storage.profiles.PaperPlayerProfiles
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
