@@ -7,6 +7,7 @@ import java.nio.file.*;
 import java.util.*;
 import org.bukkit.*;
 import org.bukkit.entity.*;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.persistence.*;
@@ -19,9 +20,12 @@ import ru.h1karo.sharecontrol.core.context.PlayerMode;
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess;
 import ru.h1karo.sharecontrol.core.profiles.ProfileState;
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData;
-import ru.h1karo.sharecontrol.paper.blocks.*;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund;
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundListener;
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundQueue;
+import ru.h1karo.sharecontrol.paper.blocks.placement.BlockPlacementListener;
+import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
@@ -36,8 +40,9 @@ public final class CreditProbe extends JavaPlugin {
     private long dataReads;
     private PlayerMode mode = PlayerMode.SURVIVAL;
     private Player player;
-    private BedRefunds refunds;
-    private BedRefunds registered;
+    private BedRefundQueue refunds;
+    private BedRefundListener listener;
+    private BedRefundListener registered;
     private JavaPlugin sc;
 
     public void onEnable() {
@@ -52,9 +57,9 @@ public final class CreditProbe extends JavaPlugin {
                 if (Files.exists(file)) load();
                 setup();
                 var listeners=PlayerJoinEvent.getHandlerList().getRegisteredListeners();
-                var matches=Arrays.stream(listeners).filter(l -> l.getPlugin()==sc && l.getListener() instanceof BedRefunds).toList();
+                var matches=Arrays.stream(listeners).filter(l -> l.getPlugin()==sc && l.getListener() instanceof BedRefundListener).toList();
                 check(matches.size()==1,"one live ShareControl refund listener");
-                registered=(BedRefunds)matches.getFirst().getListener();
+                registered = (BedRefundListener) matches.getFirst().getListener();
                 check(Bukkit.getServer().getLevelDirectory().getFileName().toString().equals("profile-refunds"),"custom level name");
                 switch (stage) {
                     case "hold" -> hold();
@@ -121,7 +126,8 @@ public final class CreditProbe extends JavaPlugin {
           });
         ProfileAccess access = id -> new ProfileState(mode,!blocked,blocked);
         ProfileActionGuard guard = new ProfileActionGuard(access, () -> ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot.Companion.recovery());
-        refunds = BedRefunds.Companion.load(sc,access,guard,id -> online && id.equals(owner) ? player : null);
+        refunds = BedRefundQueue.Companion.load(sc,access,guard,id -> online && id.equals(owner) ? player : null);
+        listener = new BedRefundListener(refunds);
     }
 
     private PendingBedRefund debt(int id) {
@@ -133,6 +139,12 @@ public final class CreditProbe extends JavaPlugin {
         Arrays.setAll(slots, i -> ItemStack.of(Material.STONE,64));
         Files.writeString(sc.getDataFolder().toPath().resolve("bed-rollbacks"), "blocked directory");
         Files.writeString(sc.getDataFolder().toPath().resolve("bed-refunds"), "legacy blocked");
+        checkDebitAndRetry();
+        holdFullProfile();
+        publishAfterQuit();
+    }
+
+    private void checkDebitAndRetry() throws Exception {
         var oversized=new PendingBedRefund(new UUID(164,8),owner,8,PlayerMode.SURVIVAL,new ItemData(new byte[2097153]));
         try {
             refunds.record(player, oversized);
@@ -152,6 +164,9 @@ public final class CreditProbe extends JavaPlugin {
         check(count()==1,"retry paid only once");
         slots[7]=ItemStack.of(Material.STONE,64);
         save();
+    }
+
+    private void holdFullProfile() throws Exception {
         refunds.record(player,debt(1));
         mode = PlayerMode.ADVENTURE;
         refunds.enqueue(debt(1));
@@ -164,19 +179,37 @@ public final class CreditProbe extends JavaPlugin {
         refunds.committed(debt(2));
         check(data.getKeys().size()==2, "committed placement cleared");
         check(Files.isRegularFile(sc.getDataFolder().toPath().resolve("bed-rollbacks")), "directory still blocked before quit");
+    }
+
+    private void publishAfterQuit() throws Exception {
         refunds.record(player,debt(3));
         refunds.record(player,debt(5));
         refunds.record(player,debt(6));
         data.set(conflict(),PersistentDataType.BYTE_ARRAY,new byte[]{9,8,7});
         save();
         online = false;
-        registered.committed(debt(6));
-        registered.enqueue(debt(3));
+        var live = placementRefunds();
+        live.committed(debt(6));
+        live.enqueue(debt(3));
         check(hasRollback(3), "quit before rollback");
-        registered.enqueue(debt(4));
+        live.enqueue(debt(4));
         check(hasRollback(4), "external rollback without debit");
-        registered.enqueue(debt(5));
+        live.enqueue(debt(5));
         check(hasRollback(5), "rollback with conflicting due evidence");
+    }
+
+    // Drive the installed placement port with an offline owner. Keep the synthetic player out of Bukkit lookup.
+    private SaveBedRefund placementRefunds() throws ReflectiveOperationException {
+        var placement = Arrays.stream(BlockPlaceEvent.getHandlerList().getRegisteredListeners())
+            .filter(handler -> handler.getPlugin() == sc)
+            .map(handler -> handler.getListener())
+            .filter(BlockPlacementListener.class::isInstance)
+            .findFirst().orElseThrow();
+        var tracker = BlockPlacementListener.class.getDeclaredField("itemUses");
+        var port = PlacementItemUses.class.getDeclaredField("refunds");
+        tracker.setAccessible(true);
+        port.setAccessible(true);
+        return (SaveBedRefund) port.get(tracker.get(placement));
     }
 
     private void verifySavedRollback(int id) throws Exception {
@@ -198,6 +231,14 @@ public final class CreditProbe extends JavaPlugin {
     private void credit() throws Exception {
         check(data.getKeys().size()==6, "six saved markers");
         mode=PlayerMode.SURVIVAL;
+        reconcilePlacement();
+        checkIneligibleProfiles();
+        checkPrimaryRequired();
+        checkDiagnosticAfterRollback();
+        verifyDeliveryAndSuspension();
+    }
+
+    private void reconcilePlacement() throws Exception {
         var placed=new NamespacedKey(sc,"bed_refund_placed_"+debt(6).getId());
         var debit=new NamespacedKey(sc,"bed_refund_debit_"+debt(6).getId());
         var primary=Bukkit.getWorld(NamespacedKey.minecraft("overworld")).getPersistentDataContainer();
@@ -213,12 +254,16 @@ public final class CreditProbe extends JavaPlugin {
         load();
         check(Arrays.equals(original,data.get(debit,PersistentDataType.BYTE_ARRAY)),"reloaded primary debit after save failure");
         failedSave=false;
-        join();
+        registered.onJoin(new PlayerJoinEvent(player, Component.empty()));
         check(!primary.has(placed) && !data.has(debit),"placed proof retired after confirmed save");
         data=ItemStack.of(Material.DIAMOND).getItemMeta().getPersistentDataContainer();
         load();
         check(!data.has(debit) && !primary.has(placed),"placed debit absent in file before further credit");
+        join();
         check(count()==0,"full profile during missing debit diagnosis");
+    }
+
+    private void checkIneligibleProfiles() {
         for (int i=1;i<=5;i++) slots[i]=null;
         mode=PlayerMode.ADVENTURE;
         tick();
@@ -229,20 +274,45 @@ public final class CreditProbe extends JavaPlugin {
         tick();
         check(count()==0,"quarantined");
         blocked=false;
-        checkPrimaryRequired();
-        checkDiagnosticAfterRollback();
+    }
+
+    private void verifyDeliveryAndSuspension() throws Exception {
         failedSave=true;
         tick();
         check(count()==0,"failed credit checkpoint reverted");
         failedSave=false;
         tick();
-        check(count()==2 && slots[1]!=null && slots[3]!=null && slots[4]==null,"two verified credits only");
+        check(count()==2 && paid(1) && paid(3) && slots[4]==null,"two verified credits only");
+        verifyLastSave();
         tick();
         check(count()==2,"retry idempotent");
         check(data.getKeys().size()==2 && conflictPreserved(),"paid debits retired and conflict preserved");
         long readsAfterSuspension = dataReads;
         for (int i=0; i<1000; i++) tick();
         check(dataReads==readsAfterSuspension,"no repeated player PDC reads for suspended refunds");
+    }
+
+    private boolean paid(int slot) {
+        return ItemStack.of(Material.WHITE_BED).equals(slots[slot]);
+    }
+
+    private void verifyLastSave() throws Exception {
+        var saved = BinaryTagIO.reader().read(file, BinaryTagIO.Compression.GZIP);
+        var values = saved.getCompound("BukkitValues");
+        int receipts = 0;
+        for (int id : List.of(1, 3)) {
+            var key = new NamespacedKey(sc, "bed_refund_receipt_" + debt(id).getId());
+            if (!ItemStack.deserializeBytes(saved.getByteArray("slot" + id)).equals(slots[id])) {
+                throw new AssertionError("saved bed differs from slot " + id);
+            }
+            if (values.get(key.toString()) != null) {
+                receipts++;
+                if (!Arrays.equals(values.getByteArray(key.toString()), new byte[]{1, 1, (byte) id})) {
+                    throw new AssertionError("wrong receipt for " + id);
+                }
+            }
+        }
+        if (receipts != 1) throw new AssertionError("expected only the last checkpoint receipt");
     }
 
     private void checkPrimaryRequired() throws Exception {
@@ -297,7 +367,7 @@ public final class CreditProbe extends JavaPlugin {
     private void reload() throws Exception {
         join();
         tick();
-        check(count()==2 && data.getKeys().size()==2 && conflictPreserved(),"restart after credit");
+        check(count()==2 && paid(1) && paid(3) && data.getKeys().size()==2 && conflictPreserved(),"restart after credit");
         Path root=sc.getDataFolder().toPath();
         check(Files.readString(root.resolve("bed-refunds")).equals("legacy blocked"), "legacy preserved");
         var world = Bukkit.getWorld(NamespacedKey.minecraft("overworld")).getPersistentDataContainer();
@@ -340,9 +410,9 @@ public final class CreditProbe extends JavaPlugin {
         if (!stage.equals("hold")) check(Arrays.equals(before,bytes),"Spectator unchanged on restart");
     }
 
-    private void join() { refunds.onJoin(new PlayerJoinEvent(player, Component.empty())); }
-    private void tick() { refunds.onTickEnd(new ServerTickEndEvent(20,0.0,0L)); }
-    private long count() { return Arrays.stream(slots).filter(i -> i!=null && i.getType()==Material.WHITE_BED).count(); }
+    private void join() { listener.onJoin(new PlayerJoinEvent(player, Component.empty())); }
+    private void tick() { listener.onTickEnd(new ServerTickEndEvent(20,0.0,0L)); }
+    private long count() { return Arrays.stream(slots).filter(i -> i!=null && i.getType()==Material.WHITE_BED).mapToInt(ItemStack::getAmount).sum(); }
     private void check(boolean ok,String label) {
         if (!ok) throw new AssertionError(label);
         getLogger().info("PROBE OK "+label);

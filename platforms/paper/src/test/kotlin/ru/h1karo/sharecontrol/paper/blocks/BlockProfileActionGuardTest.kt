@@ -43,11 +43,11 @@ import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventMessages
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockMarkCleanup
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
-import ru.h1karo.sharecontrol.paper.blocks.changes.RestoreBlockStates
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockEventMessages
+import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.BlockMarkCleanup
+import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.RestoreBlockStates
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.mining.BedBlockMining
 import ru.h1karo.sharecontrol.paper.blocks.mining.BedMarkCleanup
 import ru.h1karo.sharecontrol.paper.blocks.mining.BlockMiningListener

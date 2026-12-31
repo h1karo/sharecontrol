@@ -8,10 +8,10 @@ import org.bukkit.block.Block
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedStructure
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockStateRestore
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
-import ru.h1karo.sharecontrol.paper.blocks.changes.ReservationException
-import ru.h1karo.sharecontrol.paper.blocks.changes.RestoreBlockStates
+import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.BlockStateRestore
+import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.RestoreBlockStates
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.ReservationException
 
 internal class BedBlockMining(
     private val pending: PendingBlockChanges,

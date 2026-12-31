@@ -16,7 +16,7 @@ import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.blocks.position.ChunkPosition
 import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition

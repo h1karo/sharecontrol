@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks.changes
+package ru.h1karo.sharecontrol.paper.blocks.changes.recovery
 
 import org.bukkit.block.BlockState
 import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics

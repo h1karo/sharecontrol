@@ -15,10 +15,10 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockActionDeniedException
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockMarkCleanup
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
-import ru.h1karo.sharecontrol.paper.blocks.changes.ReservationException
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockActionDeniedException
+import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.BlockMarkCleanup
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.ReservationException
 import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages

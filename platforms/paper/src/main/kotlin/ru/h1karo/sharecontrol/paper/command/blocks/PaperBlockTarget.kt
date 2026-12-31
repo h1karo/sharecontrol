@@ -8,7 +8,6 @@ import org.bukkit.Tag
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
-import ru.h1karo.sharecontrol.paper.blocks.isVanillaOre
 import ru.h1karo.sharecontrol.paper.blocks.position.position
 
 internal class PaperBlockTarget(

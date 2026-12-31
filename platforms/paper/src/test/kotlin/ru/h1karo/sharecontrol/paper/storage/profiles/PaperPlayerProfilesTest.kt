@@ -22,7 +22,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
 import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
-import ru.h1karo.sharecontrol.paper.blocks.BedRefundSaves
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves
 import java.io.IOException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -220,12 +220,56 @@ internal class PaperPlayerProfilesTest {
     }
 
     @Test
+    fun nestedSaveReadsReportOnlyAfterTheOuterOperationFinishes() {
+        val fixture = ProfileFixture()
+        val saves = BedRefundSaves(fixture.files, fixture.reporter)
+        Files.createDirectories(fixture.playerFile.parent)
+        Files.write(fixture.playerFile, byteArrayOf(1))
+
+        saves.withDeferredDiagnostics {
+            saves.withDeferredDiagnostics { reads ->
+                val snapshot = reads.readAndCollectFailure(fixture.playerId)
+                assertTrue(snapshot.failure is IOException)
+            }
+
+            assertTrue(fixture.diagnostics.isEmpty())
+        }
+
+        assertTrue(fixture.diagnostics.single().thrown is IOException)
+    }
+
+    @Test
+    fun aNewRecoveryFailureIsReportedWithItsCauseEvenAfterAnEarlierWarning() {
+        val fixture = ProfileFixture()
+        val saves = BedRefundSaves(fixture.files, fixture.reporter)
+        val primary = IOException("primary failed")
+        val recovery = IllegalStateException("slot failure")
+        saves.withDeferredDiagnostics { reads ->
+            reads.recordFailure(fixture.playerId, primary)
+            repeat(2) {
+                reads.recordFailure(fixture.playerId, primary, rollback = recovery)
+            }
+
+            assertTrue(fixture.diagnostics.isEmpty())
+        }
+
+        assertEquals(2, fixture.diagnostics.size)
+        val warning = fixture.diagnostics.last()
+        assertTrue(warning.message.contains("inventory slot or receipt"))
+        val diagnostic = warning.thrown
+        assertTrue(diagnostic.cause === primary)
+        assertTrue(diagnostic.suppressed.single() === recovery)
+        assertTrue(primary.suppressed.isEmpty())
+    }
+
+    @Test
     fun aFailedDebitRestoreDoesNotAlterTheNextSaveFailure() {
         val fixture = ProfileFixture()
         val saves = BedRefundSaves(fixture.files, fixture.reporter)
         val key = NamespacedKey("sharecontrol", "debit")
         val bytes = byteArrayOf(1)
-        val failure = IllegalStateException("save failed")
+        val cause = IllegalArgumentException("write failed")
+        val failure = IllegalStateException("save failed", cause)
         fixture.saveFailure = failure
         for (rollback in listOf(failure, IllegalStateException("restore failed"), null)) {
             fixture.data[key] = bytes
@@ -239,6 +283,7 @@ internal class PaperPlayerProfilesTest {
                 assertTrue(fixture.data[key] === bytes)
             } else {
                 assertTrue(thrown.cause === failure)
+                assertTrue(thrown.cause?.cause === cause)
                 assertEquals(listOfNotNull(rollback.takeUnless { it === failure }), thrown.suppressed.toList())
                 assertFalse(fixture.data.containsKey(key))
             }

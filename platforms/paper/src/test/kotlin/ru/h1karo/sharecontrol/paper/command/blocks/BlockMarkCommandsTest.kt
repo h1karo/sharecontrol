@@ -27,7 +27,7 @@ import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.command.PaperCommands
 import ru.h1karo.sharecontrol.paper.command.registration.BlockMarkCommandsModule
 import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
