@@ -18,7 +18,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund
 import ru.h1karo.sharecontrol.paper.context.playerMode
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerEvidence.SavedMarker

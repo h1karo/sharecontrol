@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles
+package ru.h1karo.sharecontrol.paper.event.profiles.temporary
 
 import org.bukkit.inventory.AnvilInventory
 import org.bukkit.inventory.CraftingInventory
@@ -32,7 +32,7 @@ internal class TemporaryProfileInventoryTest {
                     else -> error("Unexpected anvil operation: $method")
                 }
             }
-        val temporary = TemporaryProfileInventory(view(top, null) { })
+        val temporary = TemporaryProfileInventory.capture(view(top, null) { })
 
         assertEquals(2, temporary.items.size)
         assertSame(first, temporary.items[0])
@@ -66,7 +66,7 @@ internal class TemporaryProfileInventoryTest {
                     }
                 }
             }
-        val temporary = TemporaryProfileInventory(view(top, null) { })
+        val temporary = TemporaryProfileInventory.capture(view(top, null) { })
         temporary.clearAnd { }
 
         assertTrue(temporary.hasLiveInputs())
@@ -81,7 +81,7 @@ internal class TemporaryProfileInventoryTest {
         val cursor = occupiedStack()
         val top = proxy(Inventory::class.java) { method, _ -> error("Unexpected shared inventory operation: $method") }
         var cleared = false
-        val temporary = TemporaryProfileInventory(view(top, cursor) { cleared = true })
+        val temporary = TemporaryProfileInventory.capture(view(top, cursor) { cleared = true })
 
         assertFalse(top.hasTemporaryProfileSlots())
         assertSame(cursor, temporary.items.single())
@@ -103,7 +103,7 @@ internal class TemporaryProfileInventoryTest {
                     else -> error("Unexpected anvil operation: $method")
                 }
             }
-        val temporary = TemporaryProfileInventory(view(top, null) { })
+        val temporary = TemporaryProfileInventory.capture(view(top, null) { })
 
         assertThrows(IllegalStateException::class.java) {
             temporary.clearAnd { error("Storage unavailable") }
@@ -147,7 +147,7 @@ internal class TemporaryProfileInventoryTest {
                     }
                 }
             }
-        temporary = TemporaryProfileInventory(view(top, null) { })
+        temporary = TemporaryProfileInventory.capture(view(top, null) { })
         temporary.clearAnd { stored = temporary.items.size }
 
         assertEquals(2, stored)
@@ -195,7 +195,7 @@ internal class TemporaryProfileInventoryTest {
                     }
                 }
             }
-        temporary = TemporaryProfileInventory(view(top, null) { })
+        temporary = TemporaryProfileInventory.capture(view(top, null) { })
         assertThrows(IllegalStateException::class.java) {
             temporary.clearAnd(canRestore = { viewOpen }, preserve = { archived = it }) {
                 error("Unexpected automatic transfer")
@@ -228,7 +228,7 @@ internal class TemporaryProfileInventoryTest {
                     else -> error("Unexpected anvil operation: $method")
                 }
             }
-        val temporary = TemporaryProfileInventory(view(top, null) { })
+        val temporary = TemporaryProfileInventory.capture(view(top, null) { })
         assertThrows(IllegalStateException::class.java) {
             temporary.clearAnd(preserve = { archived = it }) {
                 assertFalse(refillOnClear)

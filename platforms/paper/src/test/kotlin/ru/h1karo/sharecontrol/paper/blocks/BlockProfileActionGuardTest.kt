@@ -59,9 +59,9 @@ import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses
 import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import java.util.UUID
 import java.util.logging.Logger
 

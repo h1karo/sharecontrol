@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles
+package ru.h1karo.sharecontrol.paper.event.profiles.temporary
 
 import org.bukkit.inventory.AnvilInventory
 import org.bukkit.inventory.BeaconInventory
@@ -17,17 +17,11 @@ import org.bukkit.inventory.MerchantInventory
 import org.bukkit.inventory.SmithingInventory
 import org.bukkit.inventory.StonecutterInventory
 
-internal class TemporaryProfileInventory(
+internal class TemporaryProfileInventory private constructor(
     private val view: InventoryView,
+    private val top: Inventory,
+    private val inputs: List<Input>,
 ) {
-    private val top = view.topInventory
-    private val inputs =
-        buildList {
-            view.cursor.present()?.let { add(Input(null, it.clone())) }
-            for (slot in top.temporaryInputSlots()) {
-                top.getItem(slot).present()?.let { add(Input(slot, it.clone())) }
-            }
-        }
     private var nextInput = 0
     private var clearFailure: RuntimeException? = null
     val items: List<ItemStack> = inputs.map(Input::item)
@@ -53,8 +47,7 @@ internal class TemporaryProfileInventory(
             store()
         } catch (failure: RuntimeException) {
             clearFailure = failure
-            recover(canRestore, preserve, failure)
-            throw failure
+            throw recover(canRestore, preserve, failure)
         }
     }
 
@@ -69,6 +62,7 @@ internal class TemporaryProfileInventory(
                 nextInput++
                 set(slot, null)
             }
+
             clearFailure?.let { throw it }
         } catch (failure: RuntimeException) {
             clearFailure = failure
@@ -80,30 +74,30 @@ internal class TemporaryProfileInventory(
         canRestore: () -> Boolean,
         preserve: (List<ItemStack>) -> Unit,
         failure: RuntimeException,
-    ) {
+    ): RuntimeException {
+        val secondary = mutableListOf<Throwable>()
         val uncertain = mutableListOf<ItemStack>()
         for ((slot, item) in inputs.take(nextInput)) {
             // Each write can close the view or let another listener refill a later slot.
             val restored = runCatching { canRestore() && restoreIfEmpty(slot, item) }
-            recordFailure(failure, restored.exceptionOrNull())
+            restored.onFailure { secondary += it }
             if (!restored.getOrDefault(false)) {
                 uncertain += item
             }
         }
 
         if (uncertain.isNotEmpty()) {
-            val result = runCatching { preserve(uncertain) }
-            recordFailure(failure, result.exceptionOrNull())
+            runCatching { preserve(uncertain) }.onFailure { secondary += it }
         }
-    }
 
-    private fun recordFailure(
-        failure: RuntimeException,
-        secondary: Throwable?,
-    ) {
-        if (secondary != null && secondary !== failure) {
-            failure.addSuppressed(secondary)
+        if (secondary.isEmpty()) {
+            return failure
         }
+
+        // The store may throw the same exception for both writes or reuse it on a later attempt.
+        val incident = IllegalStateException("Temporary input recovery failed", failure)
+        secondary.forEach(incident::addSuppressed)
+        return incident
     }
 
     private fun restoreIfEmpty(
@@ -138,7 +132,22 @@ internal class TemporaryProfileInventory(
         val item: ItemStack,
     )
 
-    private fun ItemStack?.present(): ItemStack? = this?.takeUnless(ItemStack::isEmpty)
+    companion object {
+        fun capture(view: InventoryView): TemporaryProfileInventory {
+            val top = view.topInventory
+            val inputs =
+                buildList {
+                    view.cursor.present()?.let { add(Input(null, it.clone())) }
+
+                    for (slot in top.temporaryInputSlots()) {
+                        top.getItem(slot).present()?.let { add(Input(slot, it.clone())) }
+                    }
+                }
+            return TemporaryProfileInventory(view, top, inputs)
+        }
+
+        private fun ItemStack?.present(): ItemStack? = this?.takeUnless(ItemStack::isEmpty)
+    }
 }
 
 internal fun Inventory.hasTemporaryProfileSlots() = this is CraftingInventory || !temporaryInputSlots().isEmpty()
