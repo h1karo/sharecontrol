@@ -5,13 +5,14 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.NamespacedKey
 import org.bukkit.persistence.PersistentDataContainer
-import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
-import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.paper.blocks.ChunkMarkData.StoredRecord
 
 /** Conditional per-coordinate PDC record operations shared by Paper block-mark callers. */
@@ -43,80 +44,58 @@ internal class ChunkBlockMarkRecords(
             }
         }
 
-    fun setBlockMark(
-        container: PersistentDataContainer,
-        key: NamespacedKey,
-        observedMaterialKey: String,
-        attribution: BlockAttribution,
-    ): StoredMarkSetResult =
-        when (val record = data.read(container, key)) {
-            StoredRecord.Empty -> {
-                writePlacement(container, key, observedMaterialKey, attribution, previousBytes = null)
-            }
-
-            StoredRecord.Unavailable -> {
-                StoredMarkSetResult.Unavailable
-            }
-
-            is StoredRecord.Available -> {
-                if (record.mark.materialKey == observedMaterialKey) {
-                    StoredMarkSetResult.AlreadyMarked
-                } else {
-                    StoredMarkSetResult.MaterialChanged
-                }
-            }
-        }
-
     fun recordPlacement(
         container: PersistentDataContainer,
         key: NamespacedKey,
         observedMaterialKey: String,
         attribution: BlockAttribution,
-        expectedMark: BlockMark?,
-    ): StoredMarkSetResult {
-        val record = data.read(container, key)
-        if (record == StoredRecord.Unavailable) {
-            return StoredMarkSetResult.Unavailable
-        }
-
-        val previous = record as? StoredRecord.Available
-        return if (previous?.mark == expectedMark) {
-            writePlacement(container, key, observedMaterialKey, attribution, previous?.encoded)
-        } else {
-            StoredMarkSetResult.MaterialChanged
-        }
+        expectedMark: BlockMarks.Expected,
+    ) {
+        val previous = requireRecord(container, key, expectedMark)
+        data.write(container, key, observedMaterialKey, attribution, previous?.encoded)
     }
 
     fun editBlockMark(
         container: PersistentDataContainer,
         key: NamespacedKey,
         live: LiveBlockShape,
-        expectedMark: BlockMark?,
+        expectedMark: BlockMarks.Expected,
         edit: BlockMarkEdit,
     ): BlockMarkEditResult.Stored {
-        val record = data.read(container, key)
-        val previous = record as? StoredRecord.Available
-
-        return when {
-            record == StoredRecord.Unavailable -> {
-                BlockMarkEditResult.Unavailable
-            }
-
-            previous?.mark != expectedMark -> {
-                BlockMarkEditResult.RecordChanged
-            }
-
-            live.multipart || expectedMark?.materialKey?.let(isStoredMaterialMultipart) == true -> {
-                BlockMarkEditResult.MultiPosition
-            }
-
-            else -> {
-                when (edit) {
-                    is BlockMarkEdit.Mark -> mark(container, key, live.materialKey, edit.attribution, previous)
-                    BlockMarkEdit.Clear -> unmark(container, key, previous)
-                }
-            }
+        val previous = requireRecord(container, key, expectedMark)
+        if (live.multipart || previous?.mark?.materialKey?.let(isStoredMaterialMultipart) == true) {
+            return BlockMarkEditResult.MultiPosition
         }
+
+        return when (edit) {
+            is BlockMarkEdit.Mark -> mark(container, key, live.materialKey, edit.attribution, previous)
+            BlockMarkEdit.Clear -> unmark(container, key, previous)
+        }
+    }
+
+    private fun requireRecord(
+        container: PersistentDataContainer,
+        key: NamespacedKey,
+        expected: BlockMarks.Expected,
+    ): StoredRecord.Available? {
+        val previous =
+            when (val record = data.read(container, key)) {
+                StoredRecord.Empty -> null
+                StoredRecord.Unavailable -> throw BlockMarkUnavailableException()
+                is StoredRecord.Available -> record
+            }
+
+        val matches =
+            when (expected) {
+                BlockMarks.Expected.Absent -> previous == null
+                is BlockMarks.Expected.Present -> previous?.mark == expected.mark
+            }
+
+        if (!matches) {
+            throw BlockMarkConflictException(BlockMarkConflictException.Reason.MARK_CHANGED)
+        }
+
+        return previous
     }
 
     private fun mark(
@@ -131,11 +110,7 @@ internal class ChunkBlockMarkRecords(
         }
 
         val mark = data.write(container, key, materialKey, attribution, previous?.encoded)
-        return if (mark == null) {
-            BlockMarkEditResult.Unavailable
-        } else {
-            BlockMarkEditResult.Changed(previous?.mark, mark)
-        }
+        return BlockMarkEditResult.Changed(previous?.mark, mark)
     }
 
     private fun unmark(
@@ -147,60 +122,18 @@ internal class ChunkBlockMarkRecords(
             return BlockMarkEditResult.Unchanged
         }
 
-        return if (data.remove(container, key, previous.encoded) == ClearBlockMarkResult.Cleared) {
-            BlockMarkEditResult.Changed(previous.mark, null)
-        } else {
-            BlockMarkEditResult.Unavailable
-        }
+        data.remove(container, key, previous.encoded)
+        return BlockMarkEditResult.Changed(previous.mark, null)
     }
 
     fun clearBlockMark(
         container: PersistentDataContainer,
         key: NamespacedKey,
-        expectedMaterialKey: String,
-    ): ClearBlockMarkResult = clearRecord(container, key) { mark -> mark.materialKey == expectedMaterialKey }
-
-    fun clearBlockMark(
-        container: PersistentDataContainer,
-        key: NamespacedKey,
         expectedMark: BlockMark,
-    ): ClearBlockMarkResult = clearRecord(container, key) { mark -> mark == expectedMark }
-
-    private fun clearRecord(
-        container: PersistentDataContainer,
-        key: NamespacedKey,
-        matches: (BlockMark) -> Boolean,
-    ): ClearBlockMarkResult =
-        when (val record = data.read(container, key)) {
-            StoredRecord.Empty -> {
-                ClearBlockMarkResult.AlreadyUnmarked
-            }
-
-            StoredRecord.Unavailable -> {
-                ClearBlockMarkResult.Unavailable
-            }
-
-            is StoredRecord.Available -> {
-                if (matches(record.mark)) {
-                    data.remove(container, key, record.encoded)
-                } else {
-                    ClearBlockMarkResult.MaterialMismatch
-                }
-            }
-        }
-
-    private fun writePlacement(
-        container: PersistentDataContainer,
-        key: NamespacedKey,
-        materialKey: String,
-        attribution: BlockAttribution,
-        previousBytes: ByteArray?,
-    ): StoredMarkSetResult =
-        if (data.write(container, key, materialKey, attribution, previousBytes) != null) {
-            StoredMarkSetResult.Marked
-        } else {
-            StoredMarkSetResult.Unavailable
-        }
+    ) {
+        val previous = requireRecord(container, key, BlockMarks.Expected.Present(expectedMark))
+        data.remove(container, key, checkNotNull(previous).encoded)
+    }
 }
 
 internal data class LiveBlockShape(

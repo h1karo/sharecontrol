@@ -13,7 +13,7 @@ import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
-import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess

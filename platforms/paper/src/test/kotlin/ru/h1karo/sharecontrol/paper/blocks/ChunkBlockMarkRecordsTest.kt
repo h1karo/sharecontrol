@@ -10,15 +10,18 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
-import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
+import org.junit.jupiter.api.assertThrows
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -30,32 +33,23 @@ internal class ChunkBlockMarkRecordsTest {
         val fixture = RecordFixture()
 
         assertEquals(BlockMarkReadResult.Unmarked, fixture.records.read(fixture.container, fixture.key, "stone"))
-        assertEquals(
-            StoredMarkSetResult.Marked,
-            fixture.records.setBlockMark(fixture.container, fixture.key, "stone", attribution),
-        )
+        fixture.setMark()
         val storedMark = fixture.readMark()
         assertEquals(mark, storedMark.copy(revision = null))
         assertNotNull(storedMark.revision)
         assertEquals(
-            StoredMarkSetResult.AlreadyMarked,
-            fixture.records.setBlockMark(fixture.container, fixture.key, "stone", newAttribution),
+            BlockMarkEditResult.Unchanged,
+            fixture.edit("stone", storedMark, BlockMarkEdit.Mark(newAttribution)),
         )
         assertEquals(storedMark, fixture.readMark())
-        assertEquals(
-            StoredMarkSetResult.MaterialChanged,
-            fixture.records.setBlockMark(fixture.container, fixture.key, "dirt", attribution),
-        )
-        assertEquals(
-            ClearBlockMarkResult.MaterialMismatch,
-            fixture.records.clearBlockMark(fixture.container, fixture.key, "dirt"),
-        )
-        assertEquals(
-            ClearBlockMarkResult.Cleared,
-            fixture.records.clearBlockMark(fixture.container, fixture.key, "stone"),
-        )
+        assertChanged { fixture.place("dirt", null) }
+        assertChanged { fixture.clear(storedMark.copy(materialKey = "dirt")) }
+        assertChanged { fixture.clear(storedMark.copy(attribution = newAttribution)) }
+        fixture.clear(storedMark)
         assertEquals(BlockMarkReadResult.Unmarked, fixture.records.read(fixture.container, fixture.key, "stone"))
         assertFalse(fixture.data.has(fixture.key))
+        assertChanged { fixture.clear(storedMark) }
+        assertEquals(BlockMarkEditResult.Unchanged, fixture.edit("stone", null, BlockMarkEdit.Clear))
     }
 
     @Test
@@ -105,11 +99,7 @@ internal class ChunkBlockMarkRecordsTest {
             val fixture = RecordFixture()
             fixture.data.nextSetFailure = failureMoment
 
-            assertEquals(
-                StoredMarkSetResult.Unavailable,
-                fixture.records.setBlockMark(fixture.container, fixture.key, "stone", attribution),
-                "set failure $failureMoment",
-            )
+            assertThrows<BlockMarkUnavailableException> { fixture.setMark() }
 
             assertFalse(fixture.data.has(fixture.key), "record after set failure $failureMoment")
         }
@@ -120,15 +110,12 @@ internal class ChunkBlockMarkRecordsTest {
         val fixture = RecordFixture()
         fixture.data.putBytes(fixture.key, BlockMarkCodec.encode(mark))
 
-        assertEquals(
-            StoredMarkSetResult.Marked,
-            fixture.place("stone", mark),
-        )
+        fixture.place("stone", mark)
 
         val replacement = fixture.readMark()
         assertEquals(newAttribution, replacement.attribution)
         assertNotNull(replacement.revision)
-        assertEquals(ClearBlockMarkResult.MaterialMismatch, fixture.clear(mark))
+        assertChanged { fixture.clear(mark) }
         assertEquals(replacement, fixture.readMark())
     }
 
@@ -138,17 +125,17 @@ internal class ChunkBlockMarkRecordsTest {
         fixture.setMark()
         val old = fixture.readMark()
 
-        assertEquals(StoredMarkSetResult.Marked, fixture.place("glass", old))
+        fixture.place("glass", old)
         val firstGlass = fixture.readMark("glass")
-        assertEquals(StoredMarkSetResult.Marked, fixture.place("glass", firstGlass))
+        fixture.place("glass", firstGlass)
 
         val secondGlass = fixture.readMark("glass")
         assertEquals(firstGlass.copy(revision = secondGlass.revision), secondGlass)
         assertNotEquals(firstGlass.revision, secondGlass.revision)
-        assertEquals(StoredMarkSetResult.MaterialChanged, fixture.place("stone", firstGlass))
-        assertEquals(ClearBlockMarkResult.MaterialMismatch, fixture.clear(firstGlass))
+        assertChanged { fixture.place("stone", firstGlass) }
+        assertChanged { fixture.clear(firstGlass) }
         assertEquals(secondGlass, fixture.readMark("glass"))
-        assertEquals(ClearBlockMarkResult.Cleared, fixture.clear(secondGlass))
+        fixture.clear(secondGlass)
     }
 
     @Test
@@ -158,7 +145,7 @@ internal class ChunkBlockMarkRecordsTest {
         fixture.data.putBytes(fixture.key, originalBytes)
         fixture.data.nextSetFailure = MutationFailure.AFTER_MUTATION
 
-        assertEquals(StoredMarkSetResult.Unavailable, fixture.place("glass", mark))
+        assertThrows<BlockMarkUnavailableException> { fixture.place("glass", mark) }
 
         assertTrue(originalBytes.contentEquals(fixture.data.bytes(fixture.key)))
         assertEquals(mark, fixture.readMark())
@@ -188,8 +175,8 @@ internal class ChunkBlockMarkRecordsTest {
         val old = current.copy(revision = null)
         val priorBytes = fixture.data.bytes(fixture.key)
 
-        assertEquals(BlockMarkEditResult.RecordChanged, fixture.edit("stone", old, BlockMarkEdit.Mark(newAttribution)))
-        assertEquals(BlockMarkEditResult.RecordChanged, fixture.edit("glass", old, BlockMarkEdit.Clear))
+        assertChanged { fixture.edit("stone", old, BlockMarkEdit.Mark(newAttribution)) }
+        assertChanged { fixture.edit("glass", old, BlockMarkEdit.Clear) }
         assertTrue(priorBytes.contentEquals(fixture.data.bytes(fixture.key)))
 
         assertEquals(BlockMarkEditResult.Changed(current, null), fixture.edit("glass", current, BlockMarkEdit.Clear))
@@ -244,15 +231,11 @@ internal class ChunkBlockMarkRecordsTest {
         fixture.data.putBytes(fixture.key, priorBytes)
         fixture.data.nextSetFailure = MutationFailure.AFTER_MUTATION
 
-        val setResult = fixture.edit("glass", mark, BlockMarkEdit.Mark(newAttribution))
-
-        assertEquals(BlockMarkEditResult.Unavailable, setResult)
+        assertThrows<BlockMarkUnavailableException> { fixture.edit("glass", mark, BlockMarkEdit.Mark(newAttribution)) }
         assertTrue(priorBytes.contentEquals(fixture.data.bytes(fixture.key)))
 
         fixture.data.nextRemoveFailure = MutationFailure.AFTER_MUTATION
-        val clearResult = fixture.edit("glass", mark, BlockMarkEdit.Clear)
-
-        assertEquals(BlockMarkEditResult.Unavailable, clearResult)
+        assertThrows<BlockMarkUnavailableException> { fixture.edit("glass", mark, BlockMarkEdit.Clear) }
         assertTrue(priorBytes.contentEquals(fixture.data.bytes(fixture.key)))
     }
 
@@ -265,11 +248,7 @@ internal class ChunkBlockMarkRecordsTest {
             val storedMark = fixture.readMark()
             fixture.data.nextRemoveFailure = failureMoment
 
-            assertEquals(
-                ClearBlockMarkResult.Unavailable,
-                fixture.records.clearBlockMark(fixture.container, fixture.key, "stone"),
-                "remove failure $failureMoment",
-            )
+            assertThrows<BlockMarkUnavailableException> { fixture.clear(storedMark) }
 
             assertTrue(originalBytes.contentEquals(fixture.data.bytes(fixture.key)))
             assertEquals(
@@ -281,17 +260,45 @@ internal class ChunkBlockMarkRecordsTest {
 
     private fun assertUnavailableRecord(fixture: RecordFixture) {
         assertEquals(BlockMarkReadResult.Unavailable, fixture.records.read(fixture.container, fixture.key, "stone"))
-        assertEquals(
-            StoredMarkSetResult.Unavailable,
-            fixture.records.setBlockMark(fixture.container, fixture.key, "stone", attribution),
-        )
-        assertEquals(
-            ClearBlockMarkResult.Unavailable,
-            fixture.records.clearBlockMark(fixture.container, fixture.key, "stone"),
-        )
-        assertEquals(StoredMarkSetResult.Unavailable, fixture.place("stone", null))
-        assertEquals(BlockMarkEditResult.Unavailable, fixture.edit("stone", null, BlockMarkEdit.Mark(attribution)))
-        assertEquals(BlockMarkEditResult.Unavailable, fixture.edit("stone", null, BlockMarkEdit.Clear))
+        assertThrows<BlockMarkUnavailableException> { fixture.setMark() }
+        assertThrows<BlockMarkUnavailableException> { fixture.clear(mark) }
+        assertThrows<BlockMarkUnavailableException> { fixture.place("stone", null) }
+        assertThrows<BlockMarkUnavailableException> { fixture.edit("stone", null, BlockMarkEdit.Mark(attribution)) }
+        assertThrows<BlockMarkUnavailableException> { fixture.edit("stone", null, BlockMarkEdit.Clear) }
+    }
+
+    @Test
+    fun failedRecoveryPreservesBothTheWriteAndRollbackCauses() {
+        val fixture = RecordFixture()
+        fixture.data.nextSetFailure = MutationFailure.AFTER_MUTATION
+        fixture.data.nextRemoveFailure = MutationFailure.AFTER_MUTATION
+
+        val failure = assertThrows<BlockMarkUnavailableException> { fixture.setMark() }
+        val cause = checkNotNull(failure.cause)
+        assertEquals("Injected setter failure after mutation", cause.message)
+        assertEquals("Injected remover failure after mutation", cause.suppressed.single().message)
+        assertFalse(fixture.data.has(fixture.key))
+    }
+
+    @Test
+    fun repeatedProviderFailureKeepsTheOriginalCauseDuringSetAndRemovalRecovery() {
+        val fixture = RecordFixture()
+        val failure = IllegalStateException("Provider unavailable")
+        fixture.data.repeatedFailure = failure
+
+        val write = assertThrows<BlockMarkUnavailableException> { fixture.setMark() }
+        assertSame(failure, write.cause)
+        assertFalse(fixture.data.has(fixture.key))
+
+        fixture.data.putBytes(fixture.key, BlockMarkCodec.encode(mark))
+        val remove = assertThrows<BlockMarkUnavailableException> { fixture.clear(mark) }
+        assertSame(failure, remove.cause)
+        assertEquals(mark, fixture.readMark())
+    }
+
+    private fun assertChanged(action: () -> Unit) {
+        val failure = assertThrows<BlockMarkConflictException> { action() }
+        assertEquals(BlockMarkConflictException.Reason.MARK_CHANGED, failure.reason)
     }
 
     private class RecordFixture {
@@ -308,9 +315,12 @@ internal class ChunkBlockMarkRecordsTest {
         fun place(
             material: String,
             expectedMark: BlockMark?,
-        ): StoredMarkSetResult = records.recordPlacement(container, key, material, newAttribution, expectedMark)
+        ) = records.recordPlacement(container, key, material, newAttribution, expectation(expectedMark))
 
-        fun clear(expectedMark: BlockMark): ClearBlockMarkResult = records.clearBlockMark(container, key, expectedMark)
+        private fun expectation(mark: BlockMark?): BlockMarks.Expected =
+            if (mark == null) BlockMarks.Expected.Absent else BlockMarks.Expected.Present(mark)
+
+        fun clear(expectedMark: BlockMark) = records.clearBlockMark(container, key, expectedMark)
 
         fun edit(
             material: String,
@@ -322,20 +332,18 @@ internal class ChunkBlockMarkRecordsTest {
                 container,
                 key,
                 LiveBlockShape(material, liveMultipart),
-                expectedMark,
+                expectation(expectedMark),
                 edit,
             )
 
         fun setMark() {
-            assertEquals(
-                StoredMarkSetResult.Marked,
-                records.setBlockMark(container, key, "stone", attribution),
-            )
+            records.recordPlacement(container, key, "stone", attribution, BlockMarks.Expected.Absent)
         }
     }
 
     private class FakePersistentData : InvocationHandler {
         private val values = mutableMapOf<NamespacedKey, StoredValue>()
+        var repeatedFailure: RuntimeException? = null
         var nextSetFailure = MutationFailure.NONE
         var nextRemoveFailure = MutationFailure.NONE
 
@@ -416,6 +424,7 @@ internal class ChunkBlockMarkRecordsTest {
                     arguments[1] as PersistentDataType<*, *>,
                     arguments[2]!!,
                 )
+            repeatedFailure?.let { throw it }
             if (failure == MutationFailure.AFTER_MUTATION) {
                 error("Injected setter failure after mutation")
             }
@@ -429,6 +438,7 @@ internal class ChunkBlockMarkRecordsTest {
             }
 
             key?.let(values::remove)
+            repeatedFailure?.let { throw it }
             if (failure == MutationFailure.AFTER_MUTATION) {
                 error("Injected remover failure after mutation")
             }

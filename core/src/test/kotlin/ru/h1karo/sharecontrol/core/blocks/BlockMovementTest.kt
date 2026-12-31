@@ -6,6 +6,18 @@ package ru.h1karo.sharecontrol.core.blocks
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.core.blocks.actions.DestructionPlan
+import ru.h1karo.sharecontrol.core.blocks.actions.PlanBlockMovement
+import ru.h1karo.sharecontrol.core.blocks.actions.PlanBlockMovement.BlockMovement
+import ru.h1karo.sharecontrol.core.blocks.actions.PlanBlockMovement.BlockTransfer
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.context.WorldId
 import java.util.UUID
 
@@ -51,6 +63,39 @@ internal class BlockMovementTest {
         assertEquals(setOf(first), DestructionPlan.decide(mixed)?.preserved)
         assertNull(DestructionPlan.decide(mixed + (last to BlockMarkReadResult.Unavailable)))
         assertNull(DestructionPlan.decide(mixed + (last to BlockMarkReadResult.MaterialMismatch(mark))))
+    }
+
+    @Test
+    fun movementAndCopiesRetainOrderedRecordsIncludingVacatedPositions() {
+        val snapshot = BlockMarkBatchSnapshot(records, canWrite = true)
+        val mutable = records.toMutableMap()
+        val movement = BlockMovement(snapshot, mutable)
+        val replacement = linkedMapOf(last to next, middle to mark, first to null)
+        val copy = movement.copy(result = replacement)
+        mutable.clear()
+        replacement.clear()
+
+        assertEquals(BlockMovement(snapshot, records), movement)
+        assertEquals(movement, movement.copy())
+        assertEquals(movement.hashCode(), movement.copy().hashCode())
+        assertEquals(listOf(last, middle, first), copy.result.keys.toList())
+        assertEquals(mapOf(first to null, middle to mark, last to next), copy.result)
+    }
+
+    @Test
+    fun blastPlansAndCopiesRetainTheProtectedPositionsInOrder() {
+        val original = linkedSetOf(middle, first)
+        val plan = DestructionPlan(original)
+        val next = linkedSetOf(last, first)
+        val copy = plan.copy(next)
+        original.clear()
+        next.clear()
+
+        assertEquals(DestructionPlan(setOf(first, middle)), plan)
+        assertEquals(plan, plan.copy())
+        assertEquals(plan.hashCode(), plan.copy().hashCode())
+        assertEquals(listOf(middle, first), plan.preserved.toList())
+        assertEquals(listOf(last, first), copy.preserved.toList())
     }
 
     private fun plan(

@@ -9,7 +9,7 @@ import com.google.inject.Singleton
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.core.blocks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.context.WorldId
 import java.util.logging.Level
 

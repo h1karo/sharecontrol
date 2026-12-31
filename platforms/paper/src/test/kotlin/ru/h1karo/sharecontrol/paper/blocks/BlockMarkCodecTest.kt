@@ -7,8 +7,8 @@ import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import java.util.UUID
 
 internal class BlockMarkCodecTest {

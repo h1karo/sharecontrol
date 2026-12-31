@@ -12,8 +12,8 @@ import org.bukkit.event.Listener
 import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
-import ru.h1karo.sharecontrol.core.blocks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.context.WorldId
 import java.util.UUID
 import java.util.logging.Level

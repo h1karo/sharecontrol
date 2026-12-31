@@ -3,8 +3,8 @@
 
 package ru.h1karo.sharecontrol.paper.blocks
 
-import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.paper.storage.decodeUtf8
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream

@@ -1,22 +1,46 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.core.blocks
+package ru.h1karo.sharecontrol.core.blocks.actions
 
-/** A null target means destruction at the source. Targets may themselves be sources. */
-data class BlockTransfer(
-    val source: BlockPosition,
-    val target: BlockPosition?,
-    val supported: Boolean,
-)
-
-data class BlockMovement(
-    val snapshot: BlockMarkBatchSnapshot,
-    val result: Map<BlockPosition, BlockMark?>,
-)
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
+import java.util.Collections
+import java.util.Objects
 
 /** Only eligible, independent records can travel. No player or mining permission participates. */
 object PlanBlockMovement {
+    /** A null target means destruction at the source. Targets may themselves be sources. */
+    data class BlockTransfer(
+        val source: BlockPosition,
+        val target: BlockPosition?,
+        val supported: Boolean,
+    )
+
+    class BlockMovement(
+        val snapshot: BlockMarkBatchSnapshot,
+        result: Map<BlockPosition, BlockMark?>,
+    ) {
+        val result: Map<BlockPosition, BlockMark?> = Collections.unmodifiableMap(result.toMap())
+
+        fun copy(
+            snapshot: BlockMarkBatchSnapshot = this.snapshot,
+            result: Map<BlockPosition, BlockMark?> = this.result,
+        ): BlockMovement = BlockMovement(snapshot, result)
+
+        override fun equals(other: Any?): Boolean {
+            if (other !is BlockMovement) {
+                return false
+            }
+
+            return snapshot == other.snapshot && result == other.result
+        }
+
+        override fun hashCode(): Int = Objects.hash(snapshot, result)
+    }
+
     fun decide(
         snapshot: BlockMarkBatchSnapshot,
         materials: Map<BlockPosition, String>,
@@ -32,8 +56,8 @@ object PlanBlockMovement {
         val invalidMark =
             marks.any { (position, mark) ->
                 mark ?: return@any false
-                position !in moving || materials[position] != mark.materialKey ||
-                    !rules.allowsSinglePositionMark(mark.materialKey)
+                val stationaryOrStale = position !in moving || materials[position] != mark.materialKey
+                stationaryOrStale || !rules.allowsSinglePositionMark(mark.materialKey)
             }
 
         val result = marks.keys.associateWith<BlockPosition, BlockMark?> { null }.toMutableMap()
@@ -76,23 +100,4 @@ object PlanBlockMovement {
     }
 
     private val unitOffsets = setOf(listOf(-1, 0, 0), listOf(0, 0, 1))
-}
-
-data class DestructionPlan(
-    val preserved: Set<BlockPosition>,
-) {
-    companion object {
-        fun decide(candidates: Map<BlockPosition, BlockMarkReadResult>): DestructionPlan? {
-            val preserved = mutableSetOf<BlockPosition>()
-            for ((position, read) in candidates) {
-                when (read) {
-                    BlockMarkReadResult.Unmarked -> Unit
-                    is BlockMarkReadResult.Marked -> preserved += position
-                    is BlockMarkReadResult.MaterialMismatch, BlockMarkReadResult.Unavailable -> return null
-                }
-            }
-
-            return DestructionPlan(preserved)
-        }
-    }
 }

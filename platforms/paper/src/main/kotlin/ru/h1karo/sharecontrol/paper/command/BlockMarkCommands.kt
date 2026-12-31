@@ -8,15 +8,18 @@ import com.google.inject.Singleton
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandBranch
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.ClearBlockMark
-import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
-import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
-import ru.h1karo.sharecontrol.core.blocks.SetBlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.ClearBlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.SetBlockMark
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.paper.blocks.MarkStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import java.util.logging.Logger
@@ -38,6 +41,7 @@ internal class BlockMarkCommands(
         plugin: JavaPlugin,
     ) : this(marks, settings, pendingBlocks, authorizer, plugin.logger)
 
+    private val failures = MarkStorageDiagnostics()
     private val inspectBlockMark = InspectBlockMark(marks)
     private val clearBlockMark = ClearBlockMark(marks)
 
@@ -79,7 +83,14 @@ internal class BlockMarkCommands(
         return if (command == BlockMarkCommand.INSPECT) {
             BlockMarkMessages.inspection(target, rules.markedBlockBreak, current)
         } else {
-            editTarget(command, target, rules, current)
+            try {
+                editTarget(command, target, rules, current)
+            } catch (_: BlockMarkConflictException) {
+                BlockMarkMessages.editConflict(target)
+            } catch (failure: BlockMarkUnavailableException) {
+                failures.report(logger, "edit mark at ${target.position}", failure)
+                BlockMarkMessages.editUnavailable(target)
+            }
         }
     }
 
@@ -91,9 +102,9 @@ internal class BlockMarkCommands(
     ): Message {
         val expectedMark =
             when (current) {
-                is BlockMarkReadResult.Marked -> current.mark
-                is BlockMarkReadResult.MaterialMismatch -> current.mark
-                BlockMarkReadResult.Unmarked -> null
+                is BlockMarkReadResult.Marked -> BlockMarks.Expected.Present(current.mark)
+                is BlockMarkReadResult.MaterialMismatch -> BlockMarks.Expected.Present(current.mark)
+                BlockMarkReadResult.Unmarked -> BlockMarks.Expected.Absent
                 BlockMarkReadResult.Unavailable -> return BlockMarkMessages.editUnavailable(target)
             }
         val settingMark = command == BlockMarkCommand.MARK

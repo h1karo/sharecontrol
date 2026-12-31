@@ -3,13 +3,13 @@
 
 package ru.h1karo.sharecontrol.paper.blocks
 
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchChange
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchSnapshot
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchWriteResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
-import ru.h1karo.sharecontrol.core.blocks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.context.WorldId
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
