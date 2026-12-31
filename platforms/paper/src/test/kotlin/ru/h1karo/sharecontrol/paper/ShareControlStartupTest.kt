@@ -27,12 +27,12 @@ import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
-import ru.h1karo.sharecontrol.messages.LocaleMaintenance
-import ru.h1karo.sharecontrol.messages.LocaleStartupCompletion
-import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.guice.MessagesModule
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleStartupCompletion
 import ru.h1karo.sharecontrol.paper.access.AccessModule
 import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
 import ru.h1karo.sharecontrol.paper.command.BaseMessages

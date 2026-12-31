@@ -8,16 +8,16 @@ import com.google.inject.name.Named
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
-import ru.h1karo.sharecontrol.updates.SelectionInput
-import ru.h1karo.sharecontrol.updates.SelectionResult
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
+import ru.h1karo.sharecontrol.updates.UpdateMessages.ENVIRONMENT_UNAVAILABLE
+import ru.h1karo.sharecontrol.updates.UpdateMessages.updateMessage
+import ru.h1karo.sharecontrol.updates.UpdateMessages.updateResultMessage
 import ru.h1karo.sharecontrol.updates.UpdatePermissions
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.UpdateSettings
-import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand.Companion.ENVIRONMENT_UNAVAILABLE
-import ru.h1karo.sharecontrol.updates.updateMessage
-import ru.h1karo.sharecontrol.updates.updateResultMessage
+import ru.h1karo.sharecontrol.updates.release.SelectionInput
+import ru.h1karo.sharecontrol.updates.release.SelectionResult
 import java.util.logging.Logger
 
 /** Owns the update schedule, join subscription and shared service for one enablement. */
@@ -97,6 +97,7 @@ internal class UpdatesLifecycle
             }
 
             val input = environment.selectionInput()
+
             if (input == null) {
                 logger.warning(renderLog(updateMessage(ENVIRONMENT_UNAVAILABLE)))
                 return

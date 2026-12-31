@@ -8,9 +8,9 @@ import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import ru.h1karo.sharecontrol.messages.LocaleSettings
-import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
+import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import java.util.Locale
 
 /** Supplies the update catalog and default server locale to isolated renderer tests. */
@@ -19,7 +19,7 @@ internal class UpdateMessageTestModule : AbstractModule() {
         Multibinder
             .newSetBinder(binder(), MessageDomain::class.java)
             .addBinding()
-            .toInstance(UPDATE_MESSAGE_DOMAIN)
+            .toInstance(UpdateMessages.domain)
     }
 
     @Provides

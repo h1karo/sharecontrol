@@ -6,7 +6,6 @@ package ru.h1karo.sharecontrol.paper.updates
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.paper.PaperBuildCompatibility
 
 internal class PaperBuildCompatibilityTest {
     @Test
