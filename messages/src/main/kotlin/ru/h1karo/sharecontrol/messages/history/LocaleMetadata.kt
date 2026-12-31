@@ -1,51 +1,11 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.history
 
-import java.nio.file.Path
-
-internal class LocaleMetadataStore(
-    dataDirectory: Path,
-) {
-    val path: Path = dataDirectory.resolve("locale-history.properties")
-
-    fun read(): LoadedLocaleMetadata {
-        val bytes = readLocaleFile(path) ?: return LoadedLocaleMetadata(null, null)
-        val metadata =
-            try {
-                LocaleMetadata.decode(readCatalogProperties(path.toString(), bytes.inputStream()))
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-        return LoadedLocaleMetadata(bytes, metadata)
-    }
-
-    fun write(
-        loaded: LoadedLocaleMetadata,
-        metadata: LocaleMetadata,
-    ) {
-        publishLocaleFile(path, loaded.bytes, metadata.encode())
-    }
-}
-
-internal data class LoadedLocaleMetadata(
-    val bytes: ByteArray?,
-    val metadata: LocaleMetadata?,
-)
-
-internal data class ReferenceSnapshot(
-    val templates: Map<String, ReferenceTemplate>,
-) {
-    val identity: String =
-        localeFingerprint(
-            templates
-                .toSortedMap()
-                .flatMap { (key, template) ->
-                    listOf(key, template.text, template.parameters.sorted().joinToString(","))
-                },
-        )
-}
+import ru.h1karo.sharecontrol.messages.ReferenceTemplate
+import ru.h1karo.sharecontrol.messages.argumentNames
+import ru.h1karo.sharecontrol.messages.catalog.properties.catalogProperty
 
 internal data class LocaleMetadata(
     val current: ReferenceSnapshot,

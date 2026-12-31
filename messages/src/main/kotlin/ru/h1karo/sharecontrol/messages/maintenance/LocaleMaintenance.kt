@@ -1,36 +1,31 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.maintenance
 
+import ru.h1karo.sharecontrol.messages.ReferenceTemplate
+import ru.h1karo.sharecontrol.messages.catalog.installedCatalogPath
+import ru.h1karo.sharecontrol.messages.catalog.properties.CatalogDocument
+import ru.h1karo.sharecontrol.messages.catalog.properties.parseInstalledCatalog
+import ru.h1karo.sharecontrol.messages.catalog.properties.readInstalledCatalog
+import ru.h1karo.sharecontrol.messages.files.publishLocaleFile
+import ru.h1karo.sharecontrol.messages.history.LocaleMetadata
+import ru.h1karo.sharecontrol.messages.history.LocaleMetadataStore
+import ru.h1karo.sharecontrol.messages.history.ReferenceSnapshot
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleCatalogSync.syncCatalog
+import ru.h1karo.sharecontrol.messages.parseLocaleTag
+import ru.h1karo.sharecontrol.messages.toLocaleKey
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
-
-data class LocaleReportLine(
-    val key: String,
-    val arguments: Map<String, String>,
-)
-
-sealed interface LocaleApprovalScope {
-    data class Key(
-        val key: String,
-    ) : LocaleApprovalScope
-
-    data class Domain(
-        val domain: String,
-    ) : LocaleApprovalScope
-
-    data object All : LocaleApprovalScope
-}
 
 /** Maintains physical translations separately from the active runtime snapshot. */
 class LocaleMaintenance internal constructor(
     dataDirectory: Path,
     english: Map<String, ReferenceTemplate>,
     private val metadata: LocaleMetadataStore = LocaleMetadataStore(dataDirectory),
-    private val writeApprovalMetadata: (LoadedLocaleMetadata, LocaleMetadata) -> Unit = metadata::write,
+    private val writeApprovalMetadata: (LocaleMetadataStore.Loaded, LocaleMetadata) -> Unit = metadata::write,
 ) {
     constructor(
         dataDirectory: Path,
@@ -38,12 +33,16 @@ class LocaleMaintenance internal constructor(
     ) : this(dataDirectory, english, LocaleMetadataStore(dataDirectory))
 
     private val directory = dataDirectory.resolve("locales")
-    private val reference = ReferenceSnapshot(english.toMap())
+    private val reference = ReferenceSnapshot(english)
     private val english: Map<String, ReferenceTemplate>
         get() = reference.templates
 
-    /** Call after successful startup so an unusable plugin never becomes the reference. */
+    /**
+     * Call after successful startup so an unusable plugin never becomes the reference.
+     * @throws IOException if the history cannot be read or published
+     */
     @Synchronized
+    @Throws(IOException::class)
     fun recordStartedReference() {
         val loaded = metadata.read()
         val previous = loaded.metadata
@@ -64,7 +63,7 @@ class LocaleMaintenance internal constructor(
 
             buildList {
                 history.diagnostic?.let(::add)
-                addAll(assessment.diagnostics.map(LocaleCheckDiagnostic::line))
+                addAll(assessment.diagnostics.map(CatalogAssessment.Diagnostic::line))
                 addAll(translationReviews(target, assessment, history.state))
                 if (size == 0) {
                     add(report("current", "path" to target.displayPath))
@@ -122,7 +121,7 @@ class LocaleMaintenance internal constructor(
         target: LocaleTarget,
         scope: LocaleApprovalScope,
         document: CatalogDocument,
-        loaded: LoadedLocaleMetadata,
+        loaded: LocaleMetadataStore.Loaded,
     ): List<LocaleReportLine> {
         val state = loaded.metadata?.aligned() ?: LocaleMetadata(reference)
         val assessment = assessCatalog(document, target.displayPath, english, state)
@@ -148,7 +147,7 @@ class LocaleMaintenance internal constructor(
         approved: Int,
         error: LocaleReportLine? = null,
     ): List<LocaleReportLine> {
-        val diagnostics = assessment.diagnostics.filter { scope.includes(it.key) }.map(LocaleCheckDiagnostic::line)
+        val diagnostics = assessment.diagnostics.filter { scope.includes(it.key) }.map { it.line }
         val awaiting = assessment.awaiting.keys.count(scope::includes)
         return buildList {
             addAll(diagnostics)
@@ -180,16 +179,13 @@ class LocaleMaintenance internal constructor(
     ): Map<String, String> =
         buildMap {
             for (key in candidates.sorted()) {
-                val template = english[key]
-                if (template == null || !scope.includes(key) || !assessment.canApprove(key)) {
+                if (!scope.includes(key)) {
                     continue
                 }
 
-                val translation = requireNotNull(assessment.uniqueValue(key))
-                val id = "${target.normalizedTag}.$key"
-                val fingerprint = approvalFingerprint(id, template, translation)
-                if (fingerprint != state.approvals[id]) {
-                    put(id, fingerprint)
+                val review = assessment.findReview(target.normalizedTag, key, state)
+                if (review != null && review.eligible) {
+                    put(review.id, review.fingerprint)
                 }
             }
         }
@@ -222,21 +218,15 @@ class LocaleMaintenance internal constructor(
         history: LocaleMetadata?,
     ): List<LocaleReportLine> =
         buildList {
-            for (key in history?.reviewKeys(target.normalizedTag).orEmpty().sorted()) {
-                val translation = assessment.uniqueValue(key)
-                val template = english[key]
-                if (translation == null || template == null || key in assessment.awaiting) {
-                    continue
-                }
-
-                val id = "${target.normalizedTag}.$key"
-                if (history?.approvals?.get(id) != approvalFingerprint(id, template, translation)) {
-                    val earlier = history?.reviewFrom?.get(key)
+            if (history != null) {
+                for (key in history.reviewKeys(target.normalizedTag).sorted()) {
+                    val review = assessment.findReview(target.normalizedTag, key, history) ?: continue
+                    val earlier = history.reviewFrom[key]
                     val line =
                         if (earlier == null) {
-                            localReviewLine(target, key, template, translation)
+                            localReviewLine(target, key, review.template, review.translation)
                         } else {
-                            reviewLine(target, key, earlier, template, translation)
+                            reviewLine(target, key, earlier, review.template, review.translation)
                         }
                     add(line)
                 }
@@ -324,18 +314,3 @@ private fun fileFailure(
     } else {
         report("file-error", "path" to path.toString(), "reason" to (failure.message ?: failure.javaClass.simpleName))
     }
-
-internal fun report(
-    key: String,
-    vararg arguments: Pair<String, String>,
-): LocaleReportLine = LocaleReportLine(key, mapOf(*arguments))
-
-internal data class LocaleTarget(
-    val path: Path,
-    val tag: String,
-    val normalizedTag: String,
-    val language: String,
-) {
-    val displayPath: String
-        get() = path.toString()
-}

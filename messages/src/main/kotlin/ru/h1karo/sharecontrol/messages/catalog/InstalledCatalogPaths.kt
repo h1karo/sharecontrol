@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.catalog
 
+import ru.h1karo.sharecontrol.messages.parseLocaleTag
+import ru.h1karo.sharecontrol.messages.toLocaleKey
 import java.io.UncheckedIOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
-import java.util.IllformedLocaleException
 import java.util.Locale
 
 internal fun installedCatalogPath(
@@ -46,15 +47,3 @@ private fun localeOf(path: Path): Locale? {
     val suffix = ".properties"
     return if (name.endsWith(suffix, ignoreCase = true)) parseLocaleTag(name.dropLast(suffix.length)) else null
 }
-
-/** A supported input is a well-formed tag with an actual language. Underscores are accepted as separators. */
-fun parseLocaleTag(tag: String): Locale? =
-    try {
-        Locale
-            .Builder()
-            .setLanguageTag(tag.replace('_', '-'))
-            .build()
-            .takeIf { it.language.isNotEmpty() }
-    } catch (_: IllformedLocaleException) {
-        null
-    }

@@ -97,7 +97,13 @@ Core defines gameplay permissions and defaults. Paper command modules also contr
 
 ## Messages and output
 
-`Message.Cause` and `Message.Channel` describe the reply. `MessageSnapshotProvider` supplies the current `MessageCatalogSnapshot`, which applies `LocaleSettings.Mode` and selects the template. `ReferenceTemplate` and `MessageService` share the placeholder grammar in `TemplateSyntax.kt`. `ResolvedMessage` renders plain text. `LocaleFingerprint.kt` defines the identity used by locale history, approvals and translation markers. `LocaleFilePublication.kt` owns atomic file publication.
+`Message.Cause` and `Message.Channel` describe the reply. `MessageSnapshotProvider` supplies the current `MessageCatalogSnapshot`, which applies `LocaleSettings.Mode` and selects the template. `ReferenceTemplate` and `MessageService` share the placeholder grammar in `TemplateSyntax.kt`. `ResolvedMessage` renders plain text.
+
+`messages.guice.MessagesModule` provides the renderer and `messages.catalog.MessageCatalogStore` for configuration. In the catalog package, `BundledCatalogReader` validates the packaged reference and translations. At startup `ShippedCatalogExporter` publishes missing files. `InstalledCatalogReader` scans again so a file created during export wins over packaged fallback. The properties decoder in `catalog.properties` keeps physical spans and preserves malformed bytes when editing readable entries.
+
+`EntryAssessment` groups translations by full key and records duplicates, problems and omissions. Within each file, runtime diagnostics start with entries whose keys could not be decoded. Present keys follow in order of first appearance, then missing keys in reference order. The `messages.maintenance` package sorts present and missing keys separately and uses history to distinguish additions and removals. A readable value with incorrect arguments can appear in review, but cannot be approved or used for delivery. `LocaleCommandsModule` parses the request before authorization and resolves `LocaleMaintenance` only for an allowed action.
+
+`LocaleMaintenance` serializes checks, sync, approval and startup history updates on the same instance. Approval compares the reference and local value and reports success only after writing history. The `history` package owns reference snapshots, metadata and fingerprints. `LocaleCatalogSync` verifies edits before `files/LocaleFilePublication.kt` publishes the result. Maintenance leaves the active snapshot unchanged until reload or restart.
 
 `CommandContext.reply(Message)` carries the feature key, named arguments, cause and channel. Paper schedules off-thread replies on the server thread and checks the plugin session and recipient before delivery. Only then does it read the player's current locale and resolve the message against the active catalog. A successful reload therefore uses the new translation for its own reply. A rejected reload retains the previous translation.
 

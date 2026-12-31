@@ -23,11 +23,11 @@ import ru.h1karo.sharecontrol.core.blocks.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.messages.LocaleSettings
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
-import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.delivery.broadcastMessage
 import ru.h1karo.sharecontrol.paper.delivery.component
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
@@ -105,12 +105,12 @@ internal class BaseCommandsModuleTest {
                         "is not approved for Creative building.",
                 ),
             ),
-            englishPlayer.chat.map { it.compact() },
+            englishPlayer.compactChat(),
         )
         val russianNotice =
             "[ShareControl] §cМатериал §6chest§c не разрешён " +
                 "для строительства в творческом режиме."
-        assertEquals(listOf(serializer.deserialize(russianNotice)), russianPlayer.chat.map { it.compact() })
+        assertEquals(listOf(serializer.deserialize(russianNotice)), russianPlayer.compactChat())
 
         val russian = messages.resolve(RulesMessages.creativeMaterialDenied(disabled, "stone"), russianTag)
         assertEquals(
@@ -122,7 +122,10 @@ internal class BaseCommandsModuleTest {
     private class RecordingPlayer(
         clientTag: String,
     ) {
-        val chat = mutableListOf<Component>()
+        private val chat = mutableListOf<Component>()
+
+        fun compactChat(): List<Component> = chat.map { it.compact() }
+
         val sender: Player =
             Player::class.java.cast(
                 Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, args ->

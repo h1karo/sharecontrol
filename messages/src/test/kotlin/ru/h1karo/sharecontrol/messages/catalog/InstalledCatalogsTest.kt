@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.catalog
 
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -9,6 +9,13 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.messages.MessageService
+import ru.h1karo.sharecontrol.messages.catalog.properties.readInstalledCatalog
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleApprovalScope
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
@@ -38,13 +45,10 @@ internal class InstalledCatalogsTest {
             englishKeys,
         )
 
-        val newDirectory = Files.createDirectory(directory.resolve("old"))
-        store().loadInstalled(newDirectory, LocaleSettings(), exportShipped = true)
+        val newDirectory = installOlderCatalogs()
         val oldEnglish = newDirectory.resolve("locales/en.properties")
         val oldRussian = newDirectory.resolve("locales/ru.properties")
-        val edited = Files.readString(oldEnglish).replace("Packaged usage", "Edited usage").toByteArray()
-        Files.write(oldEnglish, edited)
-        Files.write(oldRussian, byteArrayOf())
+        val edited = Files.readAllBytes(oldEnglish)
 
         val upgraded = store(secondDomain).loadInstalled(newDirectory, LocaleSettings(), exportShipped = true)
 
@@ -53,6 +57,17 @@ internal class InstalledCatalogsTest {
         assertTrue(upgraded.diagnostics.any { it.path == oldEnglish && it.key == "second.usage" })
         assertTrue(upgraded.diagnostics.any { it.path == oldRussian && it.key == "installed.usage" })
         assertEquals("Edited usage", upgraded.template(Message("installed", "usage"), null))
+    }
+
+    private fun installOlderCatalogs(): Path {
+        val newDirectory = Files.createDirectory(directory.resolve("old"))
+        store().loadInstalled(newDirectory, LocaleSettings(), exportShipped = true)
+        val oldEnglish = newDirectory.resolve("locales/en.properties")
+        val oldRussian = newDirectory.resolve("locales/ru.properties")
+        val edited = Files.readString(oldEnglish).replace("Packaged usage", "Edited usage").toByteArray()
+        Files.write(oldEnglish, edited)
+        Files.write(oldRussian, byteArrayOf())
+        return newDirectory
     }
 
     @Test
@@ -96,23 +111,7 @@ internal class InstalledCatalogsTest {
         val spanish = Locale.forLanguageTag("es")
         val mexican = Locale.forLanguageTag("es-MX")
         val russian = Locale.forLanguageTag("ru")
-        store.loadInstalled(directory, LocaleSettings(), exportShipped = true)
-        Files.writeString(
-            directory.resolve("locales/en.properties"),
-            "installed.coded=Edited English {user}\ninstalled.usage=Edited usage",
-        )
-        Files.writeString(
-            directory.resolve("locales/es.properties"),
-            """
-            installed.usage=Uso
-            installed.coded=Incorrect {player}
-            installed.denied=Broken \uQQQQ
-            installed.version=One
-            installed.vers\u0069on=Two
-            installed.obsolete=Ignored
-            """.trimIndent(),
-        )
-        Files.writeString(directory.resolve("locales/es-MX.properties"), "installed.usage=Uso regional")
+        installMixedTranslations(store)
 
         val auto = store.loadInstalled(directory, LocaleSettings(default = russian), exportShipped = false)
         val forceSettings = LocaleSettings(default = spanish, mode = LocaleSettings.Mode.FORCE)
@@ -142,6 +141,26 @@ internal class InstalledCatalogsTest {
         assertTrue(problems.getValue("installed.denied").contains("Malformed"))
         assertEquals("Duplicate full key", problems.getValue("installed.version"))
         assertEquals("This message does not exist in this version.", problems.getValue("installed.obsolete"))
+    }
+
+    private fun installMixedTranslations(store: MessageCatalogStore) {
+        store.loadInstalled(directory, LocaleSettings(), exportShipped = true)
+        Files.writeString(
+            directory.resolve("locales/en.properties"),
+            "installed.coded=Edited English {user}\ninstalled.usage=Edited usage",
+        )
+        Files.writeString(
+            directory.resolve("locales/es.properties"),
+            """
+            installed.usage=Uso
+            installed.coded=Incorrect {player}
+            installed.denied=Broken \uQQQQ
+            installed.version=One
+            installed.vers\u0069on=Two
+            installed.obsolete=Ignored
+            """.trimIndent(),
+        )
+        Files.writeString(directory.resolve("locales/es-MX.properties"), "installed.usage=Uso regional")
     }
 
     @Test
@@ -195,9 +214,7 @@ internal class InstalledCatalogsTest {
         assertEquals("Aide", reload.template(usage, null))
     }
 
-    @Test
-    fun duplicateTranslationsKeepDistinctProblemsAndCannotBeApproved() {
-        val store = store()
+    private fun installDuplicateTranslations(): Path {
         val path = Files.createDirectories(directory.resolve("locales")).resolve("es.properties")
         Files.writeString(
             path,
@@ -211,6 +228,13 @@ internal class InstalledCatalogsTest {
             installed.denied=No
             """.trimIndent(),
         )
+        return path
+    }
+
+    @Test
+    fun duplicateTranslationsKeepDistinctProblemsAndCannotBeApproved() {
+        val store = store()
+        val path = installDuplicateTranslations()
         val spanish = Locale.forLanguageTag("es")
         val settings = LocaleSettings(console = spanish, default = spanish)
         val snapshot = store.loadInstalled(directory, settings, exportShipped = false)

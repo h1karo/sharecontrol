@@ -13,17 +13,17 @@ import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
-import ru.h1karo.sharecontrol.messages.LocaleApprovalScope
-import ru.h1karo.sharecontrol.messages.LocaleMaintenance
-import ru.h1karo.sharecontrol.messages.LocaleMaintenanceMessages
-import ru.h1karo.sharecontrol.messages.LocaleReportLine
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleApprovalScope
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenanceMessages
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleReportLine
 
 internal class LocaleCommandsModule : AbstractModule() {
     override fun configure() {
         val actions = Multibinder.newSetBinder(binder(), ActionPermission::class.java)
-        for (operation in LocaleOperation.entries) {
+        for (operation in Operation.entries) {
             actions.addBinding().toInstance(operation.permission)
         }
 
@@ -40,53 +40,69 @@ internal class LocaleCommandsModule : AbstractModule() {
         authorizer: CommandAuthorizer,
     ): CommandBranch =
         CommandBranch { context, arguments ->
-            val operation = LocaleOperation.entries.find { it.name.equals(arguments.firstOrNull(), ignoreCase = true) }
-            val action = operation?.parse(arguments) ?: return@CommandBranch false
+            val operation = Operation.entries.find { it.name.equals(arguments.firstOrNull(), ignoreCase = true) }
+            val request = operation?.parse(arguments) ?: return@CommandBranch false
             authorizer.authorize(context, operation.permission.node, BaseMessages.denied()) {
-                for (line in action(maintenance.get())) {
+                for (line in request.execute(maintenance.get())) {
                     val message = Message(LocaleMaintenanceMessages.domain.name, line.key, line.arguments)
                     context.reply(message)
                 }
             }
+
             true
         }
-}
 
-internal enum class LocaleOperation {
-    CHECK,
-    SYNC,
-    APPROVE,
-    ;
+    private enum class Operation {
+        CHECK,
+        SYNC,
+        APPROVE,
+        ;
 
-    val permission =
-        ActionPermission(
-            node = "sharecontrol.command.locale-${name.lowercase()}",
-            default = PermissionDefault.OPERATORS,
-            allowedSenders = PermissionSender.entries.toSet(),
-        )
+        val permission =
+            ActionPermission(
+                node = "sharecontrol.command.locale-${name.lowercase()}",
+                default = PermissionDefault.OPERATORS,
+                allowedSenders = PermissionSender.entries.toSet(),
+            )
 
-    fun parse(arguments: List<String>): ((LocaleMaintenance) -> List<LocaleReportLine>)? {
-        val tag = arguments.getOrNull(1) ?: return null
-        return when (this) {
-            CHECK -> {
-                if (arguments.size == 2) ({ it.check(tag) }) else null
-            }
-
-            SYNC -> {
-                if (arguments.size == 2) ({ it.sync(tag) }) else null
-            }
-
-            APPROVE -> {
-                approvalScope(arguments.drop(2))?.let { scope -> { maintenance -> maintenance.approve(tag, scope) } }
+        fun parse(arguments: List<String>): Request? {
+            val tag = arguments.getOrNull(1) ?: return null
+            return when (this) {
+                CHECK -> if (arguments.size == 2) Request.Check(tag) else null
+                SYNC -> if (arguments.size == 2) Request.Sync(tag) else null
+                APPROVE -> approvalScope(arguments.drop(2))?.let { Request.Approve(tag, it) }
             }
         }
+
+        private fun approvalScope(arguments: List<String>): LocaleApprovalScope? =
+            when {
+                arguments == listOf("--all") -> LocaleApprovalScope.All
+                arguments.size == 2 && arguments.first() == "--domain" -> LocaleApprovalScope.Domain(arguments.last())
+                arguments.size == 1 && !arguments.first().startsWith("--") -> LocaleApprovalScope.Key(arguments.first())
+                else -> null
+            }
     }
 
-    private fun approvalScope(arguments: List<String>): LocaleApprovalScope? =
-        when {
-            arguments == listOf("--all") -> LocaleApprovalScope.All
-            arguments.size == 2 && arguments.first() == "--domain" -> LocaleApprovalScope.Domain(arguments.last())
-            arguments.size == 1 && !arguments.first().startsWith("--") -> LocaleApprovalScope.Key(arguments.first())
-            else -> null
+    private sealed interface Request {
+        fun execute(maintenance: LocaleMaintenance): List<LocaleReportLine>
+
+        class Check(
+            private val tag: String,
+        ) : Request {
+            override fun execute(maintenance: LocaleMaintenance) = maintenance.check(tag)
         }
+
+        class Sync(
+            private val tag: String,
+        ) : Request {
+            override fun execute(maintenance: LocaleMaintenance) = maintenance.sync(tag)
+        }
+
+        class Approve(
+            private val tag: String,
+            private val scope: LocaleApprovalScope,
+        ) : Request {
+            override fun execute(maintenance: LocaleMaintenance) = maintenance.approve(tag, scope)
+        }
+    }
 }

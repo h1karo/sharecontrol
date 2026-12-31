@@ -1,16 +1,19 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.files
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
+import ru.h1karo.sharecontrol.messages.catalog.properties.readInstalledCatalog
 import java.io.IOException
+import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -56,6 +59,25 @@ internal class LocaleFilePublicationTest {
         publishLocaleFile(english, original = null, updated = catalog)
 
         assertEquals(catalog, Files.readString(english))
+    }
+
+    @Test
+    fun stagingFailureRetainsTheCleanupFailure() {
+        val target = directory.resolve("es.properties")
+        val interrupted = IOException("Interrupted export")
+        val failure =
+            assertThrows(IOException::class.java) {
+                publishLocaleFile(target, original = null) { staged ->
+                    Files.delete(staged)
+                    Files.createDirectory(staged)
+                    Files.createFile(staged.resolve("occupied"))
+                    throw interrupted
+                }
+            }
+
+        assertSame(interrupted, failure)
+        assertEquals(DirectoryNotEmptyException::class.java, failure.suppressed.single().javaClass)
+        assertFalse(Files.exists(target))
     }
 
     @Test

@@ -5,14 +5,15 @@ package ru.h1karo.sharecontrol.paper.command
 
 import com.google.inject.Provider
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.messages.LocaleMaintenance
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -50,6 +51,29 @@ internal class LocaleCommandsModuleTest {
             mapOf("path" to file.toString(), "key" to "test.key", "english" to literal),
             allowed.replies.last().arguments,
         )
+    }
+
+    @Test
+    fun rejectsMalformedScopesBeforeDispatchAndPreservesValidScopes(
+        @TempDir directory: Path,
+    ) {
+        val sender = Sender(granted = true)
+        val provider = Provider { LocaleMaintenance(directory, emptyMap()) }
+        val branch = LocaleCommandsModule().locale(provider, CommandAuthorizer())
+        val approve = listOf("APPROVE", "es")
+        for (invalid in listOf(emptyList(), listOf("--domain"), listOf("--bad"), listOf("--all", "extra"))) {
+            assertFalse(branch.execute(sender, approve + invalid))
+        }
+
+        assertFalse(branch.execute(sender, listOf("check", "es", "extra")))
+        assertFalse(branch.execute(sender, listOf("sync")))
+        assertTrue(sender.replies.isEmpty())
+
+        for (scope in listOf(listOf("base.key"), listOf("--domain", "base"), listOf("--all"))) {
+            assertTrue(branch.execute(sender, approve + scope))
+            assertEquals("approved", sender.replies.last().key)
+            assertEquals(scope.joinToString(" "), sender.replies.last().arguments["scope"])
+        }
     }
 
     private class Sender(
