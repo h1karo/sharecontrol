@@ -4,24 +4,17 @@
 package ru.h1karo.sharecontrol.command
 
 class RootCommand(
-    private val branches: Map<String, CommandBranch>,
+    branches: Map<String, CommandBranch>,
 ) {
+    private val table = CommandTable(branches)
     val branchNames: Set<String>
-        get() = branches.keys
-
-    init {
-        for (name in branchNames) {
-            require(name.isNotEmpty() && name == name.lowercase() && name.none(Char::isWhitespace)) {
-                "Command branch name '$name' must be a non-empty lowercase token without whitespace"
-            }
-        }
-    }
+        get() = table.branchNames
 
     fun execute(
         context: CommandContext,
         arguments: List<String>,
     ): Boolean {
-        val branch = arguments.firstOrNull()?.let { branches[it.lowercase()] }
-        return branch?.execute(context, arguments.drop(1)) ?: false
+        val branch = arguments.firstOrNull()?.let(table::findBranch) ?: return false
+        return branch.execute(context, arguments.drop(1))
     }
 }

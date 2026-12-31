@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.command
+package ru.h1karo.sharecontrol.paper.command.registration
 
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.command.CommandsModule
-import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.messages.LocaleSettings
@@ -28,14 +27,18 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
+import ru.h1karo.sharecontrol.paper.command.PaperCommands
 import ru.h1karo.sharecontrol.paper.delivery.broadcastMessage
 import ru.h1karo.sharecontrol.paper.delivery.component
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.lang.reflect.Proxy
 import java.util.Locale
+import java.util.Properties
 import java.util.logging.Logger
 
 internal class BaseCommandsModuleTest {
+    private val unexpectedTarget = { error("Unexpected target lookup") }
+
     @Test
     fun helpGrantDoesNotAuthorizeVersionAndDenialLeavesVersionUnread() {
         var versionReads = 0
@@ -44,19 +47,17 @@ internal class BaseCommandsModuleTest {
                 versionReads++
                 "3.0.0-dev"
             }
-        val root = injector.getInstance(RootCommand::class.java)
+        val root = injector.getInstance(PaperCommands::class.java)
         val messages = injector.getInstance(MessageService::class.java)
         val context = RecordingContext(messages, Locale.forLanguageTag("ru-RU"), BaseCommandsModule.HELP.node)
 
-        assertTrue(root.execute(context, listOf("help")))
-        assertTrue(root.execute(context, listOf("version")))
+        assertTrue(root.execute(context, listOf("help"), unexpectedTarget))
+        assertTrue(root.execute(context, listOf("version"), unexpectedTarget))
 
         assertEquals(0, versionReads)
         assertEquals(
             listOf(
-                "§7Команды: §9/sc help§7, §9/sc version§7, §9/sc update check§7, " +
-                    "§9/sc inspect§7, §9/sc mark§7, §9/sc unmark§7, " +
-                    "§9/sc locale <check|sync|approve>§7, §9/sc reload§7.",
+                packagedRussianHelp(),
                 "[ShareControl] §cУ вас нет разрешения на выполнение этой команды.",
             ),
             context.replies,
@@ -66,13 +67,13 @@ internal class BaseCommandsModuleTest {
     @Test
     fun versionGrantDoesNotAuthorizeHelpAndVersionIsLiteral() {
         val injector = injector { "&a<red>3.0.0\u00a7a{version}" }
-        val root = injector.getInstance(RootCommand::class.java)
+        val root = injector.getInstance(PaperCommands::class.java)
         val messages = injector.getInstance(MessageService::class.java)
         val context = RecordingContext(messages, Locale.CANADA, BaseCommandsModule.VERSION.node)
 
-        assertTrue(root.execute(context, listOf("help")))
-        assertTrue(root.execute(context, listOf("version")))
-        assertFalse(root.execute(context, listOf("version", "unexpected")))
+        assertTrue(root.execute(context, listOf("help"), unexpectedTarget))
+        assertTrue(root.execute(context, listOf("version"), unexpectedTarget))
+        assertFalse(root.execute(context, listOf("version", "unexpected"), unexpectedTarget))
 
         assertEquals(
             listOf(
@@ -117,6 +118,15 @@ internal class BaseCommandsModuleTest {
             "[ShareControl] §cВ этом мире нельзя использовать §6stone§c для строительства в творческом режиме.",
             serializer.serialize(russian.component()),
         )
+    }
+
+    private fun packagedRussianHelp(): String {
+        val resource = checkNotNull(javaClass.getResourceAsStream("/messages/base/ru.properties"))
+        val catalog = Properties()
+        resource.reader(Charsets.UTF_8).use { catalog.load(it) }
+
+        val help = LegacyComponentSerializer.legacyAmpersand().deserialize(catalog.getProperty("help"))
+        return LegacyComponentSerializer.legacySection().serialize(help)
     }
 
     private class RecordingPlayer(

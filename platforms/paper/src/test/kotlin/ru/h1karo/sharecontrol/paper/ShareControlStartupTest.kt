@@ -36,11 +36,13 @@ import ru.h1karo.sharecontrol.messages.maintenance.LocaleStartupCompletion
 import ru.h1karo.sharecontrol.paper.access.AccessModule
 import ru.h1karo.sharecontrol.paper.access.PermissionRegistrar
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
-import ru.h1karo.sharecontrol.paper.command.PaperCommandRegistrationLifecycle
+import ru.h1karo.sharecontrol.paper.command.PaperCommands
+import ru.h1karo.sharecontrol.paper.command.registration.PaperCommandRegistrationLifecycle
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationLifecycle
 import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationModule
 import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
+import ru.h1karo.sharecontrol.paper.lifecycle.PaperStartup
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
@@ -71,16 +73,22 @@ internal class ShareControlStartupTest {
 
         injector.enable()
         assertEquals(listOf("load", "assemble", "register", "attach", "expose", "started"), probe.events)
-        assertSame(injector.getInstance(RootCommand::class.java), probe.exposedCommand)
+        assertSame(injector.getInstance(PaperCommands::class.java), probe.exposedCommand)
         assertEquals(setOf("instrumented"), probe.exposedCommand?.branchNames)
         assertTrue(Files.size(history) > 0)
         runtime.stop()
+        assertFalse(checkNotNull(probe.session).invoke())
+        probe.commands()
+        assertEquals(listOf("sc" to listOf("sharecontrol")), probe.publications)
 
         Files.setLastModifiedTime(history, FileTime.fromMillis(0))
         val unchanged = Files.getLastModifiedTime(history)
         val next = StartupProbe()
         val second = injector(next, BaseMessages.domain)
         second.enable()
+        probe.commands()
+        assertEquals(listOf("sc" to listOf("sharecontrol")), probe.publications)
+        assertEquals(listOf("sc" to listOf("sharecontrol")), next.publications)
         assertEquals(1, next.events.count { it == "started" })
         assertEquals(unchanged, Files.getLastModifiedTime(history))
         second.getInstance(PluginRuntime::class.java).stop()
@@ -344,20 +352,22 @@ internal class ShareControlStartupTest {
 
         @Provides
         fun publication(
-            rootCommand: RootCommand,
+            rootCommand: PaperCommands,
             startup: PaperStartup,
         ): PaperCommandRegistrationLifecycle {
-            val dispatcher = if (probe.empty) RootCommand(emptyMap()) else rootCommand
+            val dispatcher = if (probe.empty) PaperCommands(RootCommand(emptyMap()), emptyMap()) else rootCommand
             return PaperCommandRegistrationLifecycle(dispatcher, startup) { publication ->
                 probe.session = publication::isCurrent
                 probe.commands = {
-                    publication.publish {
+                    publication.publish { name, aliases ->
+                        probe.publications += name to aliases
                         probe.events += "expose"
                         probe.exposedCommand = dispatcher
                         probe.registration()
                         probe.labels
                     }
                 }
+
                 if (!probe.deferred) {
                     probe.commands()
                     assertEquals(0, probe.resolutions)
@@ -387,7 +397,8 @@ internal class ShareControlStartupTest {
         PermissionRegistrar {
         val events = mutableListOf<String>()
         val logs = mutableListOf<LogRecord>()
-        var exposedCommand: RootCommand? = null
+        val publications = mutableListOf<Pair<String, List<String>>>()
+        var exposedCommand: PaperCommands? = null
         var session: (() -> Boolean)? = null
         var resolutions = 0
         var labels = setOf("sc", "sharecontrol")

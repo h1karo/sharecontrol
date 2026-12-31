@@ -1,36 +1,36 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.command
+package ru.h1karo.sharecontrol.paper.command.registration
 
 import com.google.inject.Inject
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.paper.PaperReplySession
-import ru.h1karo.sharecontrol.paper.PaperRootCommand
-import ru.h1karo.sharecontrol.paper.PaperStartup
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.command.PaperCommands
+import ru.h1karo.sharecontrol.paper.command.PaperReplySession
+import ru.h1karo.sharecontrol.paper.command.PaperRootCommand
+import ru.h1karo.sharecontrol.paper.lifecycle.PaperStartup
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 
 internal class PaperCommandRegistrationLifecycle(
-    private val rootCommand: RootCommand,
+    private val rootCommand: PaperCommands,
     private val startup: PaperStartup,
     private val subscribe: (Publication) -> Unit,
 ) : LifecycleComponent {
     @Inject
     constructor(
         plugin: JavaPlugin,
-        rootCommand: RootCommand,
+        rootCommand: PaperCommands,
         access: PaperAccess,
         messages: MessageService,
         startup: PaperStartup,
     ) : this(rootCommand, startup, { publication ->
         val command = PaperRootCommand(plugin, rootCommand, access, messages, publication::isCurrent)
         plugin.lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
-            publication.publish {
-                event.registrar().register("sc", "ShareControl commands", listOf("sharecontrol"), command)
+            publication.publish { name, aliases ->
+                event.registrar().register(name, "ShareControl commands", aliases, command)
             }
         }
     })
@@ -60,9 +60,9 @@ internal class PaperCommandRegistrationLifecycle(
     ) {
         fun isCurrent(): Boolean = replySession.isCurrent(sessionId)
 
-        fun publish(register: () -> Set<String>) {
+        fun publish(register: (String, List<String>) -> Set<String>) {
             startup.publish(::isCurrent) {
-                val labels = register()
+                val labels = register("sc", listOf("sharecontrol"))
                 check(labels.isNotEmpty()) { "Paper did not register the ShareControl command" }
             }
         }
