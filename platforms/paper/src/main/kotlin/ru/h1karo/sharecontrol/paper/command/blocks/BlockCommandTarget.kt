@@ -1,16 +1,10 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.command
+package ru.h1karo.sharecontrol.paper.command.blocks
 
-import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
-
-internal interface BlockCommandContext : CommandContext {
-    /** Looks up the current target on the server thread after authorization. */
-    fun findBlockTarget(): BlockCommandTarget
-}
 
 internal sealed interface BlockCommandTarget {
     data object NoPlayer : BlockCommandTarget

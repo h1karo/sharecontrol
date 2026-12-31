@@ -1,21 +1,19 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.command
+package ru.h1karo.sharecontrol.paper.command.blocks
 
-import com.google.inject.AbstractModule
 import com.google.inject.Guice
-import com.google.inject.Provides
-import com.google.inject.Singleton
-import com.google.inject.multibindings.Multibinder
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import ru.h1karo.sharecontrol.command.CommandAuthorizer
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.command.CommandsModule
-import ru.h1karo.sharecontrol.command.RootCommand
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
@@ -27,49 +25,69 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
-import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
-import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.command.PaperCommands
+import ru.h1karo.sharecontrol.paper.command.registration.BlockMarkCommandsModule
 import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.delivery.component
-import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 import java.util.UUID
+import java.util.logging.Handler
+import java.util.logging.LogRecord
 import java.util.logging.Logger
 
 internal class BlockMarkCommandsTest {
     @TempDir
     lateinit var dataDirectory: Path
 
-    @Test
-    fun eachGrantDeniesOtherCommandsBeforeTargetOrStoreAccess() {
+    @ParameterizedTest
+    @ValueSource(strings = ["inspect", "mark", "unmark"])
+    fun eachGrantDeniesOtherCommandsBeforeTargetOrStoreAccess(granted: String) {
         val marks = RecordingMarks()
         val root = createRoot(marks)
         val commandNames = setOf("inspect", "mark", "unmark")
         assertEquals(commandNames, root.branchNames)
 
-        for (granted in commandNames) {
-            for (denied in commandNames - granted) {
-                val context = Context(granted, Locale.forLanguageTag("ru-RU"))
-                assertTrue(root.execute(context, listOf(denied)))
-                assertEquals(0, context.lookups)
-                assertEquals(
-                    listOf("[ShareControl] §cДля этой команды требуется разрешение §fsharecontrol.command.$denied§c."),
-                    context.replies,
-                )
-            }
+        for (denied in commandNames - granted) {
+            val context = Context(granted, Locale.forLanguageTag("ru-RU"))
+            assertTrue(root.execute(context, listOf(denied)))
+            assertEquals(0, context.lookups)
+            assertEquals(
+                listOf("[ShareControl] §cДля этой команды требуется разрешение §fsharecontrol.command.$denied§c."),
+                context.replies,
+            )
         }
 
         assertEquals(0, marks.reads)
         assertTrue(marks.edits.isEmpty())
+    }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["inspect", "mark", "unmark"])
+    fun unexpectedArgumentStopsBeforePermissionAndTarget(command: String) {
+        val marks = RecordingMarks()
+        val root = createRoot(marks)
+        val context = Context(command, Locale.ENGLISH)
+
+        assertFalse(root.execute(context, listOf(command, "extra")))
+
+        assertTrue(context.permissions.isEmpty())
+        assertTrue(context.replies.isEmpty())
+        assertEquals(0, context.lookups)
+        assertEquals(0, marks.reads)
+        assertTrue(marks.edits.isEmpty())
+    }
+
+    @Test
+    fun grantedInspectionReadsTheTargetOnce() {
+        val marks = RecordingMarks()
+        val root = createRoot(marks)
         val context = Context("inspect", Locale.ENGLISH)
+
         assertTrue(root.execute(context, listOf("inspect")))
         assertEquals(1, context.lookups)
         assertEquals(1, marks.reads)
@@ -249,79 +267,87 @@ internal class BlockMarkCommandsTest {
         assertTrue(marks.edits.isEmpty())
     }
 
+    @Test
+    fun onlyACompletedChangeReportsAnEdit() {
+        val changes = mutableListOf<String>()
+        logger.addHandler(
+            object : Handler() {
+                override fun publish(record: LogRecord) {
+                    changes += record.message
+                }
+
+                override fun flush() = Unit
+
+                override fun close() = Unit
+            },
+        )
+        val mark = BlockMark("stone", actor)
+        val marks = RecordingMarks(BlockMarkEditResult.Changed(before = null, after = mark))
+        val root = createRoot(marks)
+        val context = Context("mark", Locale.ENGLISH)
+
+        assertTrue(root.execute(context, listOf("mark")))
+        marks.current = BlockMarkReadResult.Marked(mark)
+        marks.editResult = BlockMarkEditResult.Unchanged
+        assertTrue(root.execute(context, listOf("mark")))
+
+        assertTrue(changes.single().contains("Moderator"))
+        assertTrue(changes.single().contains(actor.playerId.toString()))
+        assertEquals(2, context.replies.size)
+        assertTrue(context.replies.first().endsWith("Changed: 1."))
+        assertTrue(context.replies.last().endsWith("Changed: 0."))
+    }
+
+    private val logger = Logger.getAnonymousLogger()
     private lateinit var messages: MessageService
 
     private fun createRoot(
         marks: BlockMarks,
         pending: PendingBlockLookup = PendingBlockLookup { false },
-    ): RootCommand {
+    ): PaperCommands {
         Files.writeString(dataDirectory.resolve("config.yml"), TEST_CONFIGURATION)
-        val config =
-            object : AbstractModule() {
-                override fun configure() {
-                    bind(PluginSettings::class.java).to(PaperConfiguration::class.java)
-                    bind(PendingBlockLookup::class.java).toInstance(pending)
-                    Multibinder
-                        .newSetBinder(binder(), MessageDomain::class.java)
-                        .addBinding()
-                        .toInstance(RulesMessages.domain)
-                }
-
-                @Provides
-                @Singleton
-                fun configuration(store: MessageCatalogStore): PaperConfiguration =
-                    PaperConfiguration(dataDirectory, Logger.getAnonymousLogger(), store)
-
-                @Provides
-                fun messageSnapshotProvider(configuration: PaperConfiguration): MessageSnapshotProvider = configuration
-
-                @Provides
-                fun commands(
-                    settings: PluginSettings,
-                    authorizer: CommandAuthorizer,
-                    pendingBlocks: PendingBlockLookup,
-                ): BlockMarkCommands =
-                    BlockMarkCommands(
-                        marks,
-                        settings,
-                        pendingBlocks,
-                        authorizer,
-                        Logger.getAnonymousLogger(),
-                    )
-            }
-
+        val config = BlockCommandFixture(dataDirectory, marks, pending, logger)
         val injector = Guice.createInjector(CommandsModule(), MessagesModule(), BlockMarkCommandsModule(), config)
         injector.getInstance(PaperConfiguration::class.java).initialize()
         messages = injector.getInstance(MessageService::class.java)
-        return injector.getInstance(RootCommand::class.java)
+        return injector.getInstance(PaperCommands::class.java)
     }
+
+    private fun PaperCommands.execute(
+        context: Context,
+        arguments: List<String>,
+    ): Boolean = execute(context, arguments, context::resolveTarget)
 
     private inner class Context(
         granted: String,
         private val locale: Locale,
         private val target: BlockCommandTarget = found,
-    ) : BlockCommandContext {
+    ) : CommandContext {
         val replies = mutableListOf<String>()
         var lookups = 0
             private set
 
         private val grantedNode = "sharecontrol.command.$granted"
+        val permissions = mutableListOf<String>()
 
-        override fun checkPermissionAndReportFailure(permission: String): Boolean = permission == grantedNode
+        override fun checkPermissionAndReportFailure(permission: String): Boolean {
+            permissions += permission
+            return permission == grantedNode
+        }
 
         override fun reply(message: Message) {
             val component = messages.resolve(message, locale).component()
             replies += LegacyComponentSerializer.legacySection().serialize(component)
         }
 
-        override fun findBlockTarget(): BlockCommandTarget {
+        fun resolveTarget(): BlockCommandTarget {
             lookups++
             return target
         }
     }
 
     private class RecordingMarks(
-        private val editResult: BlockMarkEditResult.Stored? = null,
+        var editResult: BlockMarkEditResult.Stored? = null,
         private val observedMaterialKey: String = found.materialKey,
         private val failure: BlockMarkUnavailableException? = null,
     ) : BlockMarks {
@@ -382,9 +408,10 @@ internal class BlockMarkCommandsTest {
             """.trimIndent()
 
         val actor = BlockAttribution(UUID.fromString("60ec8d02-332b-4228-b231-330fe4f64628"))
+        val world = WorldId.parse("b5b6215d-10d7-4b9d-9e45-e5d7ee035737")
         val found =
             BlockCommandTarget.Found(
-                position = BlockPosition(WorldId.parse("b5b6215d-10d7-4b9d-9e45-e5d7ee035737"), -2, 65, 17),
+                position = BlockPosition(world, x = -2, y = 65, z = 17),
                 worldName = "world",
                 materialKey = "stone",
                 actorName = "Moderator",

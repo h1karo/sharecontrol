@@ -1,19 +1,20 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.command
+package ru.h1karo.sharecontrol.paper.command.registration
 
 import com.google.inject.AbstractModule
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.multibindings.ProvidesIntoMap
 import com.google.inject.multibindings.StringMapKey
 import ru.h1karo.sharecontrol.command.CommandAuthorizer
-import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.paper.command.BaseMessages
+import ru.h1karo.sharecontrol.paper.command.PaperBranch
 import ru.h1karo.sharecontrol.paper.config.runtime.ReloadConfiguration
 import ru.h1karo.sharecontrol.paper.config.runtime.ReloadConfiguration.RejectedException
 
@@ -34,15 +35,16 @@ internal class ConfigCommandsModule : AbstractModule() {
     fun reload(
         configuration: ReloadConfiguration,
         authorizer: CommandAuthorizer,
-    ): CommandBranch =
-        CommandBranch { context, arguments ->
+    ): PaperBranch =
+        PaperBranch { context, arguments, _ ->
             if (arguments.isNotEmpty()) {
-                return@CommandBranch false
+                return@PaperBranch false
             }
 
             authorizer.authorize(context, RELOAD.node, BaseMessages.denied()) {
                 context.reply(reloadReply(configuration))
             }
+
             true
         }
 

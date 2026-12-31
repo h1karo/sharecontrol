@@ -46,7 +46,8 @@ import ru.h1karo.sharecontrol.messages.MessageDomain;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate;
 import ru.h1karo.sharecontrol.paper.updates.PaperBuildCompatibility;
-import ru.h1karo.sharecontrol.paper.PaperRootCommand;
+import ru.h1karo.sharecontrol.paper.command.PaperCommands;
+import ru.h1karo.sharecontrol.paper.command.PaperRootCommand;
 import ru.h1karo.sharecontrol.paper.ShareControlPlugin;
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;
 import ru.h1karo.sharecontrol.updates.github.GitHubReleaseClient;
@@ -406,7 +407,7 @@ public final class MessagesProbe extends JavaPlugin {
             return true;
         }));
         var access = new PaperAccess((sender, node) -> sender.hasPermission(node), node -> null);
-        var command = new PaperRootCommand(this, rootCommand, access, messages, active::get);
+        var command = new PaperRootCommand(this, new PaperCommands(rootCommand, Map.of()), access, messages, active::get);
         command.execute(stack, new String[] { "probe" });
         need(context.get() != null, "Paper command captured context");
         context.get().reply(notice);

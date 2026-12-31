@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper
+package ru.h1karo.sharecontrol.paper.lifecycle
 
 import com.google.inject.Inject
 import com.google.inject.Provider
 import com.google.inject.Singleton
-import ru.h1karo.sharecontrol.paper.lifecycle.Cleanup
 import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.StartupCompletion
 

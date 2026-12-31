@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.command
+package ru.h1karo.sharecontrol.paper.command.registration
 
 import com.google.inject.Provider
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -14,10 +14,13 @@ import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
+import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import java.nio.file.Files
 import java.nio.file.Path
 
 internal class LocaleCommandsModuleTest {
+    private val unexpectedTarget = { error("Unexpected target lookup") }
+
     @Test
     fun deniesBeforeOpeningMaintenanceAndKeepsOrderedReportValues(
         @TempDir directory: Path,
@@ -36,14 +39,14 @@ internal class LocaleCommandsModuleTest {
         val denied = Sender(granted = false)
         val commands = listOf(listOf("check", "es"), listOf("sync", "es"), listOf("approve", "es", "--all"))
         for (command in commands) {
-            assertTrue(branch.execute(denied, command))
+            assertTrue(branch.execute(denied, command, unexpectedTarget))
         }
 
         assertEquals(0, requests)
         assertEquals(List(3) { BaseMessages.denied().copy(cause = Message.Cause.PERMISSION_DENIAL) }, denied.replies)
 
         val allowed = Sender(granted = true)
-        assertTrue(branch.execute(allowed, commands.first()))
+        assertTrue(branch.execute(allowed, commands.first(), unexpectedTarget))
         assertEquals(1, requests)
         assertEquals(listOf("history-gap", "unknown", "missing"), allowed.replies.map { it.key })
         assertEquals(mapOf("path" to file.toString(), "key" to "old"), allowed.replies[1].arguments)
@@ -62,15 +65,15 @@ internal class LocaleCommandsModuleTest {
         val branch = LocaleCommandsModule().locale(provider, CommandAuthorizer())
         val approve = listOf("APPROVE", "es")
         for (invalid in listOf(emptyList(), listOf("--domain"), listOf("--bad"), listOf("--all", "extra"))) {
-            assertFalse(branch.execute(sender, approve + invalid))
+            assertFalse(branch.execute(sender, approve + invalid, unexpectedTarget))
         }
 
-        assertFalse(branch.execute(sender, listOf("check", "es", "extra")))
-        assertFalse(branch.execute(sender, listOf("sync")))
+        assertFalse(branch.execute(sender, listOf("check", "es", "extra"), unexpectedTarget))
+        assertFalse(branch.execute(sender, listOf("sync"), unexpectedTarget))
         assertTrue(sender.replies.isEmpty())
 
         for (scope in listOf(listOf("base.key"), listOf("--domain", "base"), listOf("--all"))) {
-            assertTrue(branch.execute(sender, approve + scope))
+            assertTrue(branch.execute(sender, approve + scope, unexpectedTarget))
             assertEquals("approved", sender.replies.last().key)
             assertEquals(scope.joinToString(" "), sender.replies.last().arguments["scope"])
         }

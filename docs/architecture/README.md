@@ -46,7 +46,7 @@ Features own their message keys, translations and mappings from outcomes to mess
 | --- | --- |
 | `:core` | Owns world and permission contracts, block decisions and mark storage ports, player profiles and transitions, production and transfer rules. Runtime dependencies stay within Kotlin and the JDK. |
 | `:paper` | Composes the plugin and implements server access, commands, configuration, event conversion, persistence, message delivery and scheduling. |
-| `:command-api` | Implemented shared command contracts and `/sc` root dispatcher in `ru.h1karo.sharecontrol.command`. `CommandBranch` describes a feature-owned branch. `CommandContext` checks permissions and accepts `Message` replies. `CommandAuthorizer` sends a denial before protected work can start. `CommandsModule` gathers branches by name. Paper registers the root command only when at least one branch is contributed. |
+| `:command-api` | Shared command contracts and dispatcher for platform-independent branches in `ru.h1karo.sharecontrol.command`. `CommandBranch` describes a feature-owned branch. `CommandContext` checks permissions and accepts `Message` replies. `CommandAuthorizer` sends a denial before protected work can start. `CommandsModule` gathers branches by name. Paper registers the root command only when at least one branch is contributed. |
 | `:runtime-api` | Implemented lifecycle contract and coordinator in `ru.h1karo.sharecontrol.runtime`. `RuntimeModule` gathers stage and provider bindings for `LifecycleComponent` contributions and provides `PluginRuntime`. The coordinator resolves each provider at its stage and stops the successfully started instances in reverse completion order on disable or a later resolution or startup failure. Components in the same stage are independent. A component that fails during its own `start` releases resources it acquired before throwing. |
 | `:updates` | Owns release metadata, compatible artifact selection, the GitHub release client, and `UpdatesModule`. The module registers its command and lifecycle component and provides their shared check service. The service owns background requests for this enablement. |
 | `:messages` | Loads and validates contributed catalogs at startup, selects a template per recipient, determines the prefix and renders plain log text. |
@@ -80,7 +80,9 @@ Package names below are relative to `ru.h1karo.sharecontrol`. Start in the featu
 | `updates`, `updates.guice`, `updates.command`, `updates.lifecycle` | `UpdatesModule` wires manual and automatic checks to one service. `UpdateMessages` owns the shared keys, factories and domain backed by `messages/updates/`. |
 | `updates.release` | Release and environment values, product versions, compatibility policies and candidate ranking. |
 | `updates.github` | Bounded HTTPS, pagination, strict JSON, uploaded assets and release manifest validation. |
-| `paper`, `paper.command`, `paper.delivery` | Plugin, platform bindings, root sender adaptation and reply sessions sit in `paper`. Command assembly, registration and Paper branches live in `paper.command`. `PaperMessageDelivery` renders for recipients. |
+| `paper`, `paper.command`, `paper.delivery` | The plugin and platform bindings sit in `paper`. `paper.command` owns dispatch, sender adaptation and reply sessions. `PaperMessageDelivery` renders for recipients. |
+| `paper.command.registration` | The four Paper command modules contribute handlers, permissions and message domains. `CommandAssemblyLifecycle` resolves the dispatcher and `PaperCommandRegistrationLifecycle` publishes the root and alias. |
+| `paper.command.blocks` | `PaperBlockTarget` resolves reach, material, ore status and actor. `BlockMarkCommands` handles permission, inspection and replies. `EditTargetMark` selects the expected record and applies a conditional edit. |
 | `paper.config` | `PluginConfigurationReader` checks the YAML root, schema and updates. `WorldPoliciesReader` and `LocaleSettingsReader` validate their sections. `PluginSettingsSnapshot` combines `WorldPolicies` (defaults, overrides and Creative admission), `LocaleSettings` and `UpdateSettings`. `PluginConfigurationException` identifies the YAML path. |
 | `paper.config.runtime` | Startup recovery, settings and catalog publication, schedule preparation and activation, reload subscriptions. |
 | `paper.worldpolicy`, `paper.bootstrap`, `paper.access` | World policy wiring, login admission and saved mode reads, permission registration and lookup. |
@@ -97,7 +99,11 @@ Package names below are relative to `ru.h1karo.sharecontrol`. Start in the featu
 
 ## Commands and permissions
 
-The shared root dispatcher routes `/sc inspect` to the Paper handler. Paper checks `sharecontrol.command.inspect` before looking up the player's crosshair target or reading the mark. The command passes the block's world, position, and material to the inspection operation. Its result distinguishes a mark, no mark, a material mismatch, and unavailable data. The platform also handles the no-player and no-target cases.
+`PaperCommands` combines the Paper branches in module order with the shared `RootCommand` branches, including update. Both use `CommandTable` to validate and retain an ordered snapshot. Assembly rejects conflicting names before publication. One Paper registration exposes `sc` and its alias `sharecontrol`. `paper.lifecycle.PaperStartup` coordinates the first publication with runtime startup. Stopping invalidates the registration session, including queued replies and obsolete publication callbacks.
+
+`PaperCommandContext` checks access and delivers to the original sender using the active catalog and recipient language at delivery. The block registration passes a separate target lookup to the authorized handler. Other branches can execute without resolving a target.
+
+The Paper dispatcher routes `/sc inspect` to the block handler. Paper checks `sharecontrol.command.inspect` before looking up the player's crosshair target or reading the mark. The command passes the block's world, position, and material to the inspection operation. Its result distinguishes a mark, no mark, a material mismatch, and unavailable data. The platform also handles the no-player and no-target cases.
 
 `/sc update check` checks `sharecontrol.command.update-check` before obtaining the server environment or requesting a check. The feature passes a message key and literal values back through the command context when the check completes.
 

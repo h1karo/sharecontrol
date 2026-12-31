@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.command
+package ru.h1karo.sharecontrol.paper.command.registration
 
 import com.google.inject.AbstractModule
 import com.google.inject.Provider
@@ -9,7 +9,6 @@ import com.google.inject.multibindings.Multibinder
 import com.google.inject.multibindings.ProvidesIntoMap
 import com.google.inject.multibindings.StringMapKey
 import ru.h1karo.sharecontrol.command.CommandAuthorizer
-import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
@@ -19,6 +18,8 @@ import ru.h1karo.sharecontrol.messages.maintenance.LocaleApprovalScope
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenanceMessages
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleReportLine
+import ru.h1karo.sharecontrol.paper.command.BaseMessages
+import ru.h1karo.sharecontrol.paper.command.PaperBranch
 
 internal class LocaleCommandsModule : AbstractModule() {
     override fun configure() {
@@ -38,10 +39,10 @@ internal class LocaleCommandsModule : AbstractModule() {
     fun locale(
         maintenance: Provider<LocaleMaintenance>,
         authorizer: CommandAuthorizer,
-    ): CommandBranch =
-        CommandBranch { context, arguments ->
+    ): PaperBranch =
+        PaperBranch { context, arguments, _ ->
             val operation = Operation.entries.find { it.name.equals(arguments.firstOrNull(), ignoreCase = true) }
-            val request = operation?.parse(arguments) ?: return@CommandBranch false
+            val request = operation?.parse(arguments) ?: return@PaperBranch false
             authorizer.authorize(context, operation.permission.node, BaseMessages.denied()) {
                 for (line in request.execute(maintenance.get())) {
                     val message = Message(LocaleMaintenanceMessages.domain.name, line.key, line.arguments)

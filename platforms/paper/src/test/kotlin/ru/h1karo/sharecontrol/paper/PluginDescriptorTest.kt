@@ -7,7 +7,7 @@ import org.bukkit.configuration.file.YamlConfiguration
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.paper.command.BaseCommandsModule
+import ru.h1karo.sharecontrol.paper.command.registration.BaseCommandsModule
 import ru.h1karo.sharecontrol.updates.UpdatePermissions
 
 internal class PluginDescriptorTest {
