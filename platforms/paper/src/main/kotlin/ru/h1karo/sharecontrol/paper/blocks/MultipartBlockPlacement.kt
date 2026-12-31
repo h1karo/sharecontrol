@@ -18,6 +18,8 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.CommitBlockMarkBatch
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.util.UUID
 
@@ -46,7 +48,11 @@ internal class MultipartBlockPlacement(
             }
 
             !creative && snapshot.marks.values.all { it == null } -> {
-                !isCompleteBed(event, blocks) || queue(event, rules, snapshot, previous, null)
+                if (isCompleteBed(event, blocks)) {
+                    queue(event, rules, snapshot, previous, null)
+                }
+
+                true
             }
 
             !mayReplace(snapshot) || !isCompleteBed(event, blocks) -> {
@@ -56,6 +62,7 @@ internal class MultipartBlockPlacement(
             else -> {
                 val mark = if (creative) newMark(event) else null
                 queue(event, rules, snapshot, previous, mark)
+                true
             }
         }
     }
@@ -78,6 +85,7 @@ internal class MultipartBlockPlacement(
                 if (read.reason == BlockMarkBatchRejection.UNAVAILABLE) {
                     onDenied(RulesMessages.markUnavailable())
                 }
+
                 null
             }
         }
@@ -104,21 +112,21 @@ internal class MultipartBlockPlacement(
         snapshot: BlockMarkBatchSnapshot,
         previous: List<BlockState>,
         mark: BlockMark?,
-    ): Boolean {
+    ) {
         val placed = previous.map { BlockStateRestore(it, it.block.blockData) }
         val remaining = placed.toMutableList()
         val refund = if (mark == null) itemUses.refund(event) else null
         var rollbackReason: BlockMarkBatchRejection? = null
         var unresolvedTicks = 0
-        return pending.add(previous.map(BlockState::getBlock)) {
+        pending.reserve(previous.map(BlockState::getBlock)) {
             if (event.isCancelled || !event.canBuild()) {
-                return@add true
+                return@reserve true
             }
 
             val reason = rollbackReason ?: rejection(placed, snapshot, rules, mark)
             if (reason == null) {
                 refund?.committed(itemUses.refunds)
-                return@add true
+                return@reserve true
             }
 
             if (rollbackReason == null) {
@@ -127,6 +135,7 @@ internal class MultipartBlockPlacement(
                     val reference = "Bed rollback ${refund.id} for ${event.player.uniqueId}"
                     messages.logger.warning("$reference at ${snapshot.marks.keys} ($reason).")
                 }
+
                 if (reason == BlockMarkBatchRejection.UNAVAILABLE && event.player.isConnected) {
                     messages.sendNotice(event.player, RulesMessages.markUnavailable())
                 }
@@ -134,7 +143,7 @@ internal class MultipartBlockPlacement(
 
             if (!selectRollbackTargets(placed, remaining, snapshot)) {
                 unresolvedTicks++
-                return@add finishUnresolved(snapshot, unresolvedTicks)
+                return@reserve finishUnresolved(snapshot, unresolvedTicks)
             }
 
             restore(remaining, reason.name) && (refund?.let(itemUses::enqueue) ?: true)
@@ -159,6 +168,7 @@ internal class MultipartBlockPlacement(
         } else {
             remaining.removeAll { ownership[it] == Ownership.REPLACED }
         }
+
         return true
     }
 
@@ -170,6 +180,7 @@ internal class MultipartBlockPlacement(
         if (exhausted) {
             messages.logger.severe("Cannot establish bed ownership at ${snapshot.marks.keys}. Check both records.")
         }
+
         return exhausted
     }
 

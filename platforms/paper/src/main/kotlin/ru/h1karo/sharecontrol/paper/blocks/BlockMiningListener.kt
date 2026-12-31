@@ -20,6 +20,8 @@ import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
@@ -136,7 +138,7 @@ internal class BlockMiningListener(
         val block = event.block
         val position = block.position()
         val attempt = Dismantle(event, bed)
-        val queued =
+        return pending.handleReservationFailure(onFailure = { false }) {
             if (bed == null) {
                 markCleanup.queue(block, mark) {
                     dismantles.remove(position, attempt)
@@ -148,11 +150,10 @@ internal class BlockMiningListener(
                     event.isCancelled || beds.finish(bed, mark, attempt.removalConfirmed)
                 }
             }
-        if (queued) {
-            dismantles[position] = attempt
-        }
 
-        return queued
+            dismantles[position] = attempt
+            true
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

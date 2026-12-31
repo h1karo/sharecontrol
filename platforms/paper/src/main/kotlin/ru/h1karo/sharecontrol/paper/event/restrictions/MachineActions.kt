@@ -27,12 +27,11 @@ import org.bukkit.inventory.Inventory
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionDecision
 import ru.h1karo.sharecontrol.core.restrictions.interaction.machineProduction
-import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
-import ru.h1karo.sharecontrol.paper.blocks.position
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import org.bukkit.block.data.type.Chest as ChestData
-
-private const val CHUNK_SHIFT = 4
 
 internal class MachineActions
     @Inject
@@ -127,7 +126,7 @@ internal class ProductionOrigins
         }
 
         fun ordinaryTarget(target: Block): Boolean {
-            val loaded = target.world.isChunkLoaded(target.x shr CHUNK_SHIFT, target.z shr CHUNK_SHIFT)
+            val loaded = target.isBlockChunkLoaded()
             if (!loaded || !ordinary(target)) {
                 return false
             }
@@ -172,7 +171,7 @@ private fun Block.loadedPair(): DoubleChestInventory? {
         }
     val otherX = x - direction * data.facing.modZ
     val otherZ = z + direction * data.facing.modX
-    val available = direction != 0 && world.isChunkLoaded(otherX shr CHUNK_SHIFT, otherZ shr CHUNK_SHIFT)
+    val available = direction != 0 && world.isBlockChunkLoaded(otherX, otherZ)
     val chest = if (available) getState(false) as? Chest else null
     return chest?.inventory as? DoubleChestInventory
 }

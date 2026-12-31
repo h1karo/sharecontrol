@@ -6,6 +6,7 @@ package ru.h1karo.sharecontrol.paper.blocks
 import org.bukkit.block.BlockState
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.type.Bed
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import java.util.logging.Level
 import java.util.logging.Logger
 

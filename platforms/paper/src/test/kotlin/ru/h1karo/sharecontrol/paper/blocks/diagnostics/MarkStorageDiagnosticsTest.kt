@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.diagnostics
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
@@ -13,6 +13,32 @@ import java.util.logging.Level
 import java.util.logging.Logger
 
 internal class MarkStorageDiagnosticsTest {
+    @Test
+    fun repeatedJournalWarningsLeaveTechnicalFailuresVisible() {
+        val reports = mutableListOf<Pair<String, Throwable?>>()
+        val logger =
+            object : Logger(null, null) {
+                override fun log(
+                    level: Level,
+                    msg: String,
+                    thrown: Throwable?,
+                ) {
+                    reports += msg to thrown
+                }
+            }
+        val diagnostics = MarkStorageDiagnostics { 0L }
+        val cause = IOException("storage")
+        repeat(100) { diagnostics.warnRetry(logger, "Cannot recover movement.") }
+        assertEquals(1, reports.size)
+        repeat(100) { diagnostics.warnRetry(logger, "Retry $it") }
+        assertEquals(64, reports.size)
+        diagnostics.warnQuarantine(logger, "Changed journal bytes")
+        diagnostics.report(logger, "recover movement", cause)
+        assertEquals(66, reports.size)
+        assertEquals("Changed journal bytes" to null, reports[64])
+        assertSame(cause, reports.last().second)
+    }
+
     @Test
     fun repeatedFailuresDoNotHideOtherPositionsOrAChangedRecoveryOutcome() {
         val records = mutableListOf<Throwable?>()

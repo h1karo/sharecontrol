@@ -1,22 +1,12 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.marks
 
 import com.google.inject.Inject
-import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.Server
-import org.bukkit.World
 import org.bukkit.block.Block
-import org.bukkit.block.data.Bisected
-import org.bukkit.block.data.BlockData
-import org.bukkit.block.data.type.Bed
-import org.bukkit.block.data.type.Chest
-import org.bukkit.block.data.type.Piston
-import org.bukkit.block.data.type.Stairs
-import org.bukkit.block.data.type.TechnicalPiston
-import org.bukkit.block.data.type.TrapDoor
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
@@ -28,9 +18,14 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
-import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
-import ru.h1karo.sharecontrol.core.context.WorldId
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
+import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.BlockMarkKeyFactory
+import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkRecords
+import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkRecords.LiveBlockShape
+import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.markContainer
+import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
 
 /** Resolves block positions to chunk PDC records and checks the live material before writes. */
 internal class PaperBlockMarks
@@ -38,11 +33,10 @@ internal class PaperBlockMarks
     constructor(
         private val plugin: JavaPlugin,
         private val server: Server,
-        private val pending: PendingBlockChanges,
-    ) : BlockMarks,
-        BlockMarkBatches by PaperBlockMarkBatches(plugin, server) {
+        private val pending: PendingBlockLookup,
+    ) : BlockMarks {
         private val keyFactory = BlockMarkKeyFactory(plugin)
-        private val records = ChunkBlockMarkRecords(::recordMayHaveMultiplePositions)
+        private val records = ChunkBlockMarkRecords(::storedMaterialMayHaveMultiplePositions)
 
         private val failures = MarkStorageDiagnostics()
 
@@ -134,56 +128,3 @@ internal class PaperBlockMarks
                 throw BlockMarkUnavailableException(failure)
             }
     }
-
-internal class BlockMarkKeyFactory(
-    private val plugin: JavaPlugin,
-) {
-    fun forPosition(position: BlockPosition): NamespacedKey =
-        NamespacedKey(
-            plugin,
-            "block_mark_${position.x}_${position.y}_${position.z}",
-        )
-}
-
-private fun recordMayHaveMultiplePositions(materialKey: String): Boolean {
-    if (CreativeBlockMaterial.isMultipart(materialKey)) {
-        return true
-    }
-
-    val material = Material.matchMaterial(materialKey)?.takeIf(Material::isBlock)
-    val data = material?.createBlockData()
-    // The record holds no chest pairing or piston extension information.
-    return when (data) {
-        is Chest, is Piston -> true
-        else -> data?.hasMultiplePositions() == true
-    }
-}
-
-internal fun BlockData.hasMultiplePositions(): Boolean =
-    when (this) {
-        is Stairs, is TrapDoor -> false
-        is Chest -> type != Chest.Type.SINGLE
-        is Piston -> isExtended
-        is Bed, is Bisected, is TechnicalPiston -> true
-        else -> false
-    }
-
-internal data class MarkChunk(
-    val world: WorldId,
-    val x: Int,
-    val z: Int,
-)
-
-internal fun chunkPosition(position: BlockPosition): MarkChunk =
-    MarkChunk(position.world, Math.floorDiv(position.x, CHUNK_WIDTH), Math.floorDiv(position.z, CHUNK_WIDTH))
-
-internal fun markContainer(
-    world: World,
-    chunk: MarkChunk,
-): PersistentDataContainer? =
-    world
-        .takeIf { it.isChunkLoaded(chunk.x, chunk.z) }
-        ?.getChunkAt(chunk.x, chunk.z)
-        ?.persistentDataContainer
-
-private const val CHUNK_WIDTH = 16

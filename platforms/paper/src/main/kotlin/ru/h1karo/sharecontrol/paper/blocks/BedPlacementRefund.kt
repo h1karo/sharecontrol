@@ -14,6 +14,7 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
 import java.util.UUID
@@ -254,6 +255,7 @@ internal class BedPlacementRefund private constructor(
             } else {
                 logger.warning("$reference could not be confirmed. Check the saved debit before recovery.")
             }
+
             restored
         }
     }

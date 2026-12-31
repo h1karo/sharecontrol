@@ -9,6 +9,8 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 
 internal class BedBlockMining(
     private val batches: BlockMarkBatches,
@@ -56,7 +58,7 @@ internal class BedBlockMining(
     fun queue(
         bed: BedRead.Marked,
         finish: () -> Boolean,
-    ): Boolean = pending.add(bed.structure.parts, finish)
+    ) = pending.reserve(bed.structure.parts, finish)
 
     fun finish(
         bed: BedRead.Marked,

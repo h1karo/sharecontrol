@@ -26,6 +26,7 @@ import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
@@ -157,12 +158,14 @@ internal class BlockOriginListener(
         creative: Boolean,
         onDenied: (Message) -> Unit,
     ): Boolean =
-        if (event is BlockMultiPlaceEvent) {
-            multipart.permits(event, rules, creative, onDenied)
-        } else if (creative) {
-            single.placeCreative(event, onDenied)
-        } else {
-            single.placeOrdinary(event, onDenied)
+        pending.handleReservationFailure(onFailure = { false }) {
+            if (event is BlockMultiPlaceEvent) {
+                multipart.permits(event, rules, creative, onDenied)
+            } else if (creative) {
+                single.placeCreative(event, onDenied)
+            } else {
+                single.placeOrdinary(event, onDenied)
+            }
         }
 
     @EventHandler

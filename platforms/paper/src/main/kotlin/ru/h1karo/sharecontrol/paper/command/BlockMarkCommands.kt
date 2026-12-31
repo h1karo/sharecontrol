@@ -19,8 +19,8 @@ import ru.h1karo.sharecontrol.core.blocks.marks.edit.SetBlockMark
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.paper.blocks.MarkStorageDiagnostics
-import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import java.util.logging.Logger
 

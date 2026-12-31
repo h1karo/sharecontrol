@@ -714,12 +714,53 @@ public final class Probe extends JavaPlugin implements Listener {
         Bukkit.shutdown();
     }
 
+    private void recoveredConsumers() {
+        Player player = Bukkit.getOnlinePlayers().iterator().next();
+        var permission = player.addAttachment(this);
+        permission.setPermission("sharecontrol.command.mark", true);
+        permission.setPermission("sharecontrol.command.unmark", true);
+        Block control = lane(182, 249);
+        check(control.getType().isAir() && empty(control), "free control starts empty");
+        control.setType(Material.GLASS, false);
+        try {
+            for (Block target : new Block[]{control, lane(183, 252)}) {
+                boolean pending = target != control;
+                Block source = target.getRelative(BlockFace.UP);
+                check(source.getType().isAir() && target.getType() == Material.GLASS && empty(target),
+                    "machine and command inputs");
+                var data = (Directional)Material.DISPENSER.createBlockData();
+                data.setFacing(BlockFace.DOWN);
+                source.setBlockData(data, false);
+                try {
+                    var event = new io.papermc.paper.event.block.BlockPreDispenseEvent(
+                        source, new org.bukkit.inventory.ItemStack(Material.STONE), 0);
+                    Bukkit.getPluginManager().callEvent(event);
+                    check(event.isCancelled() == pending, "registered machine veto pending=" + pending);
+                } finally {
+                    source.setType(Material.AIR, false);
+                }
+
+                player.teleport(target.getLocation().add(0.5, 2, 0.5).setDirection(new org.bukkit.util.Vector(0, -1, 0)));
+                check(target.equals(player.getTargetBlockExact(5)) && player.performCommand("sc mark"),
+                    "registered mark target pending=" + pending);
+                check(empty(target) == pending, "registered mark result pending=" + pending);
+                if (!pending) {
+                    check(player.performCommand("sc unmark") && empty(target), "clear control mark");
+                }
+            }
+        } finally {
+            control.setType(Material.AIR, false);
+            player.removeAttachment(permission);
+        }
+    }
+
     private void restart() {
         if (Bukkit.getOnlinePlayers().isEmpty()) { later(10,this::restart); return; }
         restarting=true;
         load(180,252);
         check(journalCount(180,252)==1 && lane(182,252).getType()==Material.OBSIDIAN &&
             marked(lane(181,252),"stone"),"abrupt stop preserves partial world, mark and journal");
+        recoveredConsumers();
         lane(182,252).setType(Material.STONE,false);
         Player player=nearby(141);
         check(player.hasPermission("sharecontrol.bypass.protected-break"),"dismantle nearby bypass granted");
