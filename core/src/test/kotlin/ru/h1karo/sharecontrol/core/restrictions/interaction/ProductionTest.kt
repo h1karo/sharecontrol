@@ -20,6 +20,8 @@ import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import ru.h1karo.sharecontrol.core.restrictions.interaction.Producer.Decision
+import ru.h1karo.sharecontrol.core.restrictions.interaction.Producer.Decision.Refusal
 import java.util.UUID
 
 internal class ProductionTest {
@@ -45,19 +47,19 @@ internal class ProductionTest {
     fun onlyReadyOrdinaryProfilesCanProduce() {
         for (mode in listOf(PlayerMode.SURVIVAL, PlayerMode.ADVENTURE)) {
             for (admission in listOf(true, false)) {
-                assertEquals(ProductionDecision.ALLOW, directProduction(mode, admission, grant))
+                assertEquals(Decision.Allow, directProduction(mode, admission, grant))
 
                 for (reason in AccessDenialReason.entries) {
                     val denied = ActionAccessResult.Denied(reason)
-                    assertEquals(ProductionDecision.NO_PERMISSION, directProduction(mode, admission, denied))
+                    assertEquals(Refusal.NoPermission(denied), directProduction(mode, admission, denied))
                 }
             }
         }
 
-        assertEquals(ProductionDecision.UNAVAILABLE, directProduction(null, true, grant))
-        assertEquals(ProductionDecision.UNAVAILABLE, directProduction(PlayerMode.SPECTATOR, true, grant))
-        assertEquals(ProductionDecision.UNAVAILABLE, directProduction(PlayerMode.CREATIVE, false, grant))
-        assertEquals(ProductionDecision.UNSAFE_SOURCE, directProduction(PlayerMode.CREATIVE, true, grant))
+        assertEquals(Refusal.Unavailable(), directProduction(null, true, grant))
+        assertEquals(Refusal.Unavailable(), directProduction(PlayerMode.SPECTATOR, true, grant))
+        assertEquals(Refusal.Unavailable(), directProduction(PlayerMode.CREATIVE, false, grant))
+        assertEquals(Refusal.UnsafeSource, directProduction(PlayerMode.CREATIVE, true, grant))
     }
 
     @Test
@@ -79,15 +81,15 @@ internal class ProductionTest {
             assertTrue(rules.reviewedPlacement("stone"))
             assertFalse(rules.reviewedPlacement("white_bed"))
             assertFalse(rules.reviewedPlacement("dispenser"))
-            assertEquals(ProductionDecision.ALLOW, rules.machineProduction(BlockMarkReadResult.Unmarked))
-            assertEquals(ProductionDecision.UNAVAILABLE, rules.machineProduction(BlockMarkReadResult.Unavailable))
+            assertEquals(MachineProduction.ALLOW, rules.machineProduction(BlockMarkReadResult.Unmarked))
+            assertEquals(MachineProduction.UNAVAILABLE, rules.machineProduction(BlockMarkReadResult.Unavailable))
 
             val mismatch = BlockMarkReadResult.MaterialMismatch(mark)
-            assertEquals(ProductionDecision.UNAVAILABLE, rules.machineProduction(mismatch))
+            assertEquals(MachineProduction.UNAVAILABLE, rules.machineProduction(mismatch))
             val expected =
                 when (policy) {
-                    MarkedBlockBreakPolicy.PROTECT -> ProductionDecision.PROTECTED
-                    MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS -> ProductionDecision.NO_REWARDS
+                    MarkedBlockBreakPolicy.PROTECT -> MachineProduction.PROTECTED
+                    MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS -> MachineProduction.NO_REWARDS
                 }
             assertEquals(expected, rules.machineProduction(BlockMarkReadResult.Marked(mark)))
         }

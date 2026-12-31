@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.entities
+package ru.h1karo.sharecontrol.paper.event.restrictions.production.entities
 
 import io.papermc.paper.datacomponent.DataComponentTypes
 import io.papermc.paper.entity.Bucketable
@@ -9,13 +9,9 @@ import io.papermc.paper.entity.Leashable
 import io.papermc.paper.entity.Shearable
 import org.bukkit.Material
 import org.bukkit.entity.AbstractCow
-import org.bukkit.entity.AbstractHorse
-import org.bukkit.entity.AbstractNautilus
 import org.bukkit.entity.AbstractVillager
 import org.bukkit.entity.Animals
 import org.bukkit.entity.ArmorStand
-import org.bukkit.entity.Boat
-import org.bukkit.entity.Camel
 import org.bukkit.entity.CamelHusk
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Goat
@@ -60,20 +56,6 @@ private fun Entity.ordinaryContact(
         else -> ProductionAction.INTERACT
     }
 
-private fun Entity.offersMenu(sneaking: Boolean): Boolean =
-    when (this) {
-        is AbstractVillager -> isAdult
-        is Player -> true
-        is Boat -> offersStorage(sneaking)
-        is Camel -> isAdult && sneaking
-        is AbstractHorse -> isAdult && isTamed && passengers.isEmpty() && sneaking
-        is AbstractNautilus -> isAdult && isTamed && sneaking
-        else -> false
-    }
-
-private fun Boat.offersStorage(sneaking: Boolean): Boolean =
-    this is InventoryHolder && (sneaking || passengers.isNotEmpty() || isUnderWater)
-
 private fun ItemStack.spawns(target: Mob): Boolean {
     if (!type.name.endsWith("_SPAWN_EGG")) {
         return false
@@ -103,7 +85,8 @@ private fun Entity.canShear(player: Player): Boolean =
     when {
         this is Leashable && isLeashed -> true
         this is Shearable && readyToBeSheared() -> true
-        this !is Mob || this is AbstractVillager || player.isSneaking || passengers.isNotEmpty() -> false
+        this !is Mob || this is AbstractVillager -> false
+        player.isSneaking || passengers.isNotEmpty() -> false
         else -> EquipmentSlot.entries.any { equipment.getItem(it).shearableEquipment() }
     }
 

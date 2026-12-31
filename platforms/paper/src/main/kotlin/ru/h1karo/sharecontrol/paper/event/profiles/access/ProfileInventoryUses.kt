@@ -13,7 +13,7 @@ import org.bukkit.event.Listener
 import java.util.Collections
 import java.util.IdentityHashMap
 
-/** Prevents a profile snapshot while Paper is still changing items during a block action. */
+/** Block and production actions prevent profile switches until the start of tick end. */
 @Singleton
 internal class ProfileInventoryUses
     @Inject

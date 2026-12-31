@@ -22,7 +22,7 @@ internal class TransferAccess
         private val settings: PluginSettings,
         private val access: PaperAccess,
     ) {
-        fun decide(
+        fun decideAndReportFailure(
             player: Player,
             transfer: Transfer,
             other: Player? = null,
@@ -45,7 +45,7 @@ internal class TransferAccess
 
             var decision = Decision.ALLOW
             for ((actor, state) in states) {
-                decision = evaluate(actor, state, transfer)
+                decision = decideAndReportFailure(actor, state, transfer)
                 if (decision != Decision.ALLOW) {
                     break
                 }
@@ -83,7 +83,7 @@ internal class TransferAccess
             return settings.current.worlds.admitsCreative(player.world.name)
         }
 
-        private fun evaluate(
+        private fun decideAndReportFailure(
             actor: Player,
             state: ProfileState,
             transfer: Transfer,

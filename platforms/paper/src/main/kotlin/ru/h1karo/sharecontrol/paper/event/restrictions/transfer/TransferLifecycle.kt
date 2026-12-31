@@ -14,8 +14,9 @@ internal class TransferLifecycle
         plugin: JavaPlugin,
         menus: MenuListener,
         items: ItemListener,
+        activeMenus: ActiveMenus,
     ) : LifecycleComponent {
-        private val group = ListenerGroup(plugin, afterDetach = menus::clear)
+        private val group = ListenerGroup(plugin, afterDetach = activeMenus::clear)
         private val listeners = listOf(menus, items)
 
         override fun start() = group.attach { listeners }
