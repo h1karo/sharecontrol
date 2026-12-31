@@ -75,6 +75,7 @@ internal class PlayerStorageDiagnostics(
                 digest.update("${cause.javaClass.name}:$frame:${detail?.length}:$detail".toByteArray())
                 cause = cause.cause
             }
+
             digest.digest().toHexString()
         } catch (_: RuntimeException) {
             failure.javaClass.name

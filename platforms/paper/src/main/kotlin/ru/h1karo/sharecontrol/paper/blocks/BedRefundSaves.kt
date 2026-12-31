@@ -64,6 +64,7 @@ internal class BedRefundSaves(
                     if (!data.has(key)) {
                         data.set(key, PersistentDataType.BYTE_ARRAY, bytes)
                     }
+
                     failure
                 } catch (rollback: RuntimeException) {
                     retirementFailure(failure, rollback)
@@ -86,6 +87,7 @@ internal class BedRefundSaves(
         if (rollback !== failure) {
             diagnostic.addSuppressed(rollback)
         }
+
         return diagnostic
     }
 }
