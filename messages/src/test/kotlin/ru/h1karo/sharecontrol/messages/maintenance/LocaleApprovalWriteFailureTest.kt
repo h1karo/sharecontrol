@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.maintenance
 
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import ru.h1karo.sharecontrol.messages.ReferenceTemplate
+import ru.h1karo.sharecontrol.messages.argumentNames
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -83,6 +85,23 @@ internal class LocaleApprovalWriteFailureTest {
         scope: LocaleApprovalScope,
         createService: (Path, Map<String, ReferenceTemplate>) -> LocaleMaintenance,
     ): List<LocaleReportLine> {
+        val currentReference = installPendingUpgrade()
+        val history = root.resolve("locale-history.properties")
+        val originalHistory = Files.readAllBytes(history)
+
+        val failing = createService(root, currentReference)
+        val result = failing.approve("es", scope)
+
+        if (Files.isRegularFile(history)) {
+            assertArrayEquals(originalHistory, Files.readAllBytes(history))
+        } else {
+            assertTrue(Files.isDirectory(history))
+        }
+
+        return result
+    }
+
+    private fun installPendingUpgrade(): Map<String, ReferenceTemplate> {
         val oldEnglish =
             mapOf(
                 "base.changed" to "Old base {name}",
@@ -118,18 +137,7 @@ internal class LocaleApprovalWriteFailureTest {
         val current = LocaleMaintenance(root, currentReference)
         current.recordStartedReference()
         current.sync("es")
-        val history = root.resolve("locale-history.properties")
-        val originalHistory = Files.readAllBytes(history)
-
-        val failing = createService(root, currentReference)
-        val result = failing.approve("es", scope)
-
-        if (Files.isRegularFile(history)) {
-            assertArrayEquals(originalHistory, Files.readAllBytes(history))
-        } else {
-            assertTrue(Files.isDirectory(history))
-        }
-        return result
+        return currentReference
     }
 
     private fun Map<String, String>.toReferenceTemplates(): Map<String, ReferenceTemplate> =

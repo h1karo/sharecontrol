@@ -16,10 +16,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
-import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
-import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import ru.h1karo.sharecontrol.updates.UpdateSettings
 import java.nio.file.Files

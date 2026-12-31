@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.maintenance
 
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -10,6 +10,9 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import ru.h1karo.sharecontrol.messages.ReferenceTemplate
+import ru.h1karo.sharecontrol.messages.argumentNames
+import ru.h1karo.sharecontrol.messages.files.publishLocaleFile
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -351,6 +354,33 @@ internal class LocaleMaintenanceTest {
 
         assertEquals("owner data", Files.readString(blocked))
         assertArrayEquals(before, Files.readAllBytes(history))
+    }
+
+    @Test
+    fun readableInvalidTranslationRemainsReviewableButCannotBeApproved() {
+        start("base.changed" to "Before")
+        install("es", "base.changed=Hola {wrong}")
+        val current = start("base.changed" to "After {user}")
+
+        val lines = current.check("es")
+        assertEquals(listOf("invalid-entry", "review"), lines.map { it.key })
+        assertEquals("Hola {wrong}", lines.last().arguments["value"])
+        val approval = current.approve("es", LocaleApprovalScope.Key("base.changed"))
+        assertEquals("0", approval.last().arguments["count"])
+        assertEquals(lines, current.check("es"))
+    }
+
+    @Test
+    fun startedReferenceRetainsTemplatesFromConstruction() {
+        val original = ReferenceTemplate("Original", emptySet())
+        val templates = mutableMapOf("base.key" to original)
+        val maintenance = LocaleMaintenance(root, templates)
+        templates.clear()
+        maintenance.recordStartedReference()
+        install("es", "base.key=Hola")
+
+        val updated = start("base.key" to "Changed")
+        assertEquals("Original", updated.check("es").single().arguments["old"])
     }
 
     private fun start(vararg references: Pair<String, String>): LocaleMaintenance {

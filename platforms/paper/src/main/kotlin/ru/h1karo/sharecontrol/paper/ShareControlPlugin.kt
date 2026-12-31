@@ -7,7 +7,7 @@ import com.google.inject.Guice
 import com.google.inject.Module
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.CommandsModule
-import ru.h1karo.sharecontrol.messages.MessagesModule
+import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.access.AccessModule
 import ru.h1karo.sharecontrol.paper.blocks.BlockOriginModule
 import ru.h1karo.sharecontrol.paper.command.BaseCommandsModule

@@ -1,27 +1,15 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.catalog.properties
 
+import ru.h1karo.sharecontrol.messages.files.readRegularLocaleFile
 import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
-import java.util.HexFormat
 import java.util.Properties
-
-internal data class CatalogEntry(
-    val key: String?,
-    val value: String?,
-    val problem: String?,
-    val start: Int,
-    val end: Int,
-)
-
-/** A duplicate still has independently readable values and parse errors. */
-internal fun List<CatalogEntry>.translationProblems(template: ReferenceTemplate?): List<String> =
-    mapNotNull { entry -> entry.problem ?: template?.problem(checkNotNull(entry.value)) }.distinct()
 
 /** Physical source and logical entries. A byte-mapped source preserves undecodable bytes at their original offsets. */
 internal data class CatalogDocument(
@@ -77,14 +65,14 @@ private fun parseInstalledCatalog(
     var logicalLength = 0
     val lines = PHYSICAL_LINE.findAll(source).takeWhile { it.value.isNotEmpty() }
     for (match in lines) {
-        val line = match.value.trimEnd('\r', '\n').trimStart(' ', '\t', '\u000c')
+        val line = match.propertyContent()
         if (logicalLength == 0 && (line.isEmpty() || line.isComment())) {
             entryStart = null
             continue
         }
 
         val start = entryStart ?: match.range.first
-        if (line.takeLastWhile { it == '\\' }.length % 2 == 1) {
+        if (line.continuesProperty()) {
             entryStart = start
             logicalLength += line.length - 1
         } else {
@@ -97,8 +85,12 @@ private fun parseInstalledCatalog(
     val hasUnterminatedContinuation = entryStart != null
     entryStart?.let { parseEntry(source, it, source.length, byteMapped)?.let(entries::add) }
     val newline = LINE_ENDING.find(source)?.value ?: "\n"
-    return CatalogDocument(source, entries, newline, byteMapped, hasUnterminatedContinuation)
+    return CatalogDocument(source, entries.toList(), newline, byteMapped, hasUnterminatedContinuation)
 }
+
+private fun MatchResult.propertyContent(): String = value.trimEnd('\r', '\n').trimStart(' ', '\t', '\u000c')
+
+internal fun String.continuesProperty(): Boolean = takeLastWhile { it == '\\' }.length % 2 == 1
 
 private fun parseEntry(
     source: String,
@@ -154,40 +146,3 @@ private fun parseProperty(
         }
     }
 }
-
-internal fun catalogProperty(
-    key: String,
-    value: String,
-): String = "${escapeProperty(key, key = true)}=${escapeProperty(value, key = false)}"
-
-private val PROPERTY_ESCAPES =
-    mapOf('\\' to "\\\\", '\t' to "\\t", '\n' to "\\n", '\r' to "\\r", '\u000c' to "\\f")
-private val PROPERTY_HEX = HexFormat.of()
-
-private fun escapeProperty(
-    text: String,
-    key: Boolean,
-): String =
-    buildString {
-        for ((index, char) in text.withIndex()) {
-            when {
-                char in PROPERTY_ESCAPES -> {
-                    append(PROPERTY_ESCAPES.getValue(char))
-                }
-
-                char.isISOControl() || char.isSurrogate() -> {
-                    append("\\u").append(PROPERTY_HEX.toHexDigits(char))
-                }
-
-                else -> {
-                    val leadingSpace = index == 0 && char == ' '
-                    val keySeparator = key && char in " =:#!"
-                    if (leadingSpace || keySeparator) {
-                        append('\\')
-                    }
-
-                    append(char)
-                }
-            }
-        }
-    }

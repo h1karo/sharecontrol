@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.files
 
 import java.io.IOException
 import java.nio.channels.FileChannel
@@ -49,6 +49,20 @@ internal fun publishLocaleFile(
 ) {
     Files.createDirectories(path.parent)
     val staged = Files.createTempFile(path.parent, ".sharecontrol-", ".tmp")
+    val publication = runCatching { publishStaged(path, original, staged, writeStaged) }
+    // A completed publication stays successful even if its temporary link cannot be removed.
+    runCatching { Files.deleteIfExists(staged) }.onFailure { cleanup ->
+        publication.exceptionOrNull()?.addSuppressed(cleanup)
+    }
+    publication.getOrThrow()
+}
+
+private fun publishStaged(
+    path: Path,
+    original: ByteArray?,
+    staged: Path,
+    writeStaged: (Path) -> Unit,
+) {
     try {
         if (original != null) {
             requireRegularLocaleFile(path)
@@ -69,7 +83,5 @@ internal fun publishLocaleFile(
         }
     } catch (failure: UnsupportedOperationException) {
         throw IOException("The filesystem does not support atomic publication", failure)
-    } finally {
-        runCatching { Files.deleteIfExists(staged) }
     }
 }

@@ -19,7 +19,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.command.CommandAuthorizer;
 import ru.h1karo.sharecontrol.command.RootCommand;
 import ru.h1karo.sharecontrol.messages.LocaleSettings;
-import ru.h1karo.sharecontrol.messages.MessageCatalogStore;
+import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.paper.PaperRootCommand;
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;

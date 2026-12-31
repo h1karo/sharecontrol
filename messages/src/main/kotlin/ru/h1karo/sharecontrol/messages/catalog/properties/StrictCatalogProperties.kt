@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.catalog.properties
 
 import java.io.IOException
 import java.io.InputStream
@@ -19,7 +19,7 @@ internal fun readCatalogProperties(
     val properties = DuplicateCheckingProperties(path)
     try {
         properties.load(StringReader(source))
-    } catch (failure: DuplicateCatalogKeyException) {
+    } catch (failure: DuplicateCheckingProperties.DuplicateKey) {
         throw failure
     } catch (failure: IllegalArgumentException) {
         val location = malformedKey(source)?.let { " key '$it'" }.orEmpty()
@@ -73,7 +73,7 @@ private fun logicalEntries(source: String): Sequence<String> =
             }
 
             entry.append(trimmed)
-            if (trimmed.takeLastWhile { it == '\\' }.length % 2 == 1) {
+            if (trimmed.continuesProperty()) {
                 entry.setLength(entry.length - 1)
             } else {
                 yield(entry.toString())
@@ -115,16 +115,16 @@ private class DuplicateCheckingProperties(
         value: Any,
     ): Any? {
         if (containsKey(key)) {
-            throw DuplicateCatalogKeyException("Catalog '$path' contains duplicate key '$key'")
+            throw DuplicateKey("Catalog '$path' contains duplicate key '$key'")
         }
 
         return super.put(key, value)
     }
-}
 
-private class DuplicateCatalogKeyException(
-    message: String,
-) : IllegalArgumentException(message)
+    class DuplicateKey(
+        message: String,
+    ) : IllegalArgumentException(message)
+}
 
 private fun propertyKey(entry: String): String {
     var escaped = false

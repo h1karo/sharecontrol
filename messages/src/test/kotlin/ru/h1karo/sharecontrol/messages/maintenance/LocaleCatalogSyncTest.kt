@@ -1,13 +1,18 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.messages
+package ru.h1karo.sharecontrol.messages.maintenance
 
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import ru.h1karo.sharecontrol.messages.ReferenceTemplate
+import ru.h1karo.sharecontrol.messages.catalog.properties.parseInstalledCatalog
+import ru.h1karo.sharecontrol.messages.catalog.properties.readInstalledCatalog
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleCatalogSync.awaitingTranslations
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleCatalogSync.syncCatalog
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
