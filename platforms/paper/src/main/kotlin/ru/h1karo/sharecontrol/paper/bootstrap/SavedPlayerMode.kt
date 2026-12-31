@@ -3,12 +3,11 @@
 
 package ru.h1karo.sharecontrol.paper.bootstrap
 
-import net.kyori.adventure.nbt.BinaryTagIO
 import net.kyori.adventure.nbt.IntBinaryTag
 import org.bukkit.GameMode
+import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles
+import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles.Save
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.util.UUID
 
@@ -17,7 +16,7 @@ internal class SavedPlayerMode(
     levelDirectory: Path,
     private val onlineMode: Boolean,
 ) {
-    private val playerDirectory = levelDirectory.resolve("players/data")
+    private val files = PlayerFiles { levelDirectory }
 
     /**
      * A missing file means a new player. An unrecognizable or unreadable save prevents recovery admission.
@@ -29,9 +28,9 @@ internal class SavedPlayerMode(
     ): SavedMode? {
         val offlineId = if (onlineMode) UUID.nameUUIDFromBytes("OfflinePlayer:$name".toByteArray()) else null
 
-        return SAVE_SUFFIXES.firstNotNullOfOrNull { suffix ->
-            readFile(id, suffix, isOfflineFallback = false)
-                ?: offlineId?.let { readFile(it, suffix, isOfflineFallback = true) }
+        return listOf(Save.PRIMARY, Save.BACKUP).firstNotNullOfOrNull { save ->
+            readFile(id, save, isOfflineFallback = false)
+                ?: offlineId?.let { readFile(it, save, isOfflineFallback = true) }
         }
     }
 
@@ -40,34 +39,19 @@ internal class SavedPlayerMode(
         val isOfflineFallback: Boolean,
     )
 
-    @Suppress("TooGenericExceptionCaught")
     private fun readFile(
         id: UUID,
-        suffix: String,
+        save: Save,
         isOfflineFallback: Boolean,
     ): SavedMode? {
-        val input =
-            try {
-                Files.newInputStream(playerDirectory.resolve("$id$suffix"))
-            } catch (_: NoSuchFileException) {
-                return null
-            }
-
-        val tag =
-            try {
-                input.use { NBT_READER.read(it, BinaryTagIO.Compression.GZIP) }
-            } catch (failure: RuntimeException) {
-                // Malformed NBT structures can fail validation with an unchecked exception.
-                throw IOException("Cannot read player data in $id$suffix", failure)
-            }
-
+        val tag = files.find(id, save) ?: return null
         val mode =
             when ((tag.get("playerGameType") as? IntBinaryTag)?.value()) {
                 SURVIVAL_ID -> GameMode.SURVIVAL
                 CREATIVE_ID -> GameMode.CREATIVE
                 ADVENTURE_ID -> GameMode.ADVENTURE
                 SPECTATOR_ID -> GameMode.SPECTATOR
-                else -> throw IOException("Unrecognized playerGameType in $id$suffix")
+                else -> throw IOException("Unrecognized playerGameType in $id${save.suffix}")
             }
         return SavedMode(mode, isOfflineFallback)
     }
@@ -77,7 +61,5 @@ internal class SavedPlayerMode(
         const val CREATIVE_ID = 1
         const val ADVENTURE_ID = 2
         const val SPECTATOR_ID = 3
-        val SAVE_SUFFIXES = listOf(".dat", ".dat_old")
-        val NBT_READER = BinaryTagIO.reader(16L * 1024 * 1024)
     }
 }

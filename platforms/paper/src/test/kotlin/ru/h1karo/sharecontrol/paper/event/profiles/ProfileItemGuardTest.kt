@@ -3,6 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.event.profiles
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent
 import io.papermc.paper.event.player.PlayerPickBlockEvent
 import io.papermc.paper.event.player.PlayerPickEntityEvent
 import org.bukkit.GameMode
@@ -14,12 +15,12 @@ import org.bukkit.entity.AbstractArrow
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Item
 import org.bukkit.entity.Player
+import org.bukkit.event.Cancellable
 import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
-import org.bukkit.event.enchantment.EnchantItemEvent
 import org.bukkit.event.entity.EntityPickupItemEvent
 import org.bukkit.event.inventory.TradeSelectEvent
 import org.bukkit.event.player.PlayerDropItemEvent
@@ -28,7 +29,6 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerPickupArrowEvent
 import org.bukkit.event.player.PlayerTakeLecternBookEvent
-import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.LecternInventory
 import org.bukkit.inventory.meta.BookMeta
@@ -38,7 +38,6 @@ import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.RegisteredListener
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
@@ -75,40 +74,19 @@ internal class ProfileItemGuardTest {
     }
 
     @Test
-    fun enchantingVetoOnlyChangesCancellation() {
+    fun itemVetoCancelsPendingAndRestrictedCreativeButAllowsReadyProfiles() {
         val pending = player(GameMode.SURVIVAL)
         val restrictedCreative = player(GameMode.CREATIVE)
         val ready = player(GameMode.SURVIVAL)
-        val item = object : ItemStack() {}
-        val cost = 1
+        val guard = ProfileActionGuard(profilesWithPending(pending), profileSettings())
 
-        TestProfileEvents().use { events ->
-            events.register(ProfileItemGuard(ProfileActionGuard(profilesWithPending(pending), profileSettings())))
-            val cancellations =
-                listOf(pending, restrictedCreative, ready).map { player ->
-                    val event = enchantmentRequest(player, item, cost)
-                    events.dispatch(event)
-
-                    assertSame(item, event.item)
-                    assertEquals(cost, event.expLevelCost)
-                    assertTrue(event.enchantsToAdd.isEmpty())
-                    event.isCancelled
-                }
-
-            assertEquals(listOf(true, true, false), cancellations)
-        }
-    }
-
-    @Suppress("NULL_FOR_NONNULL_TYPE")
-    private fun enchantmentRequest(
-        player: Player,
-        item: ItemStack,
-        cost: Int,
-    ): EnchantItemEvent {
-        val view = proxy(InventoryView::class.java) { error("Unexpected enchantment view call: $it") }
-        val table = proxy(Block::class.java) { error("Unexpected enchantment table call: $it") }
-        // The guard does not read the hint, which would require Paper's enchantment registry.
-        return EnchantItemEvent(player, view, table, item, cost, emptyMap(), null, cost, 0)
+        val cancellations =
+            listOf(pending, restrictedCreative, ready).map { actor ->
+                val request = PlayerItemHeldEvent(actor, 0, 1)
+                guard.veto(actor, request)
+                request.isCancelled
+            }
+        assertEquals(listOf(true, true, false), cancellations)
     }
 
     @Test
@@ -133,112 +111,70 @@ internal class ProfileItemGuardTest {
 
     @Test
     fun blocksArrowPickupDuringAPlayableProfileTransition() {
-        val pending = player(GameMode.SURVIVAL)
-        val ready = player(GameMode.SURVIVAL)
-        val settings = profileSettings()
-        val profiles =
-            ProfileAccess { id ->
-                val blocked = id == pending.uniqueId
-                ProfileState(GameMode.SURVIVAL.playerMode(), usableProfile = !blocked, pendingOrQuarantined = blocked)
-            }
         val item = proxy(Item::class.java) { error("Unexpected pickup item call: $it") }
         val arrow = proxy(AbstractArrow::class.java) { error("Unexpected arrow call: $it") }
-
-        var cancellationReachedTheLaterHandler = false
-        val laterHandler =
-            object : Listener {
-                @EventHandler(priority = EventPriority.HIGHEST)
-                fun reopenPickup(event: PlayerPickupArrowEvent) {
-                    if (event.player.uniqueId == pending.uniqueId) {
-                        cancellationReachedTheLaterHandler = event.isCancelled
-                    }
-
-                    event.isCancelled = false
-                }
-            }
-
-        TestProfileEvents().use { events ->
-            events.register(ProfileItemGuard(ProfileActionGuard(profiles, settings)))
-            events.register(laterHandler)
-            val blockedPickup = PlayerPickupArrowEvent(pending, item, arrow)
-            val allowedPickup = PlayerPickupArrowEvent(ready, item, arrow)
-            events.dispatch(blockedPickup)
-            events.dispatch(allowedPickup)
-
-            assertTrue(cancellationReachedTheLaterHandler)
-            assertTrue(
-                blockedPickup.isCancelled,
-                "the final guard restores cancellation after another HIGHEST listener",
-            )
-            assertFalse(allowedPickup.isCancelled)
-        }
+        verifyFinalVeto { PlayerPickupArrowEvent(it, item, arrow) }
     }
 
     @Test
     fun restoresDropVetoAfterALaterHighestListenerClearsCancellation() {
-        val pending = player(GameMode.SURVIVAL)
-        val ready = player(GameMode.SURVIVAL)
-        val profiles = profilesWithPending(pending)
-        val settings = profileSettings()
         val item = proxy(Item::class.java) { error("Unexpected item call: $it") }
-        var cancellationReachedTheLaterHandler = false
-        val laterHandler =
-            object : Listener {
-                @EventHandler(priority = EventPriority.HIGHEST)
-                fun reopenDrop(event: PlayerDropItemEvent) {
-                    if (event.player.uniqueId == pending.uniqueId) {
-                        cancellationReachedTheLaterHandler = event.isCancelled
-                        event.isCancelled = false
-                    }
-                }
-            }
-
-        TestProfileEvents().use { events ->
-            events.register(ProfileItemGuard(ProfileActionGuard(profiles, settings)))
-            events.register(laterHandler)
-            val blockedDrop = PlayerDropItemEvent(pending, item)
-            val allowedDrop = PlayerDropItemEvent(ready, item)
-
-            events.dispatch(blockedDrop)
-            events.dispatch(allowedDrop)
-
-            assertTrue(cancellationReachedTheLaterHandler)
-            assertTrue(blockedDrop.isCancelled)
-            assertFalse(allowedDrop.isCancelled)
-        }
+        verifyFinalVeto { PlayerDropItemEvent(it, item) }
     }
 
     @Test
     fun restoresPickupVetoAfterALaterHighestListenerClearsCancellation() {
+        val item = proxy(Item::class.java) { error("Unexpected item call: $it") }
+        verifyFinalVeto { EntityPickupItemEvent(it, item, 0) }
+    }
+
+    private fun <T> verifyFinalVeto(request: (Player) -> T) where T : Event, T : Cancellable {
         val pending = player(GameMode.SURVIVAL)
         val ready = player(GameMode.SURVIVAL)
-        val profiles = profilesWithPending(pending)
-        val settings = profileSettings()
-        val item = proxy(Item::class.java) { error("Unexpected item call: $it") }
-        var cancellationReachedTheLaterHandler = false
-        val laterHandler =
-            object : Listener {
-                @EventHandler(priority = EventPriority.HIGHEST)
-                fun reopenPickup(event: EntityPickupItemEvent) {
-                    if (event.entity.uniqueId == pending.uniqueId) {
-                        cancellationReachedTheLaterHandler = event.isCancelled
-                        event.isCancelled = false
-                    }
-                }
+        val laterHandler = ReopenAction(pending)
+        TestProfileEvents().use { events ->
+            events.register(ProfileItemGuard(ProfileActionGuard(profilesWithPending(pending), profileSettings())))
+            events.register(laterHandler)
+            val blocked = request(pending)
+            val allowed = request(ready)
+            events.dispatch(blocked)
+            events.dispatch(allowed)
+
+            assertTrue(laterHandler.sawCancellation)
+            assertTrue(blocked.isCancelled)
+            assertFalse(allowed.isCancelled)
+        }
+    }
+
+    private class ReopenAction(
+        private val pending: Player,
+    ) : Listener {
+        var sawCancellation = false
+            private set
+
+        @EventHandler(priority = EventPriority.HIGHEST)
+        fun reopenArrow(event: PlayerPickupArrowEvent) {
+            if (event.player.uniqueId == pending.uniqueId) {
+                sawCancellation = event.isCancelled
             }
 
-        TestProfileEvents().use { events ->
-            events.register(ProfileItemGuard(ProfileActionGuard(profiles, settings)))
-            events.register(laterHandler)
-            val blockedPickup = EntityPickupItemEvent(pending, item, 0)
-            val allowedPickup = EntityPickupItemEvent(ready, item, 0)
+            event.isCancelled = false
+        }
 
-            events.dispatch(blockedPickup)
-            events.dispatch(allowedPickup)
+        @EventHandler(priority = EventPriority.HIGHEST)
+        fun reopenDrop(event: PlayerDropItemEvent) = reopen(event.player, event)
 
-            assertTrue(cancellationReachedTheLaterHandler)
-            assertTrue(blockedPickup.isCancelled)
-            assertFalse(allowedPickup.isCancelled)
+        @EventHandler(priority = EventPriority.HIGHEST)
+        fun reopenPickup(event: EntityPickupItemEvent) = reopen(event.entity, event)
+
+        private fun reopen(
+            actor: Entity,
+            event: Cancellable,
+        ) {
+            if (actor.uniqueId == pending.uniqueId) {
+                sawCancellation = event.isCancelled
+                event.isCancelled = false
+            }
         }
     }
 
@@ -396,8 +332,32 @@ internal class ProfileItemGuardTest {
                 )
         }
 
-    private fun player(mode: GameMode): Player {
-        val id = UUID.randomUUID()
+    @Test
+    fun reservationsAndConflictsEndAtTickOrShutdownAndStayWithTheOriginalSession() {
+        val uses = ProfileInventoryUses()
+        val original = player(GameMode.SURVIVAL)
+        val replacement = player(GameMode.SURVIVAL, original.uniqueId)
+        uses.beginPlacement(original)
+        assertTrue(original in uses)
+        assertFalse(uses.placementConflicted(original))
+        assertFalse(uses.recordSwitchConflictIfReserved(replacement))
+        assertTrue(uses.recordSwitchConflictIfReserved(original))
+        assertTrue(uses.placementConflicted(original))
+        uses.onTickEnd(ServerTickEndEvent(1, 0.0, 0))
+        assertFalse(original in uses)
+        assertFalse(uses.placementConflicted(original))
+
+        uses.begin(replacement)
+        assertTrue(uses.recordSwitchConflictIfReserved(replacement))
+        uses.clear()
+        assertFalse(replacement in uses)
+        assertFalse(uses.placementConflicted(replacement))
+    }
+
+    private fun player(
+        mode: GameMode,
+        id: UUID = UUID.randomUUID(),
+    ): Player {
         val world =
             proxy(World::class.java) {
                 check(it == "getName") { "Unexpected world call: $it" }

@@ -3,23 +3,29 @@
 package qualification;
 
 import org.bukkit.*;
-import org.bukkit.entity.*;
-import org.bukkit.event.*;
-import org.bukkit.event.player.*;
-import org.bukkit.event.block.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.entity.*;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.event.enchantment.EnchantItemEvent;
+import org.bukkit.event.*;
+import org.bukkit.event.block.*;
+import org.bukkit.event.player.*;
 import org.bukkit.inventory.*;
 import org.bukkit.persistence.*;
 import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.core.context.PlayerMode;
 import ru.h1karo.sharecontrol.core.profiles.*;
+import ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot;
 import ru.h1karo.sharecontrol.paper.event.profiles.LiveProfile;
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard;
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileItemGuard;
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerProfileCodec;
-import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerProfiles;
-import java.util.*;
+import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.function.Consumer;
 
 public final class ProfileProbe extends JavaPlugin implements Listener {
     private final String phase = System.getProperty("profile.phase");
@@ -86,6 +92,7 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         check(!p.hasPermission("sharecontrol.mode.creative") &&
             !p.hasPermission("sharecontrol.mode.survival") && p.hasPermission("sharecontrol.mode.adventure"),
             "fallback uses personal permissions");
+        checkEnchant(p, true, Bukkit.getPluginManager()::callEvent, "live pending");
         pendingBreak(p);
         check(p.teleport(admissionWorld.getSpawnLocation()), "world changed during admission");
         check(p.getWorld() == admissionWorld && p.getGameMode() == GameMode.CREATIVE,
@@ -93,6 +100,26 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         pendingBreak(p);
         changedDuringAdmission = true;
         getLogger().info("PROFILE INPUT pending actions denied before and after world change");
+    }
+
+    // Isolate each reason with server registry values, even when live admission would force a switch.
+    private void checkEnchantGuard(Player player, PlayerMode mode, boolean pending) {
+        check(player.getGameMode().name().equals(mode.name()), "enchant player mode");
+        var profile = new ProfileState(mode, !pending, pending);
+        var actions = new ProfileActionGuard(id -> profile, () -> PluginSettingsSnapshot.Companion.recovery());
+        var listener = new ProfileItemGuard(actions);
+        checkEnchant(player, true, listener::onEnchant, pending ? "pending Survival" : "restricted Creative");
+    }
+
+    private void checkEnchant(Player player, boolean blocked, Consumer<EnchantItemEvent> dispatch, String scenario) {
+        var item = ItemStack.of(Material.DIAMOND_PICKAXE);
+        var hint = Enchantment.EFFICIENCY;
+        var event = new EnchantItemEvent(player, player.getOpenInventory(), player.getLocation().getBlock(),
+            item, 1, new HashMap<>(), hint, 1, 0);
+        dispatch.accept(event);
+        check(event.isCancelled() == blocked && event.getItem() == item && event.getExpLevelCost() == 1 &&
+            event.getEnchantsToAdd().isEmpty() && event.getEnchantmentHint() == hint, "enchant veto only");
+        getLogger().info("PROFILE INPUT enchant cancelled=" + blocked + " " + scenario);
     }
 
     private void pendingBreak(Player p) {
@@ -126,6 +153,8 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         switch (phase) {
             case "first" -> {
                 check(p.getGameMode() == GameMode.SURVIVAL, "personal denial falls back to Survival");
+                checkEnchant(p, false, Bukkit.getPluginManager()::callEvent, "live ready Survival");
+                checkEnchantGuard(p, PlayerMode.SURVIVAL, true);
                 empty(p);
                 p.addAttachment(this, "sharecontrol.mode.creative", true);
                 prepare(p, false);
@@ -149,6 +178,7 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
             }
             case "target" -> {
                 check(p.getGameMode() == GameMode.CREATIVE, "prepared target mode restored");
+                checkEnchantGuard(p, PlayerMode.CREATIVE, false);
                 original(p);
                 check(record(p).getTransition() == null, "target journal cleared");
                 p.setGameMode(GameMode.SURVIVAL);
@@ -239,7 +269,8 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         p.saveData();
         var key = new NamespacedKey(share, "player_profiles");
         var bytes = p.getPersistentDataContainer().get(key, PersistentDataType.BYTE_ARRAY);
-        check(new SavedPlayerProfiles(Bukkit.getServer().getLevelDirectory()).contains(p.getUniqueId(), key, bytes),
+        var files = new PlayerFiles(() -> Bukkit.getServer().getLevelDirectory());
+        check(files.readPrimary(p.getUniqueId()).contains(key, bytes),
             "checkpoint confirmed in primary player file");
     }
 

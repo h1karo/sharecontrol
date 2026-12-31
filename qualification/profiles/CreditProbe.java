@@ -29,7 +29,7 @@ public final class CreditProbe extends JavaPlugin {
     private final String stage = System.getProperty("probe.stage");
     private PersistentDataContainer data;
     private Path file;
-    private boolean online = true, blocked, failedSave;
+    private boolean online = true, blocked, failedSave, corruptCredit;
     private long dataReads;
     private PlayerMode mode = PlayerMode.SURVIVAL;
     private Player player;
@@ -109,12 +109,16 @@ public final class CreditProbe extends JavaPlugin {
               case "getTotalExperience" -> 59;
               case "clearActiveItem" -> null;
               case "getActivePotionEffects" -> List.of(new PotionEffect(PotionEffectType.SPEED,120,1));
-              case "saveData" -> { if (!failedSave) save(); yield null; }
+              case "saveData" -> {
+                  if (corruptCredit) Files.write(file, new byte[0]);
+                  else if (!failedSave) save();
+                  yield null;
+              }
               default -> throw new AssertionError(m);
           });
         ProfileAccess access = id -> new ProfileState(mode,!blocked,blocked);
         ProfileActionGuard guard = new ProfileActionGuard(access, () -> ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot.Companion.recovery());
-        refunds = new BedRefunds(sc,access,guard,id -> online && id.equals(owner) ? player : null);
+        refunds = BedRefunds.Companion.load(sc,access,guard,id -> online && id.equals(owner) ? player : null);
     }
 
     private PendingBedRefund debt(int id) {
@@ -196,6 +200,8 @@ public final class CreditProbe extends JavaPlugin {
         tick();
         check(count()==0,"quarantined");
         blocked=false;
+        checkPrimaryRequired();
+        checkDiagnosticAfterRollback();
         failedSave=true;
         tick();
         check(count()==0,"failed credit checkpoint reverted");
@@ -208,6 +214,55 @@ public final class CreditProbe extends JavaPlugin {
         long readsAfterSuspension = dataReads;
         for (int i=0; i<1000; i++) tick();
         check(dataReads==readsAfterSuspension,"no repeated player PDC reads for suspended refunds");
+    }
+
+    private void checkPrimaryRequired() throws Exception {
+        Path backup = file.resolveSibling(owner + ".dat_old");
+        byte[] original = Files.readAllBytes(file);
+        Files.move(file, backup);
+        try {
+            tick();
+            check(count() == 0 && Files.notExists(file), "backup alone cannot authorize credit");
+            Files.writeString(file, "broken");
+            tick();
+            check(count() == 0 && Files.readString(file).equals("broken"), "failed primary cannot authorize credit");
+            check(Arrays.equals(original, Files.readAllBytes(backup)), "backup preserved");
+        } finally {
+            Files.move(backup, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+        // Two failed checks suspend delivery until login. Reopen retries without paying yet.
+        blocked = true;
+        join();
+        blocked = false;
+    }
+
+    private void checkDiagnosticAfterRollback() throws Exception {
+        byte[] original = Files.readAllBytes(file);
+        var observations = new ArrayList<Boolean>();
+        var handler = new java.util.logging.Handler() {
+            public void publish(java.util.logging.LogRecord record) {
+                if (record.getThrown() instanceof java.io.IOException) {
+                    boolean receipt = data.getKeys().stream().anyMatch(k -> k.getKey().startsWith("bed_refund_receipt_"));
+                    observations.add(count() == 0 && !receipt);
+                }
+            }
+            public void flush() {}
+            public void close() {}
+        };
+        sc.getLogger().addHandler(handler);
+        try {
+            corruptCredit = true;
+            tick();
+            check(Files.size(file) == 0, "credit save interrupted after slot mutation");
+            check(!observations.isEmpty() && !observations.contains(false), "logger sees restored slot and receipt");
+        } finally {
+            sc.getLogger().removeHandler(handler);
+            corruptCredit = false;
+            Files.write(file, original);
+        }
+        blocked = true;
+        join();
+        blocked = false;
     }
 
     private void reload() throws Exception {

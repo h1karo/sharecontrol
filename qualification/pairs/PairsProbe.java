@@ -63,12 +63,7 @@ public final class PairsProbe extends JavaPlugin {
             getLogger().info("PAIRS INPUT " + player.getName() + " SPECTATOR empty");
             return;
         }
-        var box = ItemStack.of(Material.SHULKER_BOX);
-        var meta = (BlockStateMeta) box.getItemMeta();
-        var state = (ShulkerBox) meta.getBlockState();
-        state.getInventory().setItem(4, ItemStack.of(Material.AMETHYST_SHARD, id + 3));
-        meta.setBlockState(state);
-        box.setItemMeta(meta);
+        var box = nestedBox(id);
         var hand = ItemStack.of(Material.DIAMOND, id + 1);
         var off = ItemStack.of(Material.ARROW, id + 2);
         var helmet = ItemStack.of(id < 4 ? Material.IRON_HELMET : Material.GOLDEN_HELMET);
@@ -85,12 +80,24 @@ public final class PairsProbe extends JavaPlugin {
             player.setTotalExperience(100 + id);
         }
         long occupied = Arrays.stream(inv.getContents()).filter(item -> item != null && !item.isEmpty()).count();
-        need(occupied == 4 && inv.getItem(18) == null && hand.equals(inv.getItem(id)) &&
-            box.equals(inv.getItem(19)) && helmet.equals(inv.getHelmet()) && off.equals(inv.getItemInOffHand()) &&
-            inv.getHeldItemSlot() == id && player.getLevel() == 8 + id && player.getExp() == 0.25f &&
-            player.getTotalExperience() == 100 + id, "profile mismatch " + id);
+        need(occupied == 4 && inv.getItem(18) == null, "occupied slots " + id);
+        need(hand.equals(inv.getItem(id)) && inv.getHeldItemSlot() == id, "selected stack " + id);
+        need(box.equals(inv.getItem(19)), "nested inventory " + id);
+        need(helmet.equals(inv.getHelmet()) && off.equals(inv.getItemInOffHand()), "equipment " + id);
+        need(player.getLevel() == 8 + id && player.getExp() == 0.25f &&
+            player.getTotalExperience() == 100 + id, "experience " + id);
         getLogger().info("PAIRS INPUT " + player.getName() + " " + player.getGameMode() +
             " slot=" + id + " xp=" + player.getTotalExperience() + " nested=" + (id + 3) + " fill=" + fill);
+    }
+
+    private ItemStack nestedBox(int id) {
+        var box = ItemStack.of(Material.SHULKER_BOX);
+        var meta = (BlockStateMeta) box.getItemMeta();
+        var state = (ShulkerBox) meta.getBlockState();
+        state.getInventory().setItem(4, ItemStack.of(Material.AMETHYST_SHARD, id + 3));
+        meta.setBlockState(state);
+        box.setItemMeta(meta);
+        return box;
     }
 
     private void later(Runnable task) {

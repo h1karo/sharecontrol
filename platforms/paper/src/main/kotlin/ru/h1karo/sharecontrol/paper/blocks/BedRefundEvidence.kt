@@ -7,15 +7,14 @@ import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerProfiles
 import java.util.UUID
 import java.util.logging.Level
 
 /** The debit record checkpoints with the inventory. Only a separate rollback record makes it payable. */
 internal class BedRefundEvidence(
     private val plugin: JavaPlugin,
+    private val saves: BedRefundSaves,
 ) {
-    private val saved = SavedPlayerProfiles(plugin.server.levelDirectory)
     private val debitPrefix = NamespacedKey(plugin, "bed_refund_debit_")
     private val duePrefix = NamespacedKey(plugin, "bed_refund_due_")
 
@@ -42,17 +41,21 @@ internal class BedRefundEvidence(
 
         data.set(due, PersistentDataType.BYTE_ARRAY, bytes)
         val expected = mapOf(debit to bytes, due to bytes)
-        if (!saved.containsAll(player.uniqueId, expected)) {
+        val before = saves.read(player.uniqueId)
+        if (!before.containsAll(expected)) {
             player.saveData()
         }
 
-        return saved.containsAll(player.uniqueId, expected)
+        return saves.read(player.uniqueId).containsAll(expected)
     }
 
-    fun hasSavedDebit(refund: PendingBedRefund): Boolean =
-        saved.contains(refund.playerId, debitKey(refund.id), BedRefundRecordCodec.encode(refund))
+    fun verifySavedDebit(refund: PendingBedRefund): Boolean {
+        val key = debitKey(refund.id)
+        val bytes = BedRefundRecordCodec.encode(refund)
+        return saves.read(refund.playerId).contains(key, bytes)
+    }
 
-    fun confirmsDebit(
+    fun verifyDebit(
         player: Player,
         refund: PendingBedRefund,
         externalRollback: Boolean,
@@ -69,7 +72,7 @@ internal class BedRefundEvidence(
         val externalOnly = externalRollback && !data.has(due)
         val expected = if (externalOnly) mapOf(debit to bytes) else mapOf(debit to bytes, due to bytes)
         val matches = expected.all { (key, value) -> player.hasEvidence(key, value) }
-        return matches && saved.containsAll(player.uniqueId, expected)
+        return if (matches) saves.read(player.uniqueId).containsAll(expected) else false
     }
 
     fun reconcilePlacements(
@@ -100,7 +103,7 @@ internal class BedRefundEvidence(
             }
 
             if (store.confirmsPlacement(id, bytes)) {
-                saved.retireDebit(player, key, bytes)
+                saves.retireDebit(player, key, bytes)
                 store.retirePlacement(id)
             } else {
                 plugin.logger.warning("Unmatched bed debit $id for ${player.uniqueId}. Check the placement outcome.")
@@ -146,29 +149,13 @@ internal class BedRefundEvidence(
     private fun dueKey(id: UUID): NamespacedKey = NamespacedKey(plugin, "${duePrefix.key}$id")
 }
 
-// Keep the world confirmation until the primary player file no longer contains the debit.
-private fun SavedPlayerProfiles.retireDebit(
-    player: Player,
-    key: NamespacedKey,
-    bytes: ByteArray,
-) {
-    val data = player.persistentDataContainer
-    data.remove(key)
-    var confirmed = false
-    try {
-        player.saveData()
-        confirmed = readMarker(player.uniqueId, key) == SavedPlayerProfiles.SavedMarker.Missing
-        check(confirmed) { "Cannot confirm retirement of a completed placement" }
-    } finally {
-        if (!confirmed && !data.has(key)) {
-            data.set(key, PersistentDataType.BYTE_ARRAY, bytes)
-        }
-    }
-}
-
 private fun Player.hasEvidence(
     key: NamespacedKey,
     bytes: ByteArray,
-): Boolean =
-    persistentDataContainer.has(key, PersistentDataType.BYTE_ARRAY) &&
-        persistentDataContainer.get(key, PersistentDataType.BYTE_ARRAY)?.contentEquals(bytes) == true
+): Boolean {
+    if (!persistentDataContainer.has(key, PersistentDataType.BYTE_ARRAY)) {
+        return false
+    }
+
+    return persistentDataContainer.get(key, PersistentDataType.BYTE_ARRAY)?.contentEquals(bytes) == true
+}

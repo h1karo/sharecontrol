@@ -11,11 +11,11 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Endpoint
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
-import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferGrant
+import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
@@ -37,14 +37,14 @@ internal class TransferAccessTest {
                 world = world("another")
                 true
             }
-        assertEquals(TransferDecision.DENY, travel.decide(player, click))
+        assertEquals(Decision.DENY, travel.decide(player, click))
 
         val switching =
             access { _, _ ->
                 state = ready.copy(pendingOrQuarantined = true)
                 true
             }
-        assertEquals(TransferDecision.DENY, switching.decide(player, click))
+        assertEquals(Decision.DENY, switching.decide(player, click))
     }
 
     @Test
@@ -58,14 +58,62 @@ internal class TransferAccessTest {
                 true
             }
         state = ready.copy(usableProfile = false)
-        assertEquals(TransferDecision.DENY, access.decide(peer, transfer, player))
+        assertEquals(Decision.DENY, access.decide(peer, transfer, player))
         state = ready
         world = world("restricted")
-        assertEquals(TransferDecision.DENY, access.decide(player, click))
+        assertEquals(Decision.DENY, access.decide(player, click))
         assertEquals(emptyList<String>(), checked)
         world = world("origin")
-        assertEquals(TransferDecision.ALLOW, access.decide(player, click))
+        assertEquals(Decision.ALLOW, access.decide(player, click))
         assertEquals(listOf("sharecontrol.creative.container"), checked)
+    }
+
+    @Test
+    fun bothCreativeParticipantsAuthorizeInOrderAndTheLastCallbackCanInvalidateTheFirst() {
+        val peer = player()
+        val transfer = Transfer(Endpoint.PLAYER, Endpoint.PERSONAL, Operation.CLICK)
+        val checked = mutableListOf<UUID>()
+        var changeProfile = false
+        val access =
+            access { sender, _ ->
+                checked += (sender as Player).uniqueId
+                if (changeProfile && sender === peer) {
+                    state = ready.copy(pendingOrQuarantined = true)
+                }
+
+                true
+            }
+
+        assertEquals(Decision.ALLOW, access.decide(player, transfer, peer))
+        assertEquals(listOf(player.uniqueId, peer.uniqueId), checked)
+        checked.clear()
+        changeProfile = true
+        assertEquals(Decision.DENY, access.decide(player, transfer, peer))
+        assertEquals(listOf(player.uniqueId, peer.uniqueId), checked)
+    }
+
+    @Test
+    fun onlyTheViewingSpectatorCanOpenStorageWithoutAPlayableProfile() {
+        state = ProfileState(ProfileMode.SPECTATOR, usableProfile = false, pendingOrQuarantined = false)
+        val viewer = player(player.uniqueId, GameMode.SPECTATOR)
+        val open = click.copy(operation = Operation.OPEN)
+        val access = access { _, _ -> error("No Creative permission lookup expected") }
+
+        assertEquals(Decision.ALLOW, access.decide(viewer, open))
+        assertEquals(Decision.DENY, access.decide(viewer, click))
+        assertEquals(Decision.DENY, access.decide(player(), open, viewer))
+        state = state.copy(pendingOrQuarantined = true)
+        assertEquals(Decision.DENY, access.decide(viewer, open))
+    }
+
+    @Test
+    fun aReplacementSessionWithTheSameIdUsesItsOwnModeAndPermissions() {
+        val replacement = player(player.uniqueId)
+        val access = access { sender, _ -> sender === replacement }
+
+        assertEquals(Decision.DENY, access.decide(player, click))
+        assertEquals(Decision.ALLOW, access.decide(replacement, click))
+        assertEquals(Decision.DENY, access.decide(player(player.uniqueId, GameMode.SURVIVAL), click))
     }
 
     private fun access(provider: PermissionProvider): TransferAccess {
@@ -89,18 +137,19 @@ internal class TransferAccessTest {
         return TransferAccess(profiles, settings, permissions)
     }
 
-    private fun player(): Player {
-        val id = UUID.randomUUID()
-        return proxy(Player::class.java) {
+    private fun player(
+        id: UUID = UUID.randomUUID(),
+        mode: GameMode = GameMode.CREATIVE,
+    ): Player =
+        proxy(Player::class.java) {
             when (it) {
                 "getUniqueId" -> id
-                "getGameMode" -> GameMode.CREATIVE
+                "getGameMode" -> mode
                 "getWorld" -> world
                 "isOnline" -> true
                 else -> error(it)
             }
         }
-    }
 
     private fun world(name: String): World =
         proxy(World::class.java) {

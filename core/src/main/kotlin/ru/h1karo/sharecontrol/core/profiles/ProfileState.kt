@@ -7,4 +7,12 @@ data class ProfileState(
     val activeMode: ProfileMode?,
     val usableProfile: Boolean,
     val pendingOrQuarantined: Boolean,
-)
+) {
+    val ready: Boolean
+        get() = usableProfile && !pendingOrQuarantined
+
+    val admittedSpectator: Boolean
+        get() = !pendingOrQuarantined && activeMode == ProfileMode.SPECTATOR
+
+    fun readyFor(mode: ProfileMode): Boolean = ready && activeMode == mode
+}

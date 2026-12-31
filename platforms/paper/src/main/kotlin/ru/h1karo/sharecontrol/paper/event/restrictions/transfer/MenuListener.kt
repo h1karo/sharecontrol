@@ -28,10 +28,10 @@ import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.MerchantInventory
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.scheduler.BukkitTask
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Endpoint
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
-import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
@@ -71,7 +71,7 @@ internal class MenuListener
             }
 
             val stale = original !== player.world
-            if (stale || access.decide(player, transfer, view.otherPlayer()) != TransferDecision.ALLOW) {
+            if (stale || access.decide(player, transfer, view.otherPlayer()) != Decision.ALLOW) {
                 event.isCancelled = true
                 deliverMessage(messages.resolve(transferDenied, player.messageLocale()), player, plugin.logger)
             } else {
@@ -116,7 +116,7 @@ internal class MenuListener
         ) {
             val request = Transfer(Endpoint.PERSONAL, Endpoint.CONTAINER, Operation.OPEN)
             val stale = openedIn[view] != player.world.uid || view in closing
-            if (stale || access.decide(player, request) != TransferDecision.ALLOW) {
+            if (stale || access.decide(player, request) != Decision.ALLOW) {
                 crafters.remove(view)
                 if (player.openInventory === view) {
                     player.closeInventory()
@@ -232,7 +232,7 @@ internal class MenuListener
         ) {
             val player = view.player as? Player ?: return
             val stale = openedIn[view]?.let { it != player.world.uid } == true
-            val denied = stale || access.decide(player, transfer, view.otherPlayer()) != TransferDecision.ALLOW
+            val denied = stale || access.decide(player, transfer, view.otherPlayer()) != Decision.ALLOW
             if (denied || player.openInventory !== view || view in closing) {
                 event.isCancelled = true
                 if (view.endpoint() != Endpoint.PERSONAL && player.openInventory === view) {
