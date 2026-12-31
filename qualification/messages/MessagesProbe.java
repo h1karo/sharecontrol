@@ -45,16 +45,17 @@ import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageDomain;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate;
-import ru.h1karo.sharecontrol.paper.PaperBuildCompatibility;
+import ru.h1karo.sharecontrol.paper.updates.PaperBuildCompatibility;
 import ru.h1karo.sharecontrol.paper.PaperRootCommand;
 import ru.h1karo.sharecontrol.paper.ShareControlPlugin;
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;
-import ru.h1karo.sharecontrol.updates.GitHubReleaseClient;
-import ru.h1karo.sharecontrol.updates.Artifact;
-import ru.h1karo.sharecontrol.updates.PlatformVersion;
-import ru.h1karo.sharecontrol.updates.SelectionInput;
-import ru.h1karo.sharecontrol.updates.SelectionResult;
+import ru.h1karo.sharecontrol.updates.github.GitHubReleaseClient;
+import ru.h1karo.sharecontrol.updates.release.Artifact;
+import ru.h1karo.sharecontrol.updates.release.PlatformVersion;
+import ru.h1karo.sharecontrol.updates.release.SelectionInput;
+import ru.h1karo.sharecontrol.updates.release.SelectionResult;
 import ru.h1karo.sharecontrol.updates.UpdateCheckService;
+import ru.h1karo.sharecontrol.updates.UpdateMessages;
 import ru.h1karo.sharecontrol.updates.UpdatePlatform;
 import ru.h1karo.sharecontrol.updates.UpdateSettings;
 import ru.h1karo.sharecontrol.updates.lifecycle.UpdatesLifecycle;
@@ -365,7 +366,7 @@ public final class MessagesProbe extends JavaPlugin {
         var base = new MessageDomain("base", ShareControlPlugin.class,
             Map.of("help", Set.of(), "version", Set.of("version"),
                 "usage", Set.of("branches"), "no-permission", Set.of()), Set.of());
-        var updates = new MessageDomain("updates", UpdateCheckCommand.class, Map.of(
+        var updates = new MessageDomain("updates", UpdateMessages.class, Map.of(
             "usage", Set.of(), "permission-denied", Set.of("permission"),
             "environment-unavailable", Set.of(), "update-available", Set.of("version", "file"),
             "current", Set.of("version"), "no-compatible-build", Set.of(), "source-unavailable", Set.of()),
@@ -475,7 +476,7 @@ public final class MessagesProbe extends JavaPlugin {
             updates.source-unavailable=Sin conexión
             updates.permission-denied=Permiso {permission}
             """);
-        var domain = new MessageDomain("updates", UpdateCheckCommand.class, Map.of(
+        var domain = new MessageDomain("updates", UpdateMessages.class, Map.of(
             "usage", Set.of(), "permission-denied", Set.of("permission"),
             "environment-unavailable", Set.of(), "update-available", Set.of("version", "file"),
             "current", Set.of("version"), "no-compatible-build", Set.of(), "source-unavailable", Set.of()),

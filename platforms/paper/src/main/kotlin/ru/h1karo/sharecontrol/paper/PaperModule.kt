@@ -4,25 +4,23 @@
 package ru.h1karo.sharecontrol.paper
 
 import com.google.inject.AbstractModule
-import com.google.inject.Inject
 import com.google.inject.Provider
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.MapBinder
 import com.google.inject.name.Named
-import io.papermc.paper.ServerBuildInfo
 import org.bukkit.Server
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.paper.command.CommandAssemblyLifecycle
 import ru.h1karo.sharecontrol.paper.command.PaperCommandRegistrationLifecycle
+import ru.h1karo.sharecontrol.paper.updates.PaperBuildCompatibility
+import ru.h1karo.sharecontrol.paper.updates.PaperUpdateEnvironment
+import ru.h1karo.sharecontrol.paper.updates.PaperUpdatePlatform
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
-import ru.h1karo.sharecontrol.updates.PlatformVersion
-import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
-import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
-import java.util.NoSuchElementException
+import ru.h1karo.sharecontrol.updates.release.PlatformVersionCompatibility
 import java.util.logging.Logger
 
 internal class PaperModule(
@@ -48,50 +46,4 @@ internal class PaperModule(
     @Provides
     @Named("sharecontrol.updates")
     fun provideUpdatesLogger(plugin: JavaPlugin): Logger = plugin.logger
-}
-
-internal class PaperUpdateEnvironment
-    @Inject
-    constructor(
-        private val plugin: JavaPlugin,
-    ) : UpdateEnvironment {
-        override fun selectionInput(): SelectionInput? {
-            val serverBuildInfo =
-                try {
-                    ServerBuildInfo.buildInfo()
-                } catch (_: NoSuchElementException) {
-                    return null
-                }
-
-            return selectionInputFor(
-                serverBuildInfo = serverBuildInfo,
-                installedVersion = plugin.pluginMeta.version,
-                javaFeature = Runtime.version().feature(),
-            )
-        }
-    }
-
-internal fun selectionInputFor(
-    serverBuildInfo: ServerBuildInfo?,
-    installedVersion: String,
-    javaFeature: Int,
-): SelectionInput? {
-    if (serverBuildInfo == null || serverBuildInfo.brandId() != ServerBuildInfo.BRAND_PAPER_ID) {
-        return null
-    }
-
-    val paperBuild = serverBuildInfo.buildNumber().orElse(0)
-    val minecraftVersion = serverBuildInfo.minecraftVersionId()
-    val hasVersions = minecraftVersion.isNotBlank() && installedVersion.isNotBlank()
-    return if (hasVersions && paperBuild > 0 && javaFeature > 0) {
-        SelectionInput(
-            platform = PlatformVersion(type = "paper", version = paperBuild.toString()),
-            minecraftVersion = minecraftVersion,
-            javaFeature = javaFeature,
-            channel = "stable",
-            installedVersion = installedVersion,
-        )
-    } else {
-        null
-    }
 }

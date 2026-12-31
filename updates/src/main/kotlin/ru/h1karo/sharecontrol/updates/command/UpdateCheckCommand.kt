@@ -7,12 +7,15 @@ import com.google.inject.Inject
 import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.updates.SelectionInput
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
+import ru.h1karo.sharecontrol.updates.UpdateMessages.ENVIRONMENT_UNAVAILABLE
+import ru.h1karo.sharecontrol.updates.UpdateMessages.PERMISSION_DENIED
+import ru.h1karo.sharecontrol.updates.UpdateMessages.USAGE
+import ru.h1karo.sharecontrol.updates.UpdateMessages.updateMessage
+import ru.h1karo.sharecontrol.updates.UpdateMessages.updateResultMessage
 import ru.h1karo.sharecontrol.updates.UpdatePermissions
-import ru.h1karo.sharecontrol.updates.updateMessage
-import ru.h1karo.sharecontrol.updates.updateResultMessage
+import ru.h1karo.sharecontrol.updates.release.SelectionInput
 
 /** Handles the feature-owned `/sc update check` command. */
 internal class UpdateCheckCommand
@@ -61,13 +64,5 @@ internal class UpdateCheckCommand
 
         companion object {
             const val PERMISSION = UpdatePermissions.UPDATE_CHECK
-            const val DOMAIN = "updates"
-            const val USAGE = "usage"
-            const val PERMISSION_DENIED = "permission-denied"
-            const val ENVIRONMENT_UNAVAILABLE = "environment-unavailable"
-            const val UPDATE_AVAILABLE = "update-available"
-            const val CURRENT = "current"
-            const val NO_COMPATIBLE_BUILD = "no-compatible-build"
-            const val SOURCE_UNAVAILABLE = "source-unavailable"
         }
     }

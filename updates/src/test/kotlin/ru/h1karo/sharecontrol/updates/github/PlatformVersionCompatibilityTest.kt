@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.updates
+package ru.h1karo.sharecontrol.updates.github
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -10,6 +10,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.updates.release.PlatformVersion
+import ru.h1karo.sharecontrol.updates.release.PlatformVersionCompatibility
+import ru.h1karo.sharecontrol.updates.release.SelectionInput
+import ru.h1karo.sharecontrol.updates.release.SelectionResult
+import ru.h1karo.sharecontrol.updates.release.numericBuilds
 import java.net.URI
 
 internal class PlatformVersionCompatibilityTest {
@@ -28,15 +33,8 @@ internal class PlatformVersionCompatibilityTest {
         }
 
     @Test
-    fun platformPolicyCanExtendVersionCompatibilityWithoutRelaxingOtherFilters() {
-        val input =
-            SelectionInput(
-                platform = PlatformVersion("paper", "274"),
-                minecraftVersion = "26.3",
-                javaFeature = 25,
-                channel = "stable",
-                installedVersion = "0.0.0-dev",
-            )
+    fun platformPolicyExtendsExactMatchForItsOwnPlatform() {
+        val input = paperInput("274")
         assertEquals(SelectionResult.NoCompatibleBuild, releaseClient().check(input))
         assertEquals(
             "ShareControl-Paper26.3.jar",
@@ -49,9 +47,14 @@ internal class PlatformVersionCompatibilityTest {
             "ShareControl-Paper26.3.jar",
             assertInstanceOf(
                 SelectionResult.Update::class.java,
-                releaseClient().check(input.copy(platform = PlatformVersion("paper", "265"))),
+                releaseClient().check(input.copy(platform = PlatformVersion(type = "paper", version = "265"))),
             ).artifact.file,
         )
+    }
+
+    @Test
+    fun extendedCompatibilityStillRequiresMatchingGameJavaAndChannel() {
+        val input = paperInput("274")
         assertEquals(
             SelectionResult.NoCompatibleBuild,
             releaseClient(compatibility = mapOf("paper" to numericBuilds)).check(
@@ -70,6 +73,17 @@ internal class PlatformVersionCompatibilityTest {
             SelectionResult.NoCompatibleBuild,
             releaseClient(compatibility = mapOf("fabric" to numericBuilds)).check(input),
         )
+    }
+
+    @Test
+    fun callerMutationCannotReplaceThePlatformPolicy() {
+        val policies = mutableMapOf("paper" to numericBuilds)
+        val client = releaseClient(compatibility = policies)
+        policies.clear()
+
+        val result = client.check(paperInput("274"))
+        val update = assertInstanceOf(SelectionResult.Update::class.java, result)
+        assertEquals("ShareControl-Paper26.3.jar", update.artifact.file)
     }
 
     @Test
@@ -185,7 +199,7 @@ internal class PlatformVersionCompatibilityTest {
 
     private fun paperInput(build: String): SelectionInput =
         SelectionInput(
-            platform = PlatformVersion("paper", build),
+            platform = PlatformVersion(type = "paper", version = build),
             minecraftVersion = "26.3",
             javaFeature = 25,
             channel = "stable",
@@ -253,23 +267,7 @@ internal class PlatformVersionCompatibilityTest {
                     val root = JsonParser.parseString(manifest).asJsonObject
                     val manifestAssetId = (releaseIndex + 1) * 10
                     manifestByAssetId[manifestAssetId] = manifest
-                    val assets =
-                        JsonArray().apply {
-                            add(uploadedAsset("sharecontrol-release.json", manifestAssetId))
-                            root.getAsJsonArray("artifacts").forEachIndexed { index, artifactElement ->
-                                val file = artifactElement.asJsonObject.get("file").asString
-                                add(uploadedAsset(file, manifestAssetId + index + 1))
-                            }
-                        }
-                    add(
-                        JsonObject().apply {
-                            addProperty("tag_name", "v${root.get("version").asString}")
-                            addProperty("draft", false)
-                            addProperty("prerelease", false)
-                            addProperty("body", "<!-- sharecontrol-release-schema: 1 -->")
-                            add("assets", assets)
-                        },
-                    )
+                    add(listing(root, manifestAssetId))
                 }
             }
 
@@ -280,6 +278,28 @@ internal class PlatformVersionCompatibilityTest {
                 val assetId = uri.path.substringAfterLast('/').toInt()
                 requireNotNull(manifestByAssetId[assetId])
             }
+        }
+    }
+
+    private fun listing(
+        root: JsonObject,
+        manifestAssetId: Int,
+    ): JsonObject {
+        val assets =
+            JsonArray().apply {
+                add(uploadedAsset("sharecontrol-release.json", manifestAssetId))
+                root.getAsJsonArray("artifacts").forEachIndexed { index, artifactElement ->
+                    val file = artifactElement.asJsonObject.get("file").asString
+                    add(uploadedAsset(file, manifestAssetId + index + 1))
+                }
+            }
+
+        return JsonObject().apply {
+            addProperty("tag_name", "v${root.get("version").asString}")
+            addProperty("draft", false)
+            addProperty("prerelease", false)
+            addProperty("body", "<!-- sharecontrol-release-schema: 1 -->")
+            add("assets", assets)
         }
     }
 

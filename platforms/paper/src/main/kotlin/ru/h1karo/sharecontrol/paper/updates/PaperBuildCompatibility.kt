@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper
+package ru.h1karo.sharecontrol.paper.updates
 
-import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
+import ru.h1karo.sharecontrol.updates.release.PlatformVersionCompatibility
 
 /** Prefers the highest tested upstream Paper build at or below the running build. */
 internal object PaperBuildCompatibility : PlatformVersionCompatibility {
