@@ -36,8 +36,8 @@ internal class ItemListener
     ) : Listener {
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun onDrop(event: PlayerDropItemEvent) {
-            val drop = Transfer(Endpoint.PERSONAL, Endpoint.GROUND, Operation.DROP)
-            if (access.decide(event.player, drop) != Decision.ALLOW) {
+            val drop = Transfer(source = Endpoint.PERSONAL, destination = Endpoint.GROUND, operation = Operation.DROP)
+            if (access.decideAndReportFailure(event.player, drop) != Decision.ALLOW) {
                 event.isCancelled = true
             }
         }
@@ -61,8 +61,9 @@ internal class ItemListener
             player: Player,
             event: Cancellable,
         ) {
-            val pickup = Transfer(Endpoint.GROUND, Endpoint.PERSONAL, Operation.PICKUP)
-            if (access.decide(player, pickup) != Decision.ALLOW) {
+            val pickup =
+                Transfer(source = Endpoint.GROUND, destination = Endpoint.PERSONAL, operation = Operation.PICKUP)
+            if (access.decideAndReportFailure(player, pickup) != Decision.ALLOW) {
                 event.isCancelled = true
             }
         }
@@ -70,27 +71,31 @@ internal class ItemListener
         @EventHandler(priority = EventPriority.MONITOR)
         fun onClose(event: InventoryCloseEvent) {
             val player = event.player as? Player ?: return
-            if (retainOverflow(player, event.view)) {
-                temporary.schedule(player)
-            }
+            handleOverflow(player, event.view, schedule = true)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onDisable(event: PluginDisableEvent) {
             if (event.plugin === plugin && plugin.server.isStopping) {
                 for (player in plugin.server.onlinePlayers) {
-                    retainOverflow(player, player.openInventory)
+                    handleOverflow(player, player.openInventory, schedule = false)
                 }
             }
         }
 
-        private fun retainOverflow(
+        private fun handleOverflow(
             player: Player,
             view: InventoryView,
-        ): Boolean {
-            val personal = Transfer(Endpoint.PERSONAL, Endpoint.PERSONAL, Operation.CLICK)
-            if (player.gameMode != GameMode.CREATIVE || access.decide(player, personal) != Decision.ALLOW) {
-                return false
+            schedule: Boolean,
+        ) {
+            val personal =
+                Transfer(source = Endpoint.PERSONAL, destination = Endpoint.PERSONAL, operation = Operation.CLICK)
+            if (player.gameMode != GameMode.CREATIVE) {
+                return
+            }
+
+            if (access.decideAndReportFailure(player, personal) != Decision.ALLOW) {
+                return
             }
 
             // Count each stack independently. If a merge is necessary, let the profile queue do it safely.
@@ -102,7 +107,12 @@ internal class ItemListener
                     1 + (item.amount - 1) / limit
                 }
             val space = inventory.storageContents.count { it == null || it.isEmpty }
-            return slots > space && retainClosingView(player, view, inputs, personal)
+            if (slots > space) {
+                val retained = retainClosingView(player, view, inputs, personal)
+                if (retained && schedule) {
+                    temporary.schedule(player)
+                }
+            }
         }
 
         private fun retainClosingView(
@@ -119,21 +129,27 @@ internal class ItemListener
             // Close cannot be cancelled. A crafting callback may have replaced an input during clearing.
             // Retry once from the remaining live slots, excluding anything already archived.
             val creative = player.gameMode == GameMode.CREATIVE
-            val usable = creative && access.decide(player, personal) == Decision.ALLOW
-            val canRetry = usable && player.openInventory === view
-            val retry = canRetry && temporary.retain(player, ProfileMode.CREATIVE, view)
+            val usable = creative && access.decideAndReportFailure(player, personal) == Decision.ALLOW
+            val retry =
+                if (usable && player.openInventory === view) {
+                    temporary.retain(player, ProfileMode.CREATIVE, view)
+                } else {
+                    false
+                }
             return retained || retry
         }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun onDeath(event: PlayerDeathEvent) {
             // ProfileDeathListener owns preservation and recovery while the profile is blocked.
-            val death = Transfer(Endpoint.PERSONAL, Endpoint.GROUND, Operation.DEATH)
-            if (access.decide(event.entity, death) == Decision.SUPPRESS_REWARDS) {
+            val death = Transfer(source = Endpoint.PERSONAL, destination = Endpoint.GROUND, operation = Operation.DEATH)
+            if (access.decideAndReportFailure(event.entity, death) == Decision.SUPPRESS_REWARDS) {
                 event.drops.clear()
                 event.setShouldDropExperience(false)
                 event.droppedExp = 0
-                if (!settleInputs(event)) {
+
+                val settled = settleInputs(event)
+                if (!settled) {
                     event.isCancelled = true
                 }
             }

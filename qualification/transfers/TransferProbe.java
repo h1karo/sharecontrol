@@ -12,6 +12,7 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.*;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import java.util.*;
@@ -95,60 +96,70 @@ public final class TransferProbe extends JavaPlugin implements Listener {
     private void machines() {
         // Negative Creative default, positive Survival explicit false, Creative explicit grant.
         for (int x : List.of(-5, -2, 1, 25, 19, 22, 7, 10)) {
-            var chunk = world.getChunkAt(x >> 4, 12 >> 4);
-            chunk.addPluginChunkTicket(this);
-            check(chunk.isLoaded(), "loaded lane " + x);
-            block(x, 93, 12, Material.BARREL);
-            block(x, 92, 12, Material.HOPPER);
-            var crafter = block(x, 91, 12, Material.CRAFTER);
-            crafter.setBlockData(Bukkit.createBlockData("minecraft:crafter[orientation=north_up]"), false);
-            block(x, 91, 11, Material.BARREL);
-            boolean direct = x == -2 || x == 25 || x == 22 || x == 7 || x == 10;
-            boolean allowed = x > 0;
-            Player actor = x == 1 || x == 25 ? observer : builder;
-            var bag = inventory(x, direct ? 91 : 93, 12);
-            check(!actor.isPermissionSet("sharecontrol.creative.container") &&
-                !actor.hasPermission("sharecontrol.creative.container"), "unassigned permission");
-            var log = ItemStack.of(Material.OAK_LOG);
-            actor.getInventory().setItem(0, log.clone());
-            if (!allowed) {
-                check(actor.openInventory(bag) == null, "unassigned Creative denied");
-                check(bag.isEmpty() && log.equals(actor.getInventory().getItem(0)), "no denied input");
-            } else {
-                var permission = actor.addAttachment(this, "sharecontrol.creative.container", actor == builder);
-                var view = actor.openInventory(bag);
-                check(view != null, "permitted input view");
-                int raw = bag.getSize() + 27;
-                var click = new InventoryClickEvent(view, InventoryType.SlotType.QUICKBAR, raw,
-                    ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY);
-                // The public event controls this test's explicit transfer.
-                if (click.callEvent()) {
-                    bag.setItem(0, actor.getInventory().getItem(0));
-                    actor.getInventory().setItem(0, null);
-                }
-                check(count(bag, Material.OAK_LOG) == 1 && count(actor.getInventory(), Material.OAK_LOG) == 0,
-                    "input transferred once");
-                actor.closeInventory();
-                permission.remove();
-            }
-            actor.getInventory().setItem(0, null);
+            prepareLane(x);
+            supplyLane(x);
         }
-        later(40, () -> {
-            for (int x : List.of(-5, -2, 1, 25, 19, 22, 7, 10)) {
-                int source = count(inventory(x, 93, 12), Material.OAK_LOG);
-                int hopper = count(inventory(x, 92, 12), Material.OAK_LOG);
-                int crafter = count(inventory(x, 91, 12), Material.OAK_LOG);
-                getLogger().info("TRANSFER TRANSIT x=" + x + " source=" + source + " hopper=" + hopper + " crafter=" + crafter +
-                    " loaded=" + world.isChunkLoaded(x >> 4, 12 >> 4) + " builder=" + builder.getLocation() +
-                    " observer=" + observer.getLocation());
-                check(source + hopper + crafter == (x > 0 ? 1 : 0), "transit " + x);
-                check(crafter == (x > 0 ? 1 : 0), "crafter position " + x);
-                if (x == 10) continue; // Isolate late cancellation from the first collection.
-                world.getBlockAt(x, 91, 13).setType(Material.REDSTONE_BLOCK);
-                getLogger().info("TRANSFER PULSE x=" + x + " powered=" + world.getBlockAt(x, 91, 12).isBlockIndirectlyPowered());
+        later(40, this::pulse);
+    }
+
+    private void prepareLane(int x) {
+        var chunk = world.getChunkAt(x >> 4, 12 >> 4);
+        chunk.addPluginChunkTicket(this);
+        check(chunk.isLoaded(), "loaded lane " + x);
+        block(x, 93, 12, Material.BARREL);
+        block(x, 92, 12, Material.HOPPER);
+        var crafter = block(x, 91, 12, Material.CRAFTER);
+        crafter.setBlockData(Bukkit.createBlockData("minecraft:crafter[orientation=north_up]"), false);
+        block(x, 91, 11, Material.BARREL);
+    }
+
+    private void supplyLane(int x) {
+        boolean direct = x == -2 || x == 25 || x == 22 || x == 7 || x == 10;
+        boolean allowed = x > 0;
+        Player actor = x == 1 || x == 25 ? observer : builder;
+        var bag = inventory(x, direct ? 91 : 93, 12);
+        check(!actor.isPermissionSet("sharecontrol.creative.container") &&
+            !actor.hasPermission("sharecontrol.creative.container"), "unassigned permission");
+        var log = ItemStack.of(Material.OAK_LOG);
+        actor.getInventory().setItem(0, log.clone());
+        if (!allowed) {
+            check(actor.openInventory(bag) == null, "unassigned Creative denied");
+            check(bag.isEmpty() && log.equals(actor.getInventory().getItem(0)), "no denied input");
+        } else {
+            var permission = actor.addAttachment(this, "sharecontrol.creative.container", actor == builder);
+            var view = actor.openInventory(bag);
+            check(view != null, "permitted input view");
+            int raw = bag.getSize() + 27;
+            var click = new InventoryClickEvent(view, InventoryType.SlotType.QUICKBAR, raw,
+                ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY);
+            // The public event controls this test's explicit transfer.
+            if (click.callEvent()) {
+                bag.setItem(0, actor.getInventory().getItem(0));
+                actor.getInventory().setItem(0, null);
             }
-            later(18, this::collect);
-        });
+            check(count(bag, Material.OAK_LOG) == 1 && count(actor.getInventory(), Material.OAK_LOG) == 0,
+                "input transferred once");
+            actor.closeInventory();
+            permission.remove();
+        }
+        actor.getInventory().setItem(0, null);
+    }
+
+    private void pulse() {
+        for (int x : List.of(-5, -2, 1, 25, 19, 22, 7, 10)) {
+            int source = count(inventory(x, 93, 12), Material.OAK_LOG);
+            int hopper = count(inventory(x, 92, 12), Material.OAK_LOG);
+            int crafter = count(inventory(x, 91, 12), Material.OAK_LOG);
+            getLogger().info("TRANSFER TRANSIT x=" + x + " source=" + source + " hopper=" + hopper + " crafter=" + crafter +
+                " loaded=" + world.isChunkLoaded(x >> 4, 12 >> 4) + " builder=" + builder.getLocation() +
+                " observer=" + observer.getLocation());
+            check(source + hopper + crafter == (x > 0 ? 1 : 0), "transit " + x);
+            check(crafter == (x > 0 ? 1 : 0), "crafter position " + x);
+            if (x == 10) continue; // Isolate late cancellation from the first collection.
+            world.getBlockAt(x, 91, 13).setType(Material.REDSTONE_BLOCK);
+            getLogger().info("TRANSFER PULSE x=" + x + " powered=" + world.getBlockAt(x, 91, 12).isBlockIndirectlyPowered());
+        }
+        later(18, this::collect);
     }
 
     private void collect() {
@@ -256,71 +267,91 @@ public final class TransferProbe extends JavaPlugin implements Listener {
         builder.setItemOnCursor(ItemStack.of(Material.APPLE, 3));
         if (phase.equals("nestedcancel")) {
             builder.setHealth(0);
-            later(5, () -> {
-                check(!callback && !builder.isDead() && queued().length == 0, "cancelled death untouched");
-                check(work.getTopInventory().contains(Material.LAPIS_LAZULI, 16) &&
-                    builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3)) &&
-                    total(Material.DIAMOND) == 2304, "cancelled balances");
-                noDelivery(); finish();
-            });
+            later(5, this::checkCancellation);
             return;
         }
+
         armed = true;
         if (phase.equals("nestedclose")) builder.closeInventory();
         else builder.setHealth(0);
-        later(5, () -> {
-            check(callback, "nested callback");
-            if (phase.equals("nestedclose") || phase.equals("nestedfail")) {
-                check(!builder.isDead(), "failed clear prevents death");
-                var data = builder.getPersistentDataContainer();
-                var keys = data.getKeys().stream()
-                    .filter(k -> k.getKey().startsWith("profiles_death_items_unassigned/")).toList();
-                check(keys.size() == 1, "preserved archive");
-                var archived = ItemStack.deserializeItemsFromBytes(data.get(keys.getFirst(), PersistentDataType.BYTE_ARRAY));
-                check(archived.length == 1 && archived[0].equals(ItemStack.of(Material.LAPIS_LAZULI, 11)),
-                    "failed input preserved exactly");
-                if (phase.equals("nestedfail")) {
-                    check(work.getTopInventory().getItem(2).equals(ItemStack.of(Material.LAPIS_LAZULI, 5)) &&
-                        work.getTopInventory().contains(Material.BRICK, 2) &&
-                        builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3)), "other inputs unchanged");
-                    check(total(Material.APPLE) == 0 && total(Material.LAPIS_LAZULI) == 0 &&
-                        total(Material.DIAMOND) == 2304, "no added copies");
-                    noDelivery(); finish(); return;
-                }
-                check(total(Material.APPLE) == 3 && total(Material.LAPIS_LAZULI) == 5 &&
-                    total(Material.BRICK) == 2 && total(Material.DIAMOND) == 2304 && queued().length == 3,
-                    "remaining close inputs retained");
-                noDelivery();
-                var originalArchive = data.get(keys.getFirst(), PersistentDataType.BYTE_ARRAY).clone();
-                builder.setGameMode(GameMode.SURVIVAL);
-                later(5, () -> {
-                    check(builder.getGameMode() == GameMode.SURVIVAL && queued().length == 3, "Survival cannot claim");
-                    noDelivery();
-                    builder.setGameMode(GameMode.CREATIVE);
-                    later(5, () -> {
-                        check(total(Material.DIAMOND) == 2304 && queued().length == 3, "full Creative");
-                        for (int i = 0; i < 3; i++) builder.getInventory().setItem(i, null);
-                        later(7, () -> {
-                            check(queued().length == 0 && total(Material.APPLE) == 3 &&
-                                total(Material.BRICK) == 2 && total(Material.LAPIS_LAZULI) == 5 &&
-                                total(Material.DIAMOND) == 2112, "one live return after room");
-                            check(Arrays.equals(data.get(keys.getFirst(), PersistentDataType.BYTE_ARRAY),
-                                originalArchive), "archive preserved");
-                            noDelivery(); finish();
-                        });
-                    });
-                });
-            } else {
-                check(builder.isDead() && queued().length == 0, "accepted death");
-                noDelivery();
-                builder.spigot().respawn();
-                later(6, () -> {
-                    check(!builder.isDead() && total(Material.DIAMOND) == 0 && total(Material.APPLE) == 0 &&
-                        total(Material.LAPIS_LAZULI) == 0, "no-keep clears once");
-                    noDelivery(); finish();
-                });
-            }
+        later(5, this::checkNestedResult);
+    }
+
+    private void checkCancellation() {
+        check(!callback && !builder.isDead() && queued().length == 0, "cancelled death untouched");
+        check(work.getTopInventory().contains(Material.LAPIS_LAZULI, 16) &&
+            builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3)) &&
+            total(Material.DIAMOND) == 2304, "cancelled balances");
+        noDelivery();
+        finish();
+    }
+
+    private void checkNestedResult() {
+        check(callback, "nested callback");
+        if (phase.equals("nestedclose") || phase.equals("nestedfail")) {
+            checkInterference();
+            return;
+        }
+
+        check(builder.isDead() && queued().length == 0, "accepted death");
+        noDelivery();
+        builder.spigot().respawn();
+        later(6, () -> {
+            check(!builder.isDead() && total(Material.DIAMOND) == 0 && total(Material.APPLE) == 0 &&
+                total(Material.LAPIS_LAZULI) == 0, "no-keep clears once");
+            noDelivery();
+            finish();
         });
+    }
+
+    private void checkInterference() {
+        check(!builder.isDead(), "failed clear prevents death");
+        var data = builder.getPersistentDataContainer();
+        var keys = data.getKeys().stream()
+            .filter(k -> k.getKey().startsWith("profiles_death_items_unassigned/")).toList();
+        check(keys.size() == 1, "preserved archive");
+        var archived = ItemStack.deserializeItemsFromBytes(data.get(keys.getFirst(), PersistentDataType.BYTE_ARRAY));
+        check(archived.length == 1 && archived[0].equals(ItemStack.of(Material.LAPIS_LAZULI, 11)),
+            "failed input preserved exactly");
+        if (phase.equals("nestedfail")) {
+            check(work.getTopInventory().getItem(2).equals(ItemStack.of(Material.LAPIS_LAZULI, 5)) &&
+                work.getTopInventory().contains(Material.BRICK, 2) &&
+                builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3)), "other inputs unchanged");
+            check(total(Material.APPLE) == 0 && total(Material.LAPIS_LAZULI) == 0 &&
+                total(Material.DIAMOND) == 2304, "no added copies");
+            noDelivery();
+            finish();
+            return;
+        }
+        check(total(Material.APPLE) == 3 && total(Material.LAPIS_LAZULI) == 5 &&
+            total(Material.BRICK) == 2 && total(Material.DIAMOND) == 2304 && queued().length == 3,
+            "remaining close inputs retained");
+        noDelivery();
+        var originalArchive = data.get(keys.getFirst(), PersistentDataType.BYTE_ARRAY).clone();
+        builder.setGameMode(GameMode.SURVIVAL);
+        later(5, () -> checkSurvival(data, keys.getFirst(), originalArchive));
+    }
+
+    private void checkSurvival(PersistentDataContainer data, NamespacedKey key, byte[] originalArchive) {
+        check(builder.getGameMode() == GameMode.SURVIVAL && queued().length == 3, "Survival cannot claim");
+        noDelivery();
+        builder.setGameMode(GameMode.CREATIVE);
+        later(5, () -> freeSlots(data, key, originalArchive));
+    }
+
+    private void freeSlots(PersistentDataContainer data, NamespacedKey key, byte[] originalArchive) {
+        check(total(Material.DIAMOND) == 2304 && queued().length == 3, "full Creative");
+        for (int i = 0; i < 3; i++) builder.getInventory().setItem(i, null);
+        later(7, () -> checkReturn(data, key, originalArchive));
+    }
+
+    private void checkReturn(PersistentDataContainer data, NamespacedKey key, byte[] originalArchive) {
+        check(queued().length == 0 && total(Material.APPLE) == 3 &&
+            total(Material.BRICK) == 2 && total(Material.LAPIS_LAZULI) == 5 &&
+            total(Material.DIAMOND) == 2112, "one live return after room");
+        check(Arrays.equals(data.get(key, PersistentDataType.BYTE_ARRAY), originalArchive), "archive preserved");
+        noDelivery();
+        finish();
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
