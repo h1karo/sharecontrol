@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.placement
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent
 import org.bukkit.GameEvent
@@ -22,18 +22,21 @@ import org.bukkit.event.world.GenericGameEvent
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.blocks.actions.CreativePlacementDecision
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
-import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.context.PlayerMode
-import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockActionDeniedException
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventMessages
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventVeto
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
+import java.util.logging.Logger
 
 @Suppress("LongParameterList")
-internal class BlockOriginListener(
+internal class BlockPlacementListener(
     private val settings: PluginSettings,
     private val access: PaperAccess,
     private val pending: PendingBlockChanges,
@@ -41,13 +44,15 @@ internal class BlockOriginListener(
     private val multipart: MultipartBlockPlacement,
     private val eventMessages: BlockEventMessages,
     private val actions: ProfileActionGuard,
+    private val itemUses: PlacementItemUses,
+    private val logger: Logger,
 ) : Listener {
     private val veto = BlockEventVeto()
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun beforePlacement(event: PlayerInteractEvent) {
         if (event.action == Action.RIGHT_CLICK_BLOCK || event.action == Action.RIGHT_CLICK_AIR) {
-            multipart.itemUses.beforePlacement(event)
+            itemUses.beforePlacement(event)
         }
     }
 
@@ -56,7 +61,7 @@ internal class BlockOriginListener(
         val player = event.entity as? Player ?: return
         // A listener can replace the clicked ore while cancelling its activation.
         if (event.to == Material.REDSTONE_ORE || event.to == Material.DEEPSLATE_REDSTONE_ORE) {
-            multipart.itemUses.afterSupportInteraction(player, event.block)
+            itemUses.afterSupportInteraction(player, event.block)
         }
     }
 
@@ -64,7 +69,7 @@ internal class BlockOriginListener(
     fun beforeConsumption(event: GenericGameEvent) {
         if (!event.isAsynchronous && event.event == GameEvent.BLOCK_PLACE) {
             val player = event.entity as? Player ?: return
-            multipart.itemUses.beforeConsumption(player)
+            itemUses.beforeConsumption(player)
         }
     }
 
@@ -72,54 +77,46 @@ internal class BlockOriginListener(
     fun onVibration(event: BlockReceiveGameEvent) {
         if (event.event == GameEvent.BLOCK_PLACE) {
             val player = event.entity as? Player ?: return
-            multipart.itemUses.beforeConsumption(player)
+            itemUses.beforeConsumption(player)
         }
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun capturePlacementItem(event: BlockPlaceEvent) {
         if (event is BlockMultiPlaceEvent) {
-            multipart.itemUses.captureItem(event)
+            itemUses.captureItem(event)
         }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPlace(event: BlockPlaceEvent) {
-        var denial: Message? = null
-        veto.apply(event, { !actions.blocks(event.player) && permitsPlacement(event) { denial = it } }) {
-            denial?.let { eventMessages.sendNotice(event.player, it) }
+        veto.apply(event, { eventMessages.sendNotice(event.player, it) }) {
+            if (actions.blocks(event.player)) {
+                throw BlockActionDeniedException()
+            }
+
+            preparePlacement(event)
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun finishPlaceDispatch(event: BlockPlaceEvent) {
         actions.veto(event.player, event)
-        var denial: Message? = null
-        veto.finish(event, { permitsPlacement(event) { denial = it } }) {
-            denial?.let { eventMessages.sendNotice(event.player, it) }
-        }
+        veto.finish(event, { eventMessages.sendNotice(event.player, it) }) { preparePlacement(event) }
 
-        if (!event.isCancelled && event.canBuild()) {
-            multipart.itemUses.reserve(event.player)
-        }
-
-        if (event is BlockMultiPlaceEvent) {
-            multipart.itemUses.finishBedDispatch(event, eventMessages.logger)
-        }
+        itemUses.finishDispatch(event, logger)
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun observePlacementDebit(event: PlayerStatisticIncrementEvent) {
         // Paper awards USE_ITEM after applying the accepted placement's stack change.
         if (event.statistic == Statistic.USE_ITEM && event.material == Material.WHITE_BED) {
-            multipart.itemUses.confirmBedDebit(event.player)
+            itemUses.confirmBedDebit(event.player)
         }
     }
 
-    private fun permitsPlacement(
-        event: BlockPlaceEvent,
-        onDenied: (Message) -> Unit,
-    ): Boolean {
+    /** Authorize and prepare one placement or throw [BlockActionDeniedException] with its optional notice. */
+    private fun preparePlacement(event: BlockPlaceEvent) {
         val snapshot = settings.current.worlds
         val mode = event.player.gameMode.playerMode()
         val rules = snapshot.resolve(event.blockPlaced.world.name)
@@ -131,47 +128,47 @@ internal class BlockOriginListener(
                 ActionAccessResult.Allowed
             }
 
-        return when (val decision = CreativePlacementDecision.decide(mode, rules, permission, materialKey)) {
-            CreativePlacementDecision.Result.MarkCreativeBlock -> {
-                place(event, rules, creative = true, onDenied)
-            }
-
-            CreativePlacementDecision.Result.AllowOrdinaryPlacement -> {
-                place(event, rules, creative = false, onDenied)
-            }
-
-            CreativePlacementDecision.Result.AccessDenied -> {
-                onDenied(RulesMessages.creativePlacePermissionDenied(BlockPermissions.PLACE.node))
-                false
-            }
-
-            is CreativePlacementDecision.Result.MaterialDenied -> {
-                onDenied(RulesMessages.creativeMaterialDenied(decision.denial, materialKey))
-                false
+        val decision = CreativePlacementDecision.decide(mode, rules, permission, materialKey)
+        val creative = getPlacementMode(decision, materialKey)
+        pending.handleReservationFailure(onFailure = { throw BlockActionDeniedException() }) {
+            if (event is BlockMultiPlaceEvent) {
+                multipart.prepare(event, rules, creative)
+            } else if (creative) {
+                single.prepareCreative(event)
+            } else {
+                single.prepareOrdinary(event)
             }
         }
     }
 
-    private fun place(
-        event: BlockPlaceEvent,
-        rules: BlockRules,
-        creative: Boolean,
-        onDenied: (Message) -> Unit,
+    /** Return the approved Creative flag or throw [BlockActionDeniedException] with the original reason. */
+    private fun getPlacementMode(
+        decision: CreativePlacementDecision.Result,
+        materialKey: String,
     ): Boolean =
-        pending.handleReservationFailure(onFailure = { false }) {
-            if (event is BlockMultiPlaceEvent) {
-                multipart.permits(event, rules, creative, onDenied)
-            } else if (creative) {
-                single.placeCreative(event, onDenied)
-            } else {
-                single.placeOrdinary(event, onDenied)
+        when (decision) {
+            CreativePlacementDecision.Result.MarkCreativeBlock -> {
+                true
+            }
+
+            CreativePlacementDecision.Result.AllowOrdinaryPlacement -> {
+                false
+            }
+
+            CreativePlacementDecision.Result.AccessDenied -> {
+                val notice = RulesMessages.creativePlacePermissionDenied(BlockPermissions.PLACE.node)
+                throw BlockActionDeniedException(notice)
+            }
+
+            is CreativePlacementDecision.Result.MaterialDenied -> {
+                throw BlockActionDeniedException(RulesMessages.creativeMaterialDenied(decision.denial, materialKey))
             }
         }
 
     @EventHandler
     @Suppress("UNUSED_PARAMETER")
     fun onTickEnd(event: ServerTickEndEvent) {
-        multipart.itemUses.finishTick()
+        itemUses.finishTick()
         pending.settle()
     }
 }

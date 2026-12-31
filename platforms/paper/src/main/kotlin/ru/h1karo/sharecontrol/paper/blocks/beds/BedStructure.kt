@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.beds
 
 import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.data.type.Bed
+import java.util.Collections
 
 internal class BedStructure private constructor(
     val parts: List<Block>,
@@ -16,20 +17,20 @@ internal class BedStructure private constructor(
 
     fun isComplete(): Boolean {
         val otherPart = counterpart.blockData as? Bed ?: return false
-        return otherPart.material == firstPart.material &&
-            otherPart.facing == firstPart.facing &&
-            otherPart.part != firstPart.part
+        val aligned = otherPart.material == firstPart.material && otherPart.facing == firstPart.facing
+        return aligned && otherPart.part != firstPart.part
     }
 
     companion object {
-        fun discover(block: Block): BedStructure? {
+        fun find(block: Block): BedStructure? {
             if (block.type != Material.WHITE_BED) {
                 return null
             }
 
             val data = block.blockData as Bed
             val direction = if (data.part == Bed.Part.FOOT) data.facing else data.facing.oppositeFace
-            return BedStructure(listOf(block, block.getRelative(direction)), data)
+            val pair = listOf(block, block.getRelative(direction))
+            return BedStructure(Collections.unmodifiableList(pair), data)
         }
     }
 }

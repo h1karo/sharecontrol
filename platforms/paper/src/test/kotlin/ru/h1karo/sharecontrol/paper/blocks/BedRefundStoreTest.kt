@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import java.lang.reflect.Proxy
 import java.util.HexFormat
 import java.util.UUID

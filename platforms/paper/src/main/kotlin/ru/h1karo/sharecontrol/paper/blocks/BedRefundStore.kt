@@ -4,29 +4,16 @@
 package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.NamespacedKey
-import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
-
-internal data class PendingBedRefund(
-    val id: UUID,
-    val playerId: UUID,
-    val mainHandSlot: Int?,
-    val mode: PlayerMode?,
-    val item: ItemData,
-) {
-    fun decodeItem(): ItemStack =
-        ItemStack.deserializeBytes(item.bytes()).also {
-            require(!it.isEmpty && it.amount == 1)
-        }
-}
 
 /** A rollback after logout belongs to the primary world. A player debit is still required for delivery. */
 internal class BedRefundStore(
@@ -155,7 +142,7 @@ internal object BedRefundRecordCodec {
         require(slot in OFF_HAND..LAST_HOTBAR_SLOT) { "Invalid hand slot $slot" }
         val mode = decodeMode(data.get().toInt())
         val item = ByteArray(data.remaining()).also { data.get(it) }
-        return PendingBedRefund(id, playerId, slot.takeUnless { it == OFF_HAND }, mode, ItemData(item))
+        return PendingBedRefund(id = id, playerId = playerId, slot.takeUnless { it == OFF_HAND }, mode, ItemData(item))
     }
 
     private fun checksum(
