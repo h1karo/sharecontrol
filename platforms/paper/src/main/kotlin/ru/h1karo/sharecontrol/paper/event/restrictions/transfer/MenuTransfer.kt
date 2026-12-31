@@ -13,9 +13,9 @@ import org.bukkit.event.inventory.InventoryType
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.inventory.SaddledMountInventory
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Endpoint
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
 
 internal fun InventoryView.otherPlayer(): Player? {
     val top = topInventory as? PlayerInventory ?: return null

@@ -50,7 +50,7 @@ internal class BlockOriginLifecycle
             val eventMessages = BlockEventMessages(plugin.logger, messages)
             val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
             val restore = RestoreBlockStates(plugin.logger)
-            val refunds = BedRefunds(plugin, profiles, actions)
+            val refunds = BedRefunds.load(plugin, profiles, actions, plugin.server::getPlayer)
             this.refunds = refunds
             val itemUses = PlacementItemUses(refunds, actions, inventoryUses)
             this.itemUses = itemUses

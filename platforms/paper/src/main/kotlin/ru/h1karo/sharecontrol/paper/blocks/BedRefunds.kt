@@ -17,35 +17,46 @@ import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
-import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerProfiles
-import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerProfiles.SavedMarker
+import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles
+import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerStorageDiagnostics
+import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerEvidence.SavedMarker
 import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.logging.Level
 
 /** Owns bed refunds on the server thread independently of the block reservation. */
-internal class BedRefunds(
+internal class BedRefunds private constructor(
     private val plugin: JavaPlugin,
     private val profiles: ProfileAccess,
     private val actions: ProfileActionGuard,
-    private val findPlayer: (UUID) -> Player? = plugin.server::getPlayer,
+    private val findPlayer: (UUID) -> Player?,
+    private val store: BedRefundStore,
+    records: List<PendingBedRefund>,
 ) : Listener,
     SaveBedRefund {
     // An offline rollback may follow the quit save. Never rewrite a disconnected player.
-    private val primary = requireNotNull(plugin.server.getWorld(NamespacedKey.minecraft("overworld")))
-    private val store = BedRefundStore(primary.persistentDataContainer, plugin.logger)
-    private val external = store.load().associateByTo(mutableMapOf(), PendingBedRefund::id)
+    private val external = records.associateByTo(mutableMapOf(), PendingBedRefund::id)
     private val pending = external.toMutableMap()
-    private val evidence = BedRefundEvidence(plugin)
-    private val delivery = BedRefundDelivery(plugin, evidence)
+    private val files = PlayerFiles { plugin.server.levelDirectory }
+    private val diagnostics = PlayerStorageDiagnostics { plugin.logger }
+    private val saves = BedRefundSaves(files, diagnostics)
+    private val evidence = BedRefundEvidence(plugin, saves)
+    private val delivery = BedRefundDelivery(plugin, evidence, saves)
     private val delivering = mutableSetOf<UUID>()
     private val checkpointRetries = mutableSetOf<UUID>()
     private val reported = mutableSetOf<UUID>()
     private val suspended = mutableSetOf<UUID>()
     private var closed = false
 
-    init {
-        external.values.filterNot(evidence::hasSavedDebit).forEach { defer(it) }
+    private fun verifySavedDebits() {
+        val unverified = mutableListOf<PendingBedRefund>()
+        for (refund in external.values) {
+            if (!evidence.verifySavedDebit(refund)) {
+                unverified += refund
+            }
+        }
+
+        unverified.forEach { defer(it) }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -73,7 +84,11 @@ internal class BedRefunds(
 
     override fun enqueue(refund: PendingBedRefund): Boolean {
         val existing = pending[refund.id]
-        return if (existing != null) existing == refund else publish(refund)
+        if (existing != null) {
+            return existing == refund
+        }
+
+        return saves.withDeferredDiagnostics { publish(refund) }
     }
 
     private fun publish(refund: PendingBedRefund): Boolean {
@@ -88,7 +103,7 @@ internal class BedRefunds(
             if (online) {
                 checkpointRetries.add(refund.id)
                 defer(refund)
-            } else if (!evidence.hasSavedDebit(refund)) {
+            } else if (!evidence.verifySavedDebit(refund)) {
                 defer(refund)
             }
         }
@@ -109,23 +124,25 @@ internal class BedRefunds(
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
-        val player = event.player
-        evidence.reconcilePlacements(player, store)
-        for (refund in evidence.pendingRollbacks(player)) {
-            pending.putIfAbsent(refund.id, refund)
-        }
+        saves.withDeferredDiagnostics {
+            val player = event.player
+            evidence.reconcilePlacements(player, store)
+            for (refund in evidence.pendingRollbacks(player)) {
+                pending.putIfAbsent(refund.id, refund)
+            }
 
-        for (refund in pending.values.filter { it.playerId == player.uniqueId }) {
-            checkpointRetries.remove(refund.id)
-            suspended.remove(refund.id)
-            reported.remove(refund.id)
+            for (refund in pending.values.filter { it.playerId == player.uniqueId }) {
+                checkpointRetries.remove(refund.id)
+                suspended.remove(refund.id)
+                reported.remove(refund.id)
 
-            // Check once even if the player cannot receive items or has no storage space.
-            val externalRollback = refund.id in external
-            if (refund.mode == null || !evidence.confirmsDebit(player, refund, externalRollback)) {
-                defer(refund)
-            } else {
-                deliver(refund)
+                // Check once even if the player cannot receive items or has no storage space.
+                val externalRollback = refund.id in external
+                if (refund.mode == null || !evidence.verifyDebit(player, refund, externalRollback)) {
+                    defer(refund)
+                } else {
+                    deliver(refund)
+                }
             }
         }
     }
@@ -133,8 +150,10 @@ internal class BedRefunds(
     @EventHandler
     fun onTickEnd(event: ServerTickEndEvent) {
         if (event.tickNumber % RETRY_INTERVAL == 0) {
-            for (refund in pending.values.toList()) {
-                deliver(refund)
+            saves.withDeferredDiagnostics {
+                for (refund in pending.values.toList()) {
+                    deliver(refund)
+                }
             }
         }
     }
@@ -143,7 +162,7 @@ internal class BedRefunds(
         val mode = refund.mode?.takeUnless { closed } ?: return null
 
         val state = profiles.state(refund.playerId)
-        val ready = state.usableProfile && !state.pendingOrQuarantined && state.activeMode == mode
+        val ready = state.readyFor(mode)
         return findPlayer(refund.playerId)?.takeIf { player ->
             val connectedProfile = player.isConnected && !player.isDead && player.gameMode.playerMode() == mode
             ready && connectedProfile && !actions.blocks(player)
@@ -195,8 +214,22 @@ internal class BedRefunds(
         }
     }
 
-    private companion object {
-        const val RETRY_INTERVAL = 20
+    companion object {
+        private const val RETRY_INTERVAL = 20
+
+        /** Load the primary world's rollback records and check their player saves before attaching listeners. */
+        fun load(
+            plugin: JavaPlugin,
+            profiles: ProfileAccess,
+            actions: ProfileActionGuard,
+            findPlayer: (UUID) -> Player?,
+        ): BedRefunds {
+            val primary = requireNotNull(plugin.server.getWorld(NamespacedKey.minecraft("overworld")))
+            val store = BedRefundStore(primary.persistentDataContainer, plugin.logger)
+            val refunds = BedRefunds(plugin, profiles, actions, findPlayer, store, store.load())
+            refunds.saves.withDeferredDiagnostics { refunds.verifySavedDebits() }
+            return refunds
+        }
     }
 }
 
@@ -209,8 +242,8 @@ private enum class DeliveryResult {
 private class BedRefundDelivery(
     private val plugin: JavaPlugin,
     private val evidence: BedRefundEvidence,
+    private val saves: BedRefundSaves,
 ) {
-    private val saved = SavedPlayerProfiles(plugin.server.levelDirectory)
     private val decoded = mutableMapOf<UUID, ItemStack>()
     private val rollbacks = mutableMapOf<UUID, Rollback>()
     private val interruptedRollbacks = mutableSetOf<UUID>()
@@ -228,7 +261,7 @@ private class BedRefundDelivery(
 
             // A confirmed player save can precede a failed debt deletion or a restart.
             player.persistentDataContainer.has(key) -> {
-                if (evidence.confirmsDebit(player, refund, offlineRollback)) {
+                if (evidence.verifyDebit(player, refund, offlineRollback)) {
                     reconcileReceipt(refund, player, key)
                 } else {
                     DeliveryResult.DEFERRED
@@ -251,8 +284,8 @@ private class BedRefundDelivery(
         val credit = findCredit(refund.mainHandSlot, player.inventory, item)
         return when {
             credit == null -> DeliveryResult.FULL
-            !evidence.confirmsDebit(player, refund, offlineRollback) -> DeliveryResult.DEFERRED
-            !canGrant(refund, player, key) -> DeliveryResult.DEFERRED
+            !evidence.verifyDebit(player, refund, offlineRollback) -> DeliveryResult.DEFERRED
+            !prepareGrant(refund, player, key) -> DeliveryResult.DEFERRED
             else -> grant(refund, player, key, credit)
         }
     }
@@ -278,14 +311,14 @@ private class BedRefundDelivery(
         }
 
         val confirmed =
-            when (val marker = saved.readMarker(refund.playerId, key)) {
+            when (val marker = saves.read(refund.playerId).marker(key)) {
                 is SavedMarker.Available -> {
                     marker.bytes.contentEquals(receipt)
                 }
 
                 SavedMarker.Missing -> {
                     player.saveData()
-                    saved.contains(refund.playerId, key, receipt)
+                    saves.read(refund.playerId).contains(key, receipt)
                 }
 
                 SavedMarker.Unavailable -> {
@@ -295,12 +328,12 @@ private class BedRefundDelivery(
         return if (confirmed) DeliveryResult.CONFIRMED else DeliveryResult.DEFERRED
     }
 
-    private fun canGrant(
+    private fun prepareGrant(
         refund: PendingBedRefund,
         player: Player,
         key: NamespacedKey,
     ): Boolean =
-        when (val marker = saved.readMarker(refund.playerId, key)) {
+        when (val marker = saves.read(refund.playerId).marker(key)) {
             SavedMarker.Missing -> {
                 rollbacks.remove(refund.id)
                 true
@@ -328,7 +361,7 @@ private class BedRefundDelivery(
 
         // A save may have succeeded before confirmation failed. Persist the rollback before regranting.
         player.saveData()
-        val reverted = saved.readMarker(refund.playerId, key) == SavedMarker.Missing
+        val reverted = saves.read(refund.playerId).marker(key) == SavedMarker.Missing
         if (reverted) {
             rollbacks.remove(refund.id)
         }
@@ -349,7 +382,7 @@ private class BedRefundDelivery(
             records.set(key, PersistentDataType.BYTE_ARRAY, receipt)
             player.inventory.setRefundSlot(credit.slot, credit.after)
             player.saveData()
-            confirmed = saved.contains(refund.playerId, key, receipt)
+            confirmed = saves.read(refund.playerId).contains(key, receipt)
         } finally {
             if (!confirmed) {
                 // Suspend retries until both the original slot and marker state are restored.
