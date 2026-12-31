@@ -4,8 +4,8 @@
 package ru.h1karo.sharecontrol.paper.command
 
 import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
-import ru.h1karo.sharecontrol.core.blocks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 
 internal interface BlockCommandContext : CommandContext {
     /** Looks up the current target on the server thread after authorization. */

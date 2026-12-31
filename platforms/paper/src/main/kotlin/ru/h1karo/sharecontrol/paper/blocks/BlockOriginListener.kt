@@ -20,12 +20,9 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerStatisticIncrementEvent
 import org.bukkit.event.world.GenericGameEvent
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
-import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
-import ru.h1karo.sharecontrol.core.blocks.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
-import ru.h1karo.sharecontrol.core.blocks.CreativePlacementDecision
-import ru.h1karo.sharecontrol.core.blocks.CreativePlacementDenial
-import ru.h1karo.sharecontrol.core.blocks.CreativePlacementResult
+import ru.h1karo.sharecontrol.core.blocks.actions.CreativePlacementDecision
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
@@ -134,28 +131,21 @@ internal class BlockOriginListener(
             }
 
         return when (val decision = CreativePlacementDecision.decide(mode, rules, permission, materialKey)) {
-            CreativePlacementResult.MarkCreativeBlock -> {
+            CreativePlacementDecision.Result.MarkCreativeBlock -> {
                 place(event, rules, creative = true, onDenied)
             }
 
-            CreativePlacementResult.AllowOrdinaryPlacement -> {
+            CreativePlacementDecision.Result.AllowOrdinaryPlacement -> {
                 place(event, rules, creative = false, onDenied)
             }
 
-            is CreativePlacementResult.Denied -> {
-                when (decision.reason) {
-                    CreativePlacementDenial.ACCESS_DENIED -> {
-                        onDenied(RulesMessages.creativePlacePermissionDenied(BlockPermissions.PLACE.node))
-                    }
+            CreativePlacementDecision.Result.AccessDenied -> {
+                onDenied(RulesMessages.creativePlacePermissionDenied(BlockPermissions.PLACE.node))
+                false
+            }
 
-                    CreativePlacementDenial.INELIGIBLE_MATERIAL -> {
-                        val eligibility = rules.evaluateCreativeMaterial(materialKey)
-                        if (eligibility is CreativeMaterialEligibility.Denied) {
-                            onDenied(RulesMessages.creativeMaterialDenied(eligibility, materialKey))
-                        }
-                    }
-                }
-
+            is CreativePlacementDecision.Result.MaterialDenied -> {
+                onDenied(RulesMessages.creativeMaterialDenied(decision.denial, materialKey))
                 false
             }
         }

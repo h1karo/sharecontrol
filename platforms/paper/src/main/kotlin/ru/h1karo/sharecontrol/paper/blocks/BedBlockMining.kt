@@ -5,10 +5,10 @@ package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.Material
 import org.bukkit.block.Block
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchSnapshot
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 
 internal class BedBlockMining(
     private val batches: BlockMarkBatches,
@@ -60,15 +60,16 @@ internal class BedBlockMining(
 
     fun finish(
         bed: BedRead.Marked,
+        checkedMark: BlockMark,
         removalConfirmed: Boolean,
     ): Boolean {
         val blocks = bed.structure.parts
         val canRestore = bed.remaining.all { it.matches() || it.previous.block.blockData == it.previous.blockData }
         return when {
             !removalConfirmed && canRestore -> restore(bed.remaining, "bed removal was not confirmed")
-            cleanup.clear(blocks, bed.mark, retireCounterpart = !removalConfirmed) -> true
+            cleanup.clear(blocks, checkedMark, retireCounterpart = !removalConfirmed) -> true
             blocks.all { it.type.isAir } -> restore(bed.remaining, "cannot clear bed marks")
-            else -> cleanup.defer(bed, retireCounterpart = !removalConfirmed)
+            else -> cleanup.defer(blocks, checkedMark, retireCounterpart = !removalConfirmed)
         }
     }
 }

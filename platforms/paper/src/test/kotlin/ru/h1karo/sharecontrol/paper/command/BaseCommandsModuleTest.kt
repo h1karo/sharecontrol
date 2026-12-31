@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
-import ru.h1karo.sharecontrol.core.blocks.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.messages.LocaleSettings
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore

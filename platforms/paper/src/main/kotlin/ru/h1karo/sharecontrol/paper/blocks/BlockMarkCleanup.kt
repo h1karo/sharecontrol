@@ -4,9 +4,11 @@
 package ru.h1karo.sharecontrol.paper.blocks
 
 import org.bukkit.block.Block
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import java.util.logging.Level
 import java.util.logging.Logger
 
 internal class BlockMarkCleanup(
@@ -22,11 +24,18 @@ internal class BlockMarkCleanup(
         val position = block.position()
         var retries = 0
         return pending.add(block) {
-            if (!confirmed() || marks.clearBlockMark(position, expectedMark) != ClearBlockMarkResult.Unavailable) {
+            if (!confirmed()) {
+                return@add true
+            }
+
+            try {
+                marks.clearBlockMark(position, expectedMark)
                 true
-            } else {
+            } catch (_: BlockMarkConflictException) {
+                true
+            } catch (failure: BlockMarkUnavailableException) {
                 if (retries == 0) {
-                    logger.warning("Cannot clear the previous mark at $position. Retrying the conditional removal.")
+                    logger.log(Level.WARNING, "Cannot clear the previous mark at $position. Retrying.", failure)
                 }
 
                 retries++

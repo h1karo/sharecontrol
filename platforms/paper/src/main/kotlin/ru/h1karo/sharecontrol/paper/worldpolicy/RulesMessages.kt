@@ -3,8 +3,8 @@
 
 package ru.h1karo.sharecontrol.paper.worldpolicy
 
-import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialDenialReason
-import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility.CreativeMaterialDenialReason
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
 

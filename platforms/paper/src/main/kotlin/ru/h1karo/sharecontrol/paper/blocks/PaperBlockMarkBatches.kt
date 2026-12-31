@@ -6,24 +6,27 @@ package ru.h1karo.sharecontrol.paper.blocks
 import org.bukkit.Server
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchChange
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchRejection
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchSnapshot
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchWriteResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
-import ru.h1karo.sharecontrol.core.blocks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchRejection
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 import java.io.IOException
 
 /** Coordinates complete mark snapshots and conditional writes across the affected positions. */
 internal class PaperBlockMarkBatches(
-    plugin: JavaPlugin,
+    private val plugin: JavaPlugin,
     private val server: Server,
 ) : BlockMarkBatches {
     private val keyFactory = BlockMarkKeyFactory(plugin)
     private val records = ChunkMarkData()
+    private val readFailures = MarkStorageDiagnostics()
+    private val writeFailures = MarkStorageDiagnostics()
 
+    @Suppress("TooGenericExceptionCaught")
     override fun readBatch(positions: List<BlockPosition>): BlockMarkBatchReadResult =
         when {
             positions.isEmpty() -> {
@@ -37,12 +40,14 @@ internal class PaperBlockMarkBatches(
             else -> {
                 try {
                     readLoadedBatch(positions)
-                } catch (_: RuntimeException) {
+                } catch (failure: RuntimeException) {
+                    readFailures.report(plugin.logger, "read marks at ${positions.first()}", failure)
                     BlockMarkBatchReadResult.Rejected(BlockMarkBatchRejection.UNAVAILABLE)
                 }
             }
         }
 
+    @Suppress("TooGenericExceptionCaught")
     override fun writeBatch(
         snapshot: BlockMarkBatchSnapshot,
         changes: Map<BlockPosition, BlockMarkBatchChange>,
@@ -53,9 +58,11 @@ internal class PaperBlockMarkBatches(
 
         return try {
             writeLoadedBatch(snapshot, changes)
-        } catch (_: IOException) {
+        } catch (failure: IOException) {
+            writeFailures.report(plugin.logger, "write marks at ${changes.keys.first()}", failure)
             BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.UNAVAILABLE)
-        } catch (_: RuntimeException) {
+        } catch (failure: RuntimeException) {
+            writeFailures.report(plugin.logger, "write marks at ${changes.keys.first()}", failure)
             BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.UNAVAILABLE)
         }
     }
@@ -160,7 +167,10 @@ internal class PaperBlockMarkBatches(
             val mark = change.mark
             // An unchanged record may be stale. Retain its bytes without endorsing it as a new mark.
             val preserved = mark == current.marks[position]
-            actualMaterial == change.expectedMaterialKey &&
-                (preserved || mark == null || mark.materialKey == actualMaterial)
+            if (actualMaterial != change.expectedMaterialKey) {
+                return@all false
+            }
+
+            preserved || mark == null || mark.materialKey == actualMaterial
         }
 }

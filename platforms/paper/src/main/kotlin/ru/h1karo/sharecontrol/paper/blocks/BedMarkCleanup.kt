@@ -13,12 +13,12 @@ import org.bukkit.event.Listener
 import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchChange
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchSnapshot
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchWriteResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.context.WorldId
 import kotlin.math.abs
 
@@ -68,21 +68,22 @@ internal class BedMarkCleanup(
     }
 
     fun defer(
-        bed: BedRead.Marked,
+        blocks: List<Block>,
+        mark: BlockMark,
         retireCounterpart: Boolean,
     ): Boolean {
-        val (first, second) = bed.structure.parts
+        val (first, second) = blocks
         val action = if (retireCounterpart) RETIRE_COUNTERPART else ""
         val suffix = "${first.x}_${first.y}_${first.z}_${second.x}_${second.z}$action"
-        val key = NamespacedKey(plugin, "${prefix.key}${bed.mark.revision}_$suffix")
+        val key = NamespacedKey(plugin, "${prefix.key}${mark.revision}_$suffix")
         val storage = first.chunk.persistentDataContainer
         if (storage.has(key)) {
             return false
         }
 
-        storage.set(key, PersistentDataType.BYTE_ARRAY, BlockMarkCodec.encode(bed.mark))
+        storage.set(key, PersistentDataType.BYTE_ARRAY, BlockMarkCodec.encode(mark))
         active += chunkPosition(first.position())
-        plugin.logger.warning("Deferred cleanup of bed revision ${bed.mark.revision} at ${first.position()}.")
+        plugin.logger.warning("Deferred cleanup of bed revision ${mark.revision} at ${first.position()}.")
         return true
     }
 

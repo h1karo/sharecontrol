@@ -73,7 +73,9 @@ Package names below are relative to `ru.h1karo.sharecontrol`. Start in the featu
 | --- | --- |
 | `command`, `runtime`, `messages` | `command` dispatches and authorizes requests. `runtime` coordinates stages. `messages` validates catalogs, maintains locales and renders messages. |
 | `core.access`, `core.context` | Action permissions, world identity and `PlayerMode`. |
-| `core.blocks`, `core.profiles` | Mark and movement decisions. `ProfileMode` aliases `PlayerMode`. `ProfileRecord` owns record invariants, `ProfileRules` prepares transitions, `PlayerProfiles` stores records and `ProfileAccess` exposes live state. |
+| `core.blocks.policy`, `core.blocks.actions` | `BlockRules` owns the mining policy and configured materials. Placement returns the original material denial. Both single-block and bed dismantling return the checked mark. Movement planning and whole-effect and selective destruction decisions use the same origin facts. |
+| `core.blocks.marks`, `marks.edit`, `marks.batch` | World positions, mark values and the single-record port are shared by inspection, corrections and conditional batch operations. `CommitBlockMarkBatch` checks eligibility before writing a complete snapshot. |
+| `core.profiles` | `ProfileMode` aliases `PlayerMode`. `ProfileRecord` owns record invariants, `ProfileRules` prepares transitions, `PlayerProfiles` stores records and `ProfileAccess` exposes live state. |
 | `core.restrictions.interaction`, `core.restrictions.transfer` | Production and transfer decisions for the corresponding Paper listeners. |
 | `updates`, `updates.guice`, `updates.command`, `updates.lifecycle` | Release parsing, selection and shared check service, module wiring, manual checks and automatic checks. The command and lifecycle share one service. |
 | `paper`, `paper.command`, `paper.delivery` | Plugin, platform bindings, root sender adaptation and reply sessions sit in `paper`. Command assembly, registration and Paper branches live in `paper.command`. `PaperMessageDelivery` renders for recipients. |
@@ -108,6 +110,8 @@ Select the installed language once per recipient using the configured mode, clie
 Standalone chat notices and command permission denials receive one ShareControl prefix. Ordinary command replies and default action-bar output are unprefixed. Operational logs identify the plugin through its named logger. Paper delivers formatted results through Adventure. Other adapters can use their native text API.
 
 ## State and asynchronous work
+
+For single-position writes, `BlockMarks.Expected.Absent` requires a confirmed empty record. A replacement or removal compares the complete previous mark, including attribution and any revision, even for an unchanged edit. Paper checks the live material for placement and moderation. Cleanup after confirmed removal checks the record independently of the current block. A reservation, changed material or changed mark raises `BlockMarkConflictException`. Only storage unavailability triggers a cleanup retry. Failed writes retain their original cause and any rollback failure.
 
 On Paper, block marks are stored with chunks in PDC. Inactive player profiles and transition state are stored with players in PDC. Minecraft owns the active inventory. PDC access and codecs stay in `:paper`. Core ports distinguish a successfully read empty position from unavailable or unknown-format data. Preserve records that cannot be interpreted. Stop any resource-granting action that depends on them.
 

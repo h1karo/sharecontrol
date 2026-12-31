@@ -20,11 +20,11 @@ import org.bukkit.event.block.BlockPhysicsEvent
 import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.block.BlockPistonRetractEvent
 import org.bukkit.event.entity.EntityExplodeEvent
-import ru.h1karo.sharecontrol.core.blocks.BlockEffectGuard
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.DestructionPlan
-import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
+import ru.h1karo.sharecontrol.core.blocks.actions.BlockEffectGuard
+import ru.h1karo.sharecontrol.core.blocks.actions.DestructionPlan
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import java.util.IdentityHashMap
 
 // Paper registers a separate handler for each event type and dispatch priority.

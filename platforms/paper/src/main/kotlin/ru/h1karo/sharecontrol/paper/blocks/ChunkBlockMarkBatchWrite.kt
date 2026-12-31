@@ -6,9 +6,8 @@ package ru.h1karo.sharecontrol.paper.blocks
 import org.bukkit.NamespacedKey
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchRejection
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchWriteResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 import java.io.IOException
 
 internal fun writeChunkMarkBatch(
@@ -32,6 +31,7 @@ internal fun writeChunkMarkBatch(
     return replaceContainer(container, replacement, original)
 }
 
+@Suppress("TooGenericExceptionCaught")
 private fun replaceContainer(
     container: PersistentDataContainer,
     replacement: ByteArray,
@@ -40,16 +40,29 @@ private fun replaceContainer(
     try {
         container.readFromBytes(replacement, true)
         BlockMarkBatchWriteResult.Applied
-    } catch (_: IOException) {
-        restoreContainer(container, original)
-    } catch (_: RuntimeException) {
-        restoreContainer(container, original)
+    } catch (failure: IOException) {
+        restoreContainer(container, original, failure)
+    } catch (failure: RuntimeException) {
+        restoreContainer(container, original, failure)
     }
 
+@Suppress("TooGenericExceptionCaught")
 private fun restoreContainer(
     container: PersistentDataContainer,
     original: ByteArray,
-): BlockMarkBatchWriteResult {
-    container.readFromBytes(original, true)
-    return BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.UNAVAILABLE)
+    failure: Exception,
+): Nothing {
+    try {
+        container.readFromBytes(original, true)
+    } catch (recovery: IOException) {
+        if (failure !== recovery) {
+            failure.addSuppressed(recovery)
+        }
+    } catch (recovery: RuntimeException) {
+        if (failure !== recovery) {
+            failure.addSuppressed(recovery)
+        }
+    }
+
+    throw failure
 }

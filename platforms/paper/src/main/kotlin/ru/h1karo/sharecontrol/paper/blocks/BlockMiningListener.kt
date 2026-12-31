@@ -11,14 +11,13 @@ import org.bukkit.event.Listener
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockDropItemEvent
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
-import ru.h1karo.sharecontrol.core.blocks.BlockBreakDecision
-import ru.h1karo.sharecontrol.core.blocks.BlockBreakResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
-import ru.h1karo.sharecontrol.core.blocks.BlockPosition
-import ru.h1karo.sharecontrol.core.blocks.InspectBlockMark
+import ru.h1karo.sharecontrol.core.blocks.actions.BlockBreakDecision
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
@@ -67,18 +66,18 @@ internal class BlockMiningListener(
     ): Boolean {
         val block = event.block
         val mark = inspectBlockMark(block.position(), block.type.key.key)
-        return when (decide(event, mark)) {
-            BlockBreakResult.Vanilla -> {
+        return when (val decision = decide(event, mark)) {
+            BlockBreakDecision.Result.Vanilla -> {
                 true
             }
 
-            BlockBreakResult.Protected -> {
+            BlockBreakDecision.Result.Protected -> {
                 onDenied(RulesMessages.protectedBreak())
                 false
             }
 
-            BlockBreakResult.DismantleWithoutRewards -> {
-                dismantle(event, (mark as BlockMarkReadResult.Marked).mark)
+            is BlockBreakDecision.Result.DismantleWithoutRewards -> {
+                dismantle(event, decision.mark)
             }
         }
     }
@@ -98,8 +97,9 @@ internal class BlockMiningListener(
             }
 
             is BedRead.Marked -> {
-                if (decide(event, BlockMarkReadResult.Marked(bed.mark)) == BlockBreakResult.DismantleWithoutRewards) {
-                    dismantle(event, bed.mark, bed)
+                val decision = decide(event, BlockMarkReadResult.Marked(bed.mark))
+                if (decision is BlockBreakDecision.Result.DismantleWithoutRewards) {
+                    dismantle(event, decision.mark, bed)
                 } else {
                     onDenied(RulesMessages.protectedBreak())
                     false
@@ -110,7 +110,7 @@ internal class BlockMiningListener(
     private fun decide(
         event: BlockBreakEvent,
         mark: BlockMarkReadResult,
-    ): BlockBreakResult {
+    ): BlockBreakDecision.Result {
         val snapshot = settings.current.worlds
         val rules = snapshot.resolve(event.block.world.name)
         val mode = event.player.gameMode.playerMode()
@@ -145,7 +145,7 @@ internal class BlockMiningListener(
             } else {
                 beds.queue(bed) {
                     dismantles.remove(position, attempt)
-                    event.isCancelled || beds.finish(bed, attempt.removalConfirmed)
+                    event.isCancelled || beds.finish(bed, mark, attempt.removalConfirmed)
                 }
             }
         if (queued) {

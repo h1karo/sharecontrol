@@ -3,10 +3,9 @@
 
 package ru.h1karo.sharecontrol.paper.command
 
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
-import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
@@ -110,6 +109,8 @@ internal object BlockMarkMessages {
 
     fun editUnavailable(target: BlockCommandTarget.Found) = Message(DOMAIN, EDIT_UNAVAILABLE, target.arguments())
 
+    fun editConflict(target: BlockCommandTarget.Found) = Message(DOMAIN, EDIT_CONFLICT, target.arguments())
+
     fun edit(
         target: BlockCommandTarget.Found,
         mark: Boolean,
@@ -125,14 +126,6 @@ internal object BlockMarkMessages {
                     if (mark) ALREADY_MARKED else ALREADY_UNMARKED
                 }
 
-                BlockMarkEditResult.MaterialChanged, BlockMarkEditResult.RecordChanged -> {
-                    EDIT_CONFLICT
-                }
-
-                BlockMarkEditResult.Unavailable -> {
-                    EDIT_UNAVAILABLE
-                }
-
                 BlockMarkEditResult.MultiPosition -> {
                     EDIT_MULTIPOSITION
                 }
@@ -142,9 +135,8 @@ internal object BlockMarkMessages {
                 }
 
                 is BlockMarkEditResult.IneligibleMaterial -> {
-                    val denial = CreativeMaterialEligibility.Denied(result.reason)
                     return RulesMessages
-                        .creativeMaterialDenied(denial, target.materialKey)
+                        .creativeMaterialDenied(result.denial, target.materialKey)
                         .copy(cause = Message.Cause.COMMAND_REPLY)
                 }
             }

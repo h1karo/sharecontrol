@@ -16,15 +16,15 @@ import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.command.RootCommand
-import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.BlockPosition
-import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
-import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
@@ -139,7 +139,7 @@ internal class BlockMarkCommandsTest {
 
         val editor = Context("mark", Locale.ENGLISH)
         assertTrue(root.execute(editor, listOf("mark")))
-        assertEquals(listOf(stale to BlockMarkEdit.Mark(actor)), marks.edits)
+        assertEquals(listOf(BlockMarks.Expected.Present(stale) to BlockMarkEdit.Mark(actor)), marks.edits)
         assertEquals(
             listOf("§cThe block or mark at world (-2, 65, 17) for stone changed. Run /sc inspect again."),
             editor.replies,
@@ -158,7 +158,8 @@ internal class BlockMarkCommandsTest {
         assertTrue(root.execute(marking, listOf("mark")))
         assertTrue(root.execute(unmarking, listOf("unmark")))
 
-        assertEquals(listOf(stale to BlockMarkEdit.Mark(actor), stale to BlockMarkEdit.Clear), marks.edits)
+        val expected = BlockMarks.Expected.Present(stale)
+        assertEquals(listOf(expected to BlockMarkEdit.Mark(actor), expected to BlockMarkEdit.Clear), marks.edits)
         assertEquals(
             listOf(
                 "§cThe block or mark at world (-2, 65, 17) for stone belongs to a multipart block. " +
@@ -208,6 +209,21 @@ internal class BlockMarkCommandsTest {
             context.replies,
         )
         assertTrue(marks.edits.isEmpty())
+    }
+
+    @Test
+    fun technicalFailureAfterAnEmptyReadReportsUnavailableInsteadOfConflict() {
+        val marks = RecordingMarks(failure = BlockMarkUnavailableException(IllegalStateException("write failed")))
+        val root = createRoot(marks)
+        val context = Context("mark", Locale.ENGLISH)
+
+        assertTrue(root.execute(context, listOf("mark")))
+
+        assertEquals(listOf(BlockMarks.Expected.Absent to BlockMarkEdit.Mark(actor)), marks.edits)
+        assertEquals(
+            listOf("§cCannot edit the mark at world (-2, 65, 17) for stone. Mark data is unavailable."),
+            context.replies,
+        )
     }
 
     @Test
@@ -305,11 +321,12 @@ internal class BlockMarkCommandsTest {
     }
 
     private class RecordingMarks(
-        private val editResult: BlockMarkEditResult.Stored = BlockMarkEditResult.RecordChanged,
+        private val editResult: BlockMarkEditResult.Stored? = null,
         private val observedMaterialKey: String = found.materialKey,
+        private val failure: BlockMarkUnavailableException? = null,
     ) : BlockMarks {
         var current: BlockMarkReadResult = BlockMarkReadResult.Unmarked
-        val edits = mutableListOf<Pair<BlockMark?, BlockMarkEdit>>()
+        val edits = mutableListOf<Pair<BlockMarks.Expected, BlockMarkEdit>>()
         var reads = 0
             private set
 
@@ -326,37 +343,27 @@ internal class BlockMarkCommandsTest {
         override fun editBlockMark(
             position: BlockPosition,
             observedMaterialKey: String,
-            expectedMark: BlockMark?,
+            expectedMark: BlockMarks.Expected,
             edit: BlockMarkEdit,
         ): BlockMarkEditResult.Stored {
             assertEquals(found.position, position)
             assertEquals(this.observedMaterialKey, observedMaterialKey)
             edits += expectedMark to edit
-            return editResult
+            failure?.let { throw it }
+            return editResult ?: throw BlockMarkConflictException(BlockMarkConflictException.Reason.MARK_CHANGED)
         }
-
-        override fun setBlockMark(
-            position: BlockPosition,
-            observedMaterialKey: String,
-            attribution: BlockAttribution,
-        ): StoredMarkSetResult = error("Commands must edit conditionally")
 
         override fun recordPlacement(
             position: BlockPosition,
             observedMaterialKey: String,
             attribution: BlockAttribution,
-            expectedMark: BlockMark?,
-        ): StoredMarkSetResult = error("Commands do not place blocks")
-
-        override fun clearBlockMark(
-            position: BlockPosition,
-            expectedMaterialKey: String,
-        ): ClearBlockMarkResult = error("Commands must edit conditionally")
+            expectedMark: BlockMarks.Expected,
+        ): Unit = error("Commands do not place blocks")
 
         override fun clearBlockMark(
             position: BlockPosition,
             expectedMark: BlockMark,
-        ): ClearBlockMarkResult = error("Commands must edit conditionally")
+        ): Unit = error("Commands must edit conditionally")
     }
 
     private companion object {

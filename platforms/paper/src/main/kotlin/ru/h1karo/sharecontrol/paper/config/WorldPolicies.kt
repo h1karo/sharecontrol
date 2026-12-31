@@ -3,8 +3,8 @@
 
 package ru.h1karo.sharecontrol.paper.config
 
-import ru.h1karo.sharecontrol.core.blocks.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import java.util.Collections
 import java.util.Locale
 
