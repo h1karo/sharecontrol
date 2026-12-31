@@ -86,8 +86,6 @@ private fun logicalEntries(source: String): Sequence<String> =
         }
     }
 
-internal fun String.isComment(): Boolean = startsWith('#') || startsWith('!')
-
 internal fun malformedKey(source: String): String? =
     logicalEntries(source).firstNotNullOfOrNull { entry ->
         try {

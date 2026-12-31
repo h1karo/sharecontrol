@@ -11,16 +11,6 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
  * every prior record intact. Callers must discover and validate all affected world positions.
  */
 interface BlockMarkBatches {
-    enum class BlockMarkBatchRejection {
-        INCOMPLETE_OBJECT,
-        DUPLICATE_POSITION,
-        MATERIAL_CHANGED,
-        UNAVAILABLE,
-        CONFLICTING_MARK,
-        INELIGIBLE_MATERIAL,
-        CROSS_CHUNK_WRITE,
-    }
-
     sealed interface BlockMarkBatchReadResult {
         data class Available(
             val snapshot: BlockMarkBatchSnapshot,
@@ -29,16 +19,6 @@ interface BlockMarkBatches {
         data class Rejected(
             val reason: BlockMarkBatchRejection,
         ) : BlockMarkBatchReadResult
-    }
-
-    sealed interface BlockMarkBatchWriteResult {
-        data object Applied : BlockMarkBatchWriteResult
-
-        data object Unchanged : BlockMarkBatchWriteResult
-
-        data class Rejected(
-            val reason: BlockMarkBatchRejection,
-        ) : BlockMarkBatchWriteResult
     }
 
     fun readBatch(positions: List<BlockPosition>): BlockMarkBatchReadResult

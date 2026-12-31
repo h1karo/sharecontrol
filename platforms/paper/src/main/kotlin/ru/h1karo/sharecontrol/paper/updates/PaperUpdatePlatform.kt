@@ -21,7 +21,6 @@ import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.UpdateSettings
-import java.util.concurrent.Executor
 
 internal class PaperUpdatePlatform
     @Inject
@@ -31,14 +30,13 @@ internal class PaperUpdatePlatform
         private val access: PaperAccess,
         private val messages: MessageService,
     ) : UpdatePlatform {
-        override val delivery =
-            Executor { task ->
-                try {
-                    plugin.server.scheduler.runTask(plugin, task)
-                } catch (_: IllegalPluginAccessException) {
-                    // Paper stopped accepting tasks during shutdown.
-                }
+        override fun enqueueDelivery(task: Runnable) {
+            try {
+                plugin.server.scheduler.runTask(plugin, task)
+            } catch (_: IllegalPluginAccessException) {
+                // Paper stopped accepting tasks during shutdown.
             }
+        }
 
         override fun observeSettings(prepare: (UpdateSettings) -> Runnable): AutoCloseable = config.onUpdates(prepare)
 

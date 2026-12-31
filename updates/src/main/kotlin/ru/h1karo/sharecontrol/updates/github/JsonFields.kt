@@ -17,32 +17,32 @@ internal fun JsonElement.asJsonArray(description: String): JsonArray {
     return asJsonArray
 }
 
-internal fun JsonObject.requiredArray(name: String): JsonArray {
+internal fun JsonObject.getArray(name: String): JsonArray {
     val value =
         get(name)?.takeUnless(JsonElement::isJsonNull)
             ?: throw IllegalArgumentException("Required array '$name' is missing")
     return value.asJsonArray("'$name'")
 }
 
-internal fun JsonObject.requiredString(name: String): String {
-    val value = optionalString(name)
+internal fun JsonObject.getString(name: String): String {
+    val value = findString(name)
     return requireNotNull(value) { "Missing $name" }
 }
 
-internal fun JsonObject.optionalString(name: String): String? {
+internal fun JsonObject.findString(name: String): String? {
     val value = get(name)?.takeUnless(JsonElement::isJsonNull) ?: return null
 
     require(value.isJsonPrimitive && value.asJsonPrimitive.isString) { "'$name' must be a string" }
     return value.asString
 }
 
-internal fun JsonObject.requiredInt(name: String): Int {
-    val value = requiredLong(name)
+internal fun JsonObject.getInt(name: String): Int {
+    val value = getLong(name)
     require(value in Int.MIN_VALUE..Int.MAX_VALUE) { "Integer out of range: $name" }
     return value.toInt()
 }
 
-internal fun JsonObject.requiredLong(name: String): Long {
+internal fun JsonObject.getLong(name: String): Long {
     val number = get(name)
     require(number != null && number.isJsonPrimitive) { "Expected integer: $name" }
 
@@ -51,7 +51,7 @@ internal fun JsonObject.requiredLong(name: String): Long {
     return requireNotNull(number.asString.toLongOrNull()) { "Invalid integer: $name" }
 }
 
-internal fun JsonObject.requiredBoolean(name: String): Boolean {
+internal fun JsonObject.getBoolean(name: String): Boolean {
     val value =
         get(name)?.takeUnless(JsonElement::isJsonNull)
             ?: throw IllegalArgumentException("Required boolean '$name' is missing")

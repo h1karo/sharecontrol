@@ -5,11 +5,11 @@ package ru.h1karo.sharecontrol.paper.blocks.movement.journal
 
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchRejection
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
-import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchRejection
-import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 
 internal class SettleBlockMovement(
     private val batches: BlockMarkBatches,

@@ -10,7 +10,6 @@ import com.google.inject.multibindings.Multibinder
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferGrant
-import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
@@ -36,5 +35,3 @@ internal class TransferModule : AbstractModule() {
         access: TransferAccess,
     ): ActiveMenus = ActiveMenus(access) { task -> plugin.server.scheduler.runTask(plugin, task) }
 }
-
-internal val transferDenied = Message("transfers", "denied", emptyMap(), Message.Cause.STANDALONE_NOTICE)

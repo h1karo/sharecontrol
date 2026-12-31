@@ -11,6 +11,7 @@ import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
@@ -34,6 +35,10 @@ internal class BlockOriginModule : AbstractModule() {
         bind(PendingBlockLookup::class.java).to(PendingBlockChanges::class.java)
         binder().bindLifecycle(StartupStage.ATTACH, BlockOriginLifecycle::class.java)
     }
+
+    @Provides
+    @Singleton
+    fun provideInspection(marks: BlockMarks): InspectBlockMark = InspectBlockMark(marks)
 
     @Provides
     @Singleton

@@ -26,7 +26,6 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemConsumeEvent
 import ru.h1karo.sharecontrol.core.restrictions.interaction.MachineProduction.ALLOW
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
-import ru.h1karo.sharecontrol.core.restrictions.interaction.reviewedPlacement
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.event.restrictions.production.ProductionGuard
 import ru.h1karo.sharecontrol.paper.event.restrictions.production.ProductionGuard.Refused
@@ -52,7 +51,7 @@ internal class ItemActions
         private fun applyItemPolicy(event: PlayerInteractEvent) {
             val held = event.heldMaterials()
             val rules = settings.current.worlds.resolve(event.player.world.name)
-            val items = held.filterNot { it.isAir || rules.reviewedPlacement(it.key.key) }
+            val items = held.filterNot { it.isAir || rules.allowsCreativePlacement(it.key.key) }
             itemUse.applyTo(event, items)
         }
 

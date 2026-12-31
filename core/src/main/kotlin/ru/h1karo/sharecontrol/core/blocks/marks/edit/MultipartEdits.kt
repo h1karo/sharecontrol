@@ -6,8 +6,8 @@ package ru.h1karo.sharecontrol.core.blocks.marks.edit
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 
-internal fun BlockMarks.Expected.requiresBatch(liveMaterial: String): Boolean {
-    if (CreativeBlockMaterial.isMultipart(liveMaterial)) {
+internal fun BlockMarks.Expected.requiresBatch(liveMultipart: Boolean): Boolean {
+    if (liveMultipart) {
         return true
     }
 

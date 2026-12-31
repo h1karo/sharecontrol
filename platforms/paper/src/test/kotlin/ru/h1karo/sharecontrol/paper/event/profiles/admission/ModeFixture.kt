@@ -3,6 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
+import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
 import com.google.inject.Provides
@@ -10,6 +11,7 @@ import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
+import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerChangedWorldEvent
@@ -18,11 +20,13 @@ import org.bukkit.event.player.PlayerGameModeChangeEvent.Cause
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerQuitEvent.QuitReason
+import org.bukkit.event.player.PlayerRespawnEvent.RespawnReason
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataContainer
+import org.bukkit.plugin.Plugin
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
@@ -39,10 +43,14 @@ import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileDeathListener
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.proxy
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
+import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore
 import java.lang.reflect.Proxy
 import java.util.UUID
 import java.util.logging.Logger
@@ -249,6 +257,21 @@ internal class ModeFixture(
         dead = false
         level = 0
         experience = 0
+    }
+
+    fun postDeathRespawn() {
+        val actions = ProfileActionGuard(profiles, settings)
+        val plugin = proxy(Plugin::class.java) { method, _ -> error("Unexpected plugin call: $method") }
+        val store = TemporaryItemStore.create(logger = { logger })
+        val temporary = ProfileTemporaryItems(profiles, actions, plugin, store)
+        val listener = ProfileDeathListener(profiles, admission, actions, temporary)
+        val spawn = Location(world, 0.0, 64.0, 0.0)
+        val bedSpawn = false
+        val anchorSpawn = false
+        val missingRespawnBlock = false
+        listener.onRespawn(
+            PlayerPostRespawnEvent(player, spawn, bedSpawn, anchorSpawn, missingRespawnBlock, RespawnReason.DEATH),
+        )
     }
 
     fun completeRespawn() {

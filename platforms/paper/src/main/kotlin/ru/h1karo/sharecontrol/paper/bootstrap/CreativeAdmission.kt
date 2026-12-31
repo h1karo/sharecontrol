@@ -52,7 +52,8 @@ internal class CreativeAdmission(
         }
 
         val profile = event.playerProfile
-        if (checkSavedMode(profile.id, profile.name) == null) {
+        val saved = checkSavedModeAndReportFailures(profile.id, profile.name)
+        if (saved == null) {
             if (event.loginResult == AsyncPlayerPreLoginEvent.Result.ALLOWED) {
                 event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, suspended)
             }
@@ -70,7 +71,7 @@ internal class CreativeAdmission(
 
         val connection = event.connection
         val profile = connection.profile
-        val saved = checkSavedMode(profile.id, profile.name)
+        val saved = checkSavedModeAndReportFailures(profile.id, profile.name)
         if (saved == null) {
             connection.disconnect(suspended)
         } else {
@@ -78,7 +79,7 @@ internal class CreativeAdmission(
         }
     }
 
-    private fun checkSavedMode(
+    private fun checkSavedModeAndReportFailures(
         id: UUID?,
         name: String?,
     ): CheckedSave? {
@@ -90,7 +91,7 @@ internal class CreativeAdmission(
             val saved = savedMode.read(id, name)
             if (saved?.isOfflineFallback == true) {
                 // Spawn preparation can rename the fallback before the final admission check.
-                logger.warning("Deferring login for $id during recovery to preserve its offline UUID save.")
+                warnBeforeRefusal("Deferring login for $id during recovery to preserve its offline UUID save.")
             }
 
             when {
@@ -99,7 +100,7 @@ internal class CreativeAdmission(
                 else -> CheckedSave.NON_CREATIVE
             }
         } catch (failure: IOException) {
-            logger.log(Level.WARNING, "Cannot verify the saved mode for $id during recovery.", failure)
+            warnBeforeRefusal("Cannot verify the saved mode for $id during recovery.", failure)
             null
         }
     }
@@ -115,8 +116,22 @@ internal class CreativeAdmission(
         val saved = checkedSaves.remove(connection)
 
         // A new player can start in the server default without a game mode change event.
-        val rejectsAdmission = saved == null || (saved == CheckedSave.NEW_PLAYER && !admitsNewPlayer())
-        if (rejectsAdmission) {
+        val admitted =
+            when (saved) {
+                CheckedSave.NON_CREATIVE -> {
+                    true
+                }
+
+                CheckedSave.NEW_PLAYER -> {
+                    val mode = findDefaultModeAndReportFailure()
+                    mode != null && mode != GameMode.CREATIVE
+                }
+
+                null -> {
+                    false
+                }
+            }
+        if (!admitted) {
             val reason = event.kickMessage ?: suspended
             event.kickMessage(reason)
 
@@ -125,13 +140,29 @@ internal class CreativeAdmission(
         }
     }
 
-    private fun admitsNewPlayer(): Boolean =
+    private fun findDefaultModeAndReportFailure(): GameMode? =
         try {
-            defaultGameMode() != GameMode.CREATIVE
+            defaultGameMode()
         } catch (failure: IOException) {
-            logger.log(Level.WARNING, "Cannot verify the initial game mode during recovery.", failure)
-            false
+            warnBeforeRefusal("Cannot verify the initial game mode during recovery.", failure)
+            null
         }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun warnBeforeRefusal(
+        message: String,
+        failure: IOException? = null,
+    ) {
+        try {
+            if (failure == null) {
+                logger.warning(message)
+            } else {
+                logger.log(Level.WARNING, message, failure)
+            }
+        } catch (_: RuntimeException) {
+            // A broken logging handler must not prevent the early disconnect.
+        }
+    }
 
     private enum class CheckedSave {
         NEW_PLAYER,

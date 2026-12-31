@@ -10,6 +10,7 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent.Cause
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -29,6 +30,8 @@ import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Compani
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INVENTORY_SIZE
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.emptySnapshot
 import java.util.logging.Filter
+import java.util.logging.Handler
+import java.util.logging.LogRecord
 
 internal class ProfileModeListenerTest {
     @Test
@@ -438,6 +441,45 @@ internal class ProfileModeListenerTest {
             assertFalse(fixture.protectedDeath)
             assertFalse(fixture.records.quarantined)
         }
+    }
+
+    @Test
+    fun corruptExperienceAfterRespawnLeavesTheMarkerAndQuarantinesOnce() {
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
+            val saved = fixture.records.saved
+            val invalid = intArrayOf(INITIAL_LEVEL, 0.5f.toRawBits(), -1)
+            fixture.protectedExperience = invalid.copyOf()
+            fixture.protectedDeath = true
+            fixture.resetOnRespawn()
+            val warnings = RespawnWarnings()
+            fixture.logger.addHandler(warnings)
+            try {
+                fixture.postDeathRespawn()
+            } finally {
+                fixture.logger.removeHandler(warnings)
+            }
+
+            assertEquals(0, fixture.level)
+            assertEquals(0, fixture.experience)
+            assertTrue(fixture.protectedDeath)
+            assertArrayEquals(invalid, fixture.protectedExperience)
+            assertEquals(saved, fixture.records.saved)
+            assertTrue(fixture.records.quarantined)
+            assertTrue(fixture.state().pendingOrQuarantined)
+            assertTrue(warnings.messages.single().contains("invalid protected death experience"))
+        }
+    }
+
+    private class RespawnWarnings : Handler() {
+        val messages = mutableListOf<String>()
+
+        override fun publish(record: LogRecord) {
+            messages += record.message
+        }
+
+        override fun flush() = Unit
+
+        override fun close() = Unit
     }
 
     @Test

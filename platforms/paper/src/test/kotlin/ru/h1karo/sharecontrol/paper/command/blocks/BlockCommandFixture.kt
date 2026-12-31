@@ -9,6 +9,7 @@ import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.name.Names
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
@@ -29,6 +30,7 @@ internal class BlockCommandFixture(
         bind(PluginSettings::class.java).to(PaperConfiguration::class.java)
         bind(PendingBlockLookup::class.java).toInstance(pending)
         bind(BlockMarks::class.java).toInstance(marks)
+        bind(InspectBlockMark::class.java).toInstance(InspectBlockMark(marks))
         bind(Logger::class.java)
             .annotatedWith(Names.named("sharecontrol.commands"))
             .toInstance(logger)

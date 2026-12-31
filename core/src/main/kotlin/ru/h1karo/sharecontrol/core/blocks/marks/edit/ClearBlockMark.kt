@@ -9,6 +9,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 
 /** Request a conditional correction of a live single block. */
 class ClearBlockMark(
@@ -26,7 +27,7 @@ class ClearBlockMark(
         liveMaterial: String,
         expectedMark: BlockMarks.Expected,
     ): BlockMarkEditResult.Stored =
-        if (expectedMark.requiresBatch(liveMaterial)) {
+        if (expectedMark.requiresBatch(CreativeBlockMaterial.isMultipart(liveMaterial))) {
             BlockMarkEditResult.MultiPosition
         } else {
             marks.editBlockMark(position, liveMaterial, expectedMark, BlockMarkEdit.Clear)

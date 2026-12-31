@@ -9,6 +9,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.paper.context.playerMode
+import ru.h1karo.sharecontrol.paper.storage.profiles.InvalidProtectedExperienceException
 import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -41,7 +42,7 @@ internal class ProfileSession(
 
     fun read(): PlayerProfiles.Read = records.read(player.uniqueId)
 
-    fun ready(mode: ProfileMode) {
+    fun markReady(mode: ProfileMode) {
         activeMode = mode
         status = Status.READY
     }
@@ -73,6 +74,9 @@ internal class ProfileSession(
     ): T =
         try {
             operation()
+        } catch (_: InvalidProtectedExperienceException) {
+            quarantine("invalid protected death experience")
+            failureResult
         } catch (failure: CheckpointException) {
             quarantine(failure.reason)
             failureResult

@@ -53,5 +53,5 @@ class UpdatesModule : AbstractModule() {
         client: GitHubReleaseClient,
         platform: UpdatePlatform,
         @Named("sharecontrol.updates") logger: Logger,
-    ): UpdateCheckService = UpdateCheckService(logger, delivery = platform.delivery, lookup = client::check)
+    ): UpdateCheckService = UpdateCheckService(logger, delivery = platform::enqueueDelivery, lookup = client::check)
 }

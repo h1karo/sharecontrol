@@ -26,7 +26,8 @@ internal class WorldPolicyTest {
     fun verifiedAndConfiguredBuildingMaterialsAreAdmitted() {
         val rules = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.STONE))
 
-        assertEquals(CreativeMaterialEligibility.Allowed, rules.evaluateCreativeMaterial("stone"))
+        val allowed = CreativeMaterialEligibility.Allowed(CreativeBlockMaterial.STONE)
+        assertEquals(allowed, rules.evaluateCreativeMaterial("stone"))
     }
 
     @Test

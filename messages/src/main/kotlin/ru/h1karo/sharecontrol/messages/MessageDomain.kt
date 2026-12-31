@@ -71,5 +71,3 @@ class MessageDomain(
         val BASE_LOCALES = setOf("en", "ru")
     }
 }
-
-internal fun Locale.toLocaleKey(): String = toLanguageTag().lowercase(Locale.ROOT)

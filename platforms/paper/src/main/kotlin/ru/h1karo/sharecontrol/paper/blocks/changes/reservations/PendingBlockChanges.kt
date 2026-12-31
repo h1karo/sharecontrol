@@ -45,13 +45,14 @@ internal class PendingBlockChanges(
         val (positions, chunks) = change
         positions.forEach { pending[it] = change }
         val acquired = mutableListOf<ChunkTicketTarget>()
+        var inspectionFailure: RuntimeException? = null
         try {
             for (chunk in chunks) {
                 if (chunk in ownedTickets) {
                     continue
                 }
 
-                chunk.acquire(plugin) {
+                chunk.acquire(plugin, { inspectionFailure = it }) {
                     ownedTickets += chunk
                     acquired += chunk
                 }
@@ -60,6 +61,7 @@ internal class PendingBlockChanges(
             positions.forEach(pending::remove)
             val operation = "keep the chunks loaded for a block change at $positions"
             val rejected = ReservationException.TicketFailure(operation, failure)
+            inspectionFailure?.let(rejected::addSuppressed)
             releaseUnused(acquired) { _, recovery -> rejected.addSuppressed(recovery) }
             throw rejected
         }
@@ -176,6 +178,7 @@ internal class PendingBlockChanges(
         @Suppress("TooGenericExceptionCaught")
         fun acquire(
             plugin: Plugin,
+            onInspectionFailure: (RuntimeException) -> Unit,
             onAcquired: () -> Unit,
         ) {
             if (plugin in world.getPluginChunkTickets(x, z)) {
@@ -187,7 +190,7 @@ internal class PendingBlockChanges(
                     world.addPluginChunkTicket(x, z, plugin)
                 } catch (failure: RuntimeException) {
                     // Paper installs the ticket before loading the chunk. A failed load can leave it installed.
-                    recordAcquisitionAfterFailure(plugin, failure, onAcquired)
+                    recordAcquisitionAfterFailure(plugin, onInspectionFailure, onAcquired)
                     throw failure
                 }
 
@@ -199,16 +202,14 @@ internal class PendingBlockChanges(
         @Suppress("TooGenericExceptionCaught")
         private fun recordAcquisitionAfterFailure(
             plugin: Plugin,
-            failure: RuntimeException,
+            onInspectionFailure: (RuntimeException) -> Unit,
             onAcquired: () -> Unit,
         ) {
             val installed =
                 try {
                     plugin in world.getPluginChunkTickets(x, z)
                 } catch (inspection: RuntimeException) {
-                    if (inspection !== failure) {
-                        failure.addSuppressed(inspection)
-                    }
+                    onInspectionFailure(inspection)
 
                     // No ticket belonged to this plugin immediately before the synchronous acquisition.
                     true

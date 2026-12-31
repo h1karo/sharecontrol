@@ -33,7 +33,8 @@ internal class ModeRequests(
         pluginRequest: Boolean,
     ): Decision {
         val requested = mode.playerMode()
-        if (pluginRequest && profiles.consumeQuarantineRequest(player, requested)) {
+        val quarantine = pluginRequest && profiles.consumeQuarantineRequest(player, requested)
+        if (quarantine) {
             return Decision(TransitionOutcome.ALLOWED, Origin.QUARANTINE)
         }
 

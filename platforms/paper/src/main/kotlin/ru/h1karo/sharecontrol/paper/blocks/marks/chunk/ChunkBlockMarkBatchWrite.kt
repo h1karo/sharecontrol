@@ -7,7 +7,8 @@ import org.bukkit.NamespacedKey
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteResult
 import java.io.IOException
 
 internal fun writeChunkMarkBatch(
@@ -52,17 +53,14 @@ private fun restoreContainer(
     original: ByteArray,
     failure: Exception,
 ): Nothing {
+    val unavailable = BlockMarkUnavailableException(failure)
     try {
         container.readFromBytes(original, true)
     } catch (recovery: IOException) {
-        if (failure !== recovery) {
-            failure.addSuppressed(recovery)
-        }
+        unavailable.addSuppressed(recovery)
     } catch (recovery: RuntimeException) {
-        if (failure !== recovery) {
-            failure.addSuppressed(recovery)
-        }
+        unavailable.addSuppressed(recovery)
     }
 
-    throw failure
+    throw unavailable
 }

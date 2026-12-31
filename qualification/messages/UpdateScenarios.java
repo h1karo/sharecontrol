@@ -59,7 +59,8 @@ final class UpdateScenarios {
         var platform = new ControlledUpdatePlatform(new UpdateSettings(false, 1, true));
         var result = new SelectionResult.Update("3.0.0",
             new Artifact("ShareControl-Paper26.3.jar", "0".repeat(64), 25, List.of()));
-        var service = new UpdateCheckService(probe.plugin.getLogger(), Executors.newSingleThreadExecutor(), platform.getDelivery(),
+        var service = new UpdateCheckService(
+            probe.plugin.getLogger(), Executors.newSingleThreadExecutor(), platform::enqueueDelivery,
             ignored -> { requests.incrementAndGet(); return result; });
         var lifecycle = new UpdatesLifecycle(() -> {
             environmentReads.incrementAndGet();
@@ -176,7 +177,8 @@ final class UpdateScenarios {
         var platform = new ControlledUpdatePlatform(new UpdateSettings(true, 1, true));
         var outcome = new AtomicReference<SelectionResult>(new SelectionResult.Update("3.0.0",
             new Artifact("ShareControl-Paper26.3.jar", "0".repeat(64), 25, List.of())));
-        var service = new UpdateCheckService(probe.plugin.getLogger(), Executors.newSingleThreadExecutor(), platform.getDelivery(),
+        var service = new UpdateCheckService(
+            probe.plugin.getLogger(), Executors.newSingleThreadExecutor(), platform::enqueueDelivery,
             ignored -> awaitOutcome(requests, entered, release, outcome));
         var environment = (ru.h1karo.sharecontrol.updates.UpdateEnvironment) () -> {
             environmentReads.incrementAndGet();

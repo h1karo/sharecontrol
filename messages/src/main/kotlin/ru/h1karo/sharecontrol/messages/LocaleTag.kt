@@ -17,3 +17,5 @@ fun parseLocaleTag(tag: String): Locale? =
     } catch (_: IllformedLocaleException) {
         null
     }
+
+internal fun Locale.toLocaleKey(): String = toLanguageTag().lowercase(Locale.ROOT)

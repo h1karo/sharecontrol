@@ -205,6 +205,25 @@ internal class UpdateCheckServiceTest {
     }
 
     @Test
+    fun closingBeforeTheFirstRequestStillTerminatesTheSuppliedExecutor() {
+        val executor = Executors.newSingleThreadExecutor()
+        UpdateCheckService(Logger.getAnonymousLogger(), executor) { error("Unexpected lookup") }.close()
+
+        assertTrue(executor.isTerminated)
+    }
+
+    @Test
+    fun stoppingAnIdleServiceRejectsLaterRequests() {
+        val service = UpdateCheckService(Logger.getAnonymousLogger()) { error("Unexpected lookup") }
+        service.close()
+
+        val rejected = service.check(input).toCompletableFuture()
+        val failure = assertThrows<ExecutionException> { rejected.get(5, TimeUnit.SECONDS) }
+        assertInstanceOf(CancellationException::class.java, failure.cause)
+        assertNull(service.cached(input))
+    }
+
+    @Test
     fun closingInterruptsTheLookupAndCancelsPendingAndSubsequentChecks() {
         val calls = AtomicInteger()
         val deliveries = AtomicInteger()

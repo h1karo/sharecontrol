@@ -19,6 +19,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileAdmission
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
+import ru.h1karo.sharecontrol.paper.storage.profiles.InvalidProtectedExperienceException
 import ru.h1karo.sharecontrol.paper.storage.profiles.clearProtectedProfileDeath
 import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath
 import ru.h1karo.sharecontrol.paper.storage.profiles.restoreProtectedProfileExperience
@@ -58,7 +59,9 @@ internal class ProfileDeathListener
                     player.retainProtectedProfileExperience()
                 }
 
-                if (!temporaryItems.retain(player, state.activeMode.takeIf { state.usableProfile })) {
+                try {
+                    temporaryItems.retain(player, state.activeMode.takeIf { state.usableProfile })
+                } catch (_: ProfileTemporaryItems.SettlementFailure) {
                     if (!alreadyProtected) {
                         player.clearProtectedProfileDeath()
                     }
@@ -117,7 +120,8 @@ internal class ProfileDeathListener
                 return
             }
 
-            if (player.restoreProtectedProfileExperience()) {
+            try {
+                player.restoreProtectedProfileExperience()
                 // Reapply an effect only when respawn removed its live instance.
                 for (effect in effects) {
                     if (!player.hasPotionEffect(effect.type)) {
@@ -126,6 +130,8 @@ internal class ProfileDeathListener
                 }
 
                 player.clearProtectedProfileDeath()
+            } catch (_: InvalidProtectedExperienceException) {
+                // Leave the marker in place for completeRespawn to quarantine the session.
             }
 
             profiles.completeRespawn(player)

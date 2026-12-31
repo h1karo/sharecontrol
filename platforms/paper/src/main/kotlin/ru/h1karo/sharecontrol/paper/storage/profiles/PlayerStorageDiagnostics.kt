@@ -3,8 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.storage.profiles
 
-import java.security.MessageDigest
-import java.util.IdentityHashMap
+import ru.h1karo.sharecontrol.paper.diagnostics.failureFingerprint
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -25,19 +24,8 @@ internal class PlayerStorageDiagnostics(
         failure: Exception,
         rollback: RuntimeException? = null,
     ) {
-        val incident = Incident(operation, id, site(failure), rollback?.let(::site))
+        val incident = Incident(operation, id, failureFingerprint(failure), rollback?.let(::failureFingerprint))
         report(incident, failure, rollback)
-    }
-
-    fun reportTemporaryItems(
-        id: UUID,
-        failure: RuntimeException,
-    ) {
-        // A later failure to restore slots or archive inputs is a distinct recovery incident.
-        val sites = failure.suppressed.map(::site)
-        val recovery = sites.distinct().joinToString()
-        val incident = Incident("preserve temporary profile items", id, site(failure), recovery)
-        report(incident, failure, null)
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -81,24 +69,6 @@ internal class PlayerStorageDiagnostics(
             entries.remove()
         }
     }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun site(failure: Throwable): String =
-        try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            val visited = IdentityHashMap<Throwable, Boolean>()
-            var cause: Throwable? = failure
-            while (cause != null && visited.put(cause, true) == null) {
-                val detail = cause.message
-                val frame = cause.stackTrace.firstOrNull()
-                digest.update("${cause.javaClass.name}:$frame:${detail?.length}:$detail".toByteArray())
-                cause = cause.cause
-            }
-
-            digest.digest().toHexString()
-        } catch (_: RuntimeException) {
-            failure.javaClass.name
-        }
 
     private data class Incident(
         val operation: String,

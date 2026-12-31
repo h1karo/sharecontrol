@@ -46,7 +46,13 @@ internal class ProfileCoordinator(
     fun consumeQuarantineRequest(
         player: Player,
         target: ProfileMode,
-    ): Boolean = target == ProfileMode.SPECTATOR && spectatorRequests.remove(player)
+    ): Boolean {
+        if (target != ProfileMode.SPECTATOR) {
+            return false
+        }
+
+        return spectatorRequests.remove(player)
+    }
 
     fun join(player: Player) {
         val session =
@@ -60,10 +66,7 @@ internal class ProfileCoordinator(
             }
         sessions.put(player.uniqueId, session)?.detached = true
         session.runOrQuarantine(Unit) {
-            if (!player.recoverInterruptedProfileRespawn()) {
-                session.quarantine("invalid protected death experience")
-                return@runOrQuarantine
-            }
+            player.recoverInterruptedProfileRespawn()
 
             val reconciliation = ProfileReconciliation(session, LiveProfile(player))
             when (val read = session.read()) {
@@ -84,11 +87,8 @@ internal class ProfileCoordinator(
         val session = findSession(player) ?: return
         try {
             session.runOrQuarantine(Unit) {
-                if (player.recoverInterruptedProfileRespawn()) {
-                    finish(player)
-                } else {
-                    session.quarantine("invalid protected death experience")
-                }
+                player.recoverInterruptedProfileRespawn()
+                finish(player)
             }
         } finally {
             session.detached = true

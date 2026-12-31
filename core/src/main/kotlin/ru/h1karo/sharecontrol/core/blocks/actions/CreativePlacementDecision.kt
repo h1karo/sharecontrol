@@ -36,7 +36,7 @@ object CreativePlacementDecision {
 
     private fun decideMaterial(eligibility: CreativeMaterialEligibility): Result =
         when (eligibility) {
-            CreativeMaterialEligibility.Allowed -> Result.MarkCreativeBlock
+            is CreativeMaterialEligibility.Allowed -> Result.MarkCreativeBlock
             is CreativeMaterialEligibility.Denied -> Result.MaterialDenied(eligibility)
         }
 }

@@ -30,8 +30,10 @@ import ru.h1karo.sharecontrol.paper.command.registration.BlockMarkCommandsModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit;
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks;
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark;
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarks;
 import ru.h1karo.sharecontrol.paper.blocks.position.BlockPositionsKt;
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges;
@@ -61,8 +63,10 @@ final class InspectProbe {
         var pending = new PendingBlockChanges(plugin, ignored -> false);
         var marks = new PaperBlockMarks(plugin, Bukkit.getServer(), pending);
         var access = new PaperAccess((sender, node) -> sender.hasPermission(node), node -> null);
-        var commands = new BlockMarkCommands(marks, settings, pending, new CommandAuthorizer(), plugin.getLogger());
-        var root = new PaperCommands(new RootCommand(Map.of()), Map.of("inspect", new BlockMarkCommandsModule().inspect(commands)));
+        var module = new BlockMarkCommandsModule();
+        var commands = new BlockMarkCommands(new InspectBlockMark(marks), module.provideEdit(marks),
+            settings, pending, new CommandAuthorizer(), plugin.getLogger());
+        var root = new PaperCommands(new RootCommand(Map.of()), Map.of("inspect", module.inspect(commands)));
         var command = new PaperRootCommand(plugin, root, access, messages, () -> plugin.isEnabled());
         try {
             denied(fixture, command, real);
@@ -241,26 +245,30 @@ final class InspectProbe {
             type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
                 var result = method.invoke(data, args);
                 if (method.getName().equals("readFromBytes")) {
-                    if (attempts[0]++ == 0) {
+                    if (attempts[0]++ % 2 == 0) {
                         require(!data.has(key), "batch mutation took effect before failure");
                         throw primary;
                     }
-                    throw recovery;
+                    if (attempts[0] == 2) throw recovery;
                 }
                 return result;
             });
-        try {
-            ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkBatchWriteKt.writeChunkMarkBatch(
-                wrapper, Collections.singletonMap(key, null));
-            throw new AssertionError("batch did not propagate failure");
-        } catch (IllegalStateException failure) {
-            require(attempts[0] == 2 && failure == primary, "retained primary cause");
-            var suppressed = failure.getSuppressed();
-            require(repeated ? suppressed.length == 0 : suppressed.length == 1 && suppressed[0] == recovery,
-                "suppressed recovery failure");
-            require(Arrays.equals(original, data.get(key, PersistentDataType.BYTE_ARRAY)), "batch restored original bytes");
-            fixture.getLogger().info("BLOCK PASS batch rollback after mutation repeatedCause=" + repeated);
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkBatchWriteKt.writeChunkMarkBatch(
+                    wrapper, Collections.singletonMap(key, null));
+                throw new AssertionError("batch did not propagate failure");
+            } catch (BlockMarkUnavailableException failure) {
+                require(attempts[0] == 2 * attempt && failure.getCause() == primary, "retained primary cause");
+                var suppressed = failure.getSuppressed();
+                require(attempt == 1 ? suppressed.length == 1 && suppressed[0] == recovery : suppressed.length == 0,
+                    "recovery evidence belongs to this attempt");
+                require(primary.getSuppressed().length == 0, "provider exception remained reusable");
+                require(Arrays.equals(original, data.get(key, PersistentDataType.BYTE_ARRAY)),
+                    "batch restored original bytes");
+            }
         }
+        fixture.getLogger().info("BLOCK PASS batch rollback after mutation repeatedCause=" + repeated);
     }
 
     private static void require(boolean condition, String detail) {

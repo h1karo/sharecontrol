@@ -51,7 +51,7 @@ internal class ChunkBlockMarkRecords(
         attribution: BlockAttribution,
         expectedMark: BlockMarks.Expected,
     ) {
-        val previous = requireRecord(container, key, expectedMark)
+        val previous = requireExpectedState(container, key, expectedMark)
         data.write(container, key, observedMaterialKey, attribution, previous?.encoded)
     }
 
@@ -62,7 +62,7 @@ internal class ChunkBlockMarkRecords(
         expectedMark: BlockMarks.Expected,
         edit: BlockMarkEdit,
     ): BlockMarkEditResult.Stored {
-        val previous = requireRecord(container, key, expectedMark)
+        val previous = requireExpectedState(container, key, expectedMark)
         if (live.multipart || previous?.mark?.materialKey?.let(isStoredMaterialMultipart) == true) {
             return BlockMarkEditResult.MultiPosition
         }
@@ -73,7 +73,7 @@ internal class ChunkBlockMarkRecords(
         }
     }
 
-    private fun requireRecord(
+    private fun requireExpectedState(
         container: PersistentDataContainer,
         key: NamespacedKey,
         expected: BlockMarks.Expected,
@@ -131,7 +131,7 @@ internal class ChunkBlockMarkRecords(
         key: NamespacedKey,
         expectedMark: BlockMark,
     ) {
-        val previous = requireRecord(container, key, BlockMarks.Expected.Present(expectedMark))
+        val previous = requireExpectedState(container, key, BlockMarks.Expected.Present(expectedMark))
         data.remove(container, key, checkNotNull(previous).encoded)
     }
 

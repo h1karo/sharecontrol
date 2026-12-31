@@ -28,11 +28,11 @@ import java.util.logging.Logger
 internal class SingleBlockPlacement(
     private val logger: Logger,
     private val marks: BlockMarks,
+    private val inspectBlockMark: InspectBlockMark,
     private val pending: PendingBlockChanges,
     private val markCleanup: BlockMarkCleanup,
 ) {
     private val failures = MarkStorageDiagnostics()
-    private val inspectBlockMark = InspectBlockMark(marks)
 
     /** Reserve a conditional mark write or throw [BlockActionDeniedException] or [ReservationException]. */
     fun prepareCreative(event: BlockPlaceEvent) {

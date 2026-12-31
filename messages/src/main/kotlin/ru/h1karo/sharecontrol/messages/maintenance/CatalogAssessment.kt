@@ -7,6 +7,7 @@ import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import ru.h1karo.sharecontrol.messages.catalog.EntryAssessment
 import ru.h1karo.sharecontrol.messages.catalog.properties.CatalogDocument
 import ru.h1karo.sharecontrol.messages.history.LocaleMetadata
+import ru.h1karo.sharecontrol.messages.history.localeFingerprint
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleCatalogSync.awaitingTranslations
 
 internal class CatalogAssessment(
@@ -38,6 +39,15 @@ internal class CatalogAssessment(
         } else {
             Review(id, fingerprint, template, translation, eligible = entry.usableValue != null)
         }
+    }
+
+    private fun approvalFingerprint(
+        id: String,
+        template: ReferenceTemplate,
+        translation: String,
+    ): String {
+        val parameters = template.parameters.sorted().joinToString(",")
+        return localeFingerprint(listOf(id, template.text, parameters, translation))
     }
 
     data class Review(

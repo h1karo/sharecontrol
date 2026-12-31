@@ -29,6 +29,7 @@ import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
+import java.util.logging.Filter
 import java.util.logging.Logger
 
 internal class CreativeAdmissionTest {
@@ -255,6 +256,71 @@ internal class CreativeAdmissionTest {
             assertEquals(AsyncPlayerPreLoginEvent.Result.ALLOWED, preLogin.loginResult)
             assertNull(session.disconnectMessage)
         }
+    }
+
+    @Test
+    fun failedWarningCannotDelayRefusalOfAnOfflineSave(
+        @TempDir level: Path,
+    ) {
+        val session = ConfigurationSession()
+        val offlineId = UUID.nameUUIDFromBytes("OfflinePlayer:Reader".toByteArray())
+        val fallback = writePlayerMode(level, offlineId, 0)
+        val original = Files.readAllBytes(fallback)
+        val admission = CreativeAdmission({ false }, { GameMode.SURVIVAL }, SavedPlayerMode(level, true), logger)
+        logger.filter = Filter { error("Broken handler") }
+        val preLogin = session.preLoginEvent()
+
+        admission.onPreLogin(preLogin)
+
+        assertEquals(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, preLogin.loginResult)
+        assertEquals(preLogin.kickMessage(), session.disconnectMessage)
+        assertArrayEquals(original, Files.readAllBytes(fallback))
+    }
+
+    @Test
+    fun unreadableModeStillDisconnectsBeforeSpawnWhenLoggingFails(
+        @TempDir level: Path,
+    ) {
+        val session = ConfigurationSession()
+        writePlayerMode(level, session.id, -1)
+        val admission = admission(level) { error("Unexpected default lookup") }
+        logger.filter = Filter { error("Broken handler") }
+        val preLogin = session.preLoginEvent()
+
+        admission.onPreLogin(preLogin)
+
+        assertEquals(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, preLogin.loginResult)
+        assertEquals(preLogin.kickMessage(), session.disconnectMessage)
+    }
+
+    @Test
+    fun unreadableModeStillDisconnectsDuringConfigurationWhenLoggingFails(
+        @TempDir level: Path,
+    ) {
+        val session = ConfigurationSession()
+        writePlayerMode(level, session.id, -1)
+        val admission = admission(level) { error("Unexpected default lookup") }
+        logger.filter = Filter { error("Broken handler") }
+
+        admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
+
+        assertNotNull(session.disconnectMessage)
+    }
+
+    @Test
+    fun unreadableDefaultStillRefusesTheConnectionWhenLoggingFails(
+        @TempDir level: Path,
+    ) {
+        val session = ConfigurationSession()
+        val admission = admission(level) { throw IOException("Initial mode unavailable") }
+        logger.filter = Filter { error("Broken handler") }
+        admission.onConfigure(AsyncPlayerConnectionConfigureEvent(session.connection))
+        val validation = PlayerConnectionValidateLoginEvent(session.connection, null)
+
+        admission.onValidateLogin(validation)
+
+        assertFalse(validation.isAllowed)
+        assertEquals(validation.kickMessage, session.disconnectMessage)
     }
 
     private fun admission(

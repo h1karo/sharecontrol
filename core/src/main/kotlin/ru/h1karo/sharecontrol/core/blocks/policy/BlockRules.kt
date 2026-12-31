@@ -3,6 +3,7 @@
 
 package ru.h1karo.sharecontrol.core.blocks.policy
 
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility.Allowed
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility.CreativeMaterialDenialReason
 import java.util.Collections
 
@@ -27,16 +28,18 @@ class BlockRules private constructor(
                 ?: return CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.UNVERIFIED_MATERIAL)
 
         return if (material in creativeMaterials) {
-            CreativeMaterialEligibility.Allowed
+            Allowed(material)
         } else {
             CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.NOT_CONFIGURED)
         }
     }
 
+    fun allowsCreativePlacement(materialKey: String): Boolean = evaluateCreativeMaterial(materialKey) is Allowed
+
     /** Single-position edits require both placement eligibility and independent block state. */
     fun allowsSinglePositionMark(materialKey: String): Boolean {
-        val eligible = evaluateCreativeMaterial(materialKey) == CreativeMaterialEligibility.Allowed
-        return eligible && !CreativeBlockMaterial.isMultipart(materialKey)
+        val eligibility = evaluateCreativeMaterial(materialKey)
+        return eligibility is Allowed && !eligibility.material.multipart
     }
 
     companion object {

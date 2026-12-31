@@ -88,15 +88,14 @@ internal class ChunkMarkData {
         failure: RuntimeException,
         restore: () -> Unit,
     ): Nothing {
+        val unavailable = BlockMarkUnavailableException(failure)
         try {
             restore()
         } catch (recovery: RuntimeException) {
-            if (failure !== recovery) {
-                failure.addSuppressed(recovery)
-            }
+            unavailable.addSuppressed(recovery)
         }
 
-        throw BlockMarkUnavailableException(failure)
+        throw unavailable
     }
 
     sealed interface StoredRecord {

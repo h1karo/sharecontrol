@@ -6,7 +6,6 @@ package ru.h1karo.sharecontrol.paper.blocks.effects
 import org.bukkit.Material
 import org.bukkit.block.Block
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
@@ -14,12 +13,10 @@ import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
 import ru.h1karo.sharecontrol.paper.blocks.position.position
 
 internal class BlockEffectOriginReader(
-    marks: BlockMarks,
+    private val inspectBlockMark: InspectBlockMark,
     private val pending: PendingBlockLookup,
     private val beds: BedOriginReader,
 ) {
-    private val inspectBlockMark = InspectBlockMark(marks)
-
     // Whole effects first discard out-of-world entries. Selective blasts must account for every entry.
     fun readWithinHeight(candidates: Iterable<Block>): List<BlockMarkReadResult> =
         candidates

@@ -10,7 +10,9 @@ sealed interface CreativeMaterialEligibility {
         NOT_CONFIGURED,
     }
 
-    data object Allowed : CreativeMaterialEligibility
+    data class Allowed(
+        val material: CreativeBlockMaterial,
+    ) : CreativeMaterialEligibility
 
     data class Denied(
         val reason: CreativeMaterialDenialReason,
