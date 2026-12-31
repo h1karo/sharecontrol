@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.placement
 
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -17,76 +17,80 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.CommitBlockMarkBatch
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
-import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.paper.blocks.beds.BedStructure
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockActionDeniedException
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventMessages
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockStateRestore
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.ReservationException
+import ru.h1karo.sharecontrol.paper.blocks.changes.RestoreBlockStates
+import ru.h1karo.sharecontrol.paper.blocks.placement.items.BedPlacementRefund
+import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses
 import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.util.UUID
+import java.util.logging.Logger
 
 /** Uses the full set of replacement states captured by Paper's placement transaction. */
 internal class MultipartBlockPlacement(
     private val batches: BlockMarkBatches,
     private val pending: PendingBlockChanges,
     private val restore: RestoreBlockStates,
-    val itemUses: PlacementItemUses,
+    private val itemUses: PlacementItemUses,
     private val messages: BlockEventMessages,
+    private val logger: Logger,
 ) {
     private val commit = CommitBlockMarkBatch(batches)
 
-    fun permits(
+    /**
+     * Authorize the replacement and reserve a complete bed for settlement.
+     * @throws BlockActionDeniedException on a refused placement, with a notice for unreadable marks.
+     * @throws ReservationException if the accepted pair cannot be held.
+     */
+    fun prepare(
         event: BlockMultiPlaceEvent,
         rules: BlockRules,
         creative: Boolean,
-        onDenied: (Message) -> Unit,
-    ): Boolean {
+    ) {
         val previous = event.replacedBlockStates.toList()
         val blocks = previous.map { it.block }
-        val snapshot = snapshot(blocks, onDenied) ?: return false
-        return when {
-            itemUses.requiresVeto(event) -> {
-                false
-            }
+        val snapshot = getSnapshot(blocks)
+        if (itemUses.requiresVeto(event)) {
+            throw BlockActionDeniedException()
+        }
 
-            !creative && snapshot.marks.values.all { it == null } -> {
-                if (isCompleteBed(event, blocks)) {
-                    queue(event, rules, snapshot, previous, null)
-                }
-
-                true
-            }
-
-            !mayReplace(snapshot) || !isCompleteBed(event, blocks) -> {
-                false
-            }
-
-            else -> {
-                val mark = if (creative) newMark(event) else null
-                queue(event, rules, snapshot, previous, mark)
-                true
-            }
+        val ordinary = !creative && snapshot.marks.values.all { it == null }
+        validateReplacement(ordinary, snapshot)
+        if (isCompleteBed(event, blocks)) {
+            val mark = if (creative) newMark(event) else null
+            queue(event, rules, snapshot, previous, mark)
+        } else if (!ordinary) {
+            throw BlockActionDeniedException()
         }
     }
 
-    private fun snapshot(
-        blocks: List<Block>,
-        onDenied: (Message) -> Unit,
-    ): BlockMarkBatchSnapshot? {
+    private fun validateReplacement(
+        ordinary: Boolean,
+        snapshot: BlockMarkBatchSnapshot,
+    ) {
+        if (!ordinary && !mayReplace(snapshot)) {
+            throw BlockActionDeniedException()
+        }
+    }
+
+    private fun getSnapshot(blocks: List<Block>): BlockMarkBatchSnapshot {
         if (blocks.any(pending::contains)) {
-            return null
+            throw BlockActionDeniedException()
         }
 
-        val read = batches.readBatch(blocks.map(Block::position))
-        return when (read) {
+        return when (val read = batches.readBatch(blocks.map(Block::position))) {
             is BlockMarkBatchReadResult.Available -> {
                 read.snapshot
             }
 
             is BlockMarkBatchReadResult.Rejected -> {
-                if (read.reason == BlockMarkBatchRejection.UNAVAILABLE) {
-                    onDenied(RulesMessages.markUnavailable())
-                }
-
-                null
+                val unavailable = read.reason == BlockMarkBatchRejection.UNAVAILABLE
+                throw BlockActionDeniedException(if (unavailable) RulesMessages.markUnavailable() else null)
             }
         }
     }
@@ -99,7 +103,7 @@ internal class MultipartBlockPlacement(
         event: BlockMultiPlaceEvent,
         blocks: List<Block>,
     ): Boolean {
-        val structure = BedStructure.discover(event.blockPlaced) ?: return false
+        val structure = BedStructure.find(event.blockPlaced) ?: return false
         return structure.parts.toSet() == blocks.toSet() && structure.isComplete()
     }
 
@@ -114,39 +118,71 @@ internal class MultipartBlockPlacement(
         mark: BlockMark?,
     ) {
         val placed = previous.map { BlockStateRestore(it, it.block.blockData) }
-        val remaining = placed.toMutableList()
-        val refund = if (mark == null) itemUses.refund(event) else null
-        var rollbackReason: BlockMarkBatchRejection? = null
-        var unresolvedTicks = 0
-        pending.reserve(previous.map(BlockState::getBlock)) {
+        val refund = if (mark == null) itemUses.findRefund(event) else null
+        val attempt = Attempt(event, rules, snapshot, placed, mark, refund)
+        pending.reserve(previous.map(BlockState::getBlock), attempt::settle)
+    }
+
+    private inner class Attempt(
+        private val event: BlockMultiPlaceEvent,
+        private val rules: BlockRules,
+        private val snapshot: BlockMarkBatchSnapshot,
+        private val placed: List<BlockStateRestore>,
+        private val mark: BlockMark?,
+        private val refund: BedPlacementRefund?,
+    ) {
+        private val remaining = placed.toMutableList()
+        private var rollbackReason: BlockMarkBatchRejection? = null
+        private var unresolvedTicks = 0
+
+        fun settle(): Boolean {
             if (event.isCancelled || !event.canBuild()) {
-                return@reserve true
+                return true
             }
 
-            val reason = rollbackReason ?: rejection(placed, snapshot, rules, mark)
-            if (reason == null) {
-                refund?.committed(itemUses.refunds)
-                return@reserve true
+            val reason = rollbackReason ?: commitOrReject(placed, snapshot, rules, mark)
+            return if (reason == null) {
+                refund?.let(itemUses::committed)
+                true
+            } else {
+                rollback(reason)
             }
+        }
 
+        private fun rollback(reason: BlockMarkBatchRejection): Boolean {
             if (rollbackReason == null) {
-                rollbackReason = reason
-                if (refund != null) {
-                    val reference = "Bed rollback ${refund.id} for ${event.player.uniqueId}"
-                    messages.logger.warning("$reference at ${snapshot.marks.keys} ($reason).")
-                }
-
-                if (reason == BlockMarkBatchRejection.UNAVAILABLE && event.player.isConnected) {
-                    messages.sendNotice(event.player, RulesMessages.markUnavailable())
-                }
+                beginRollback(reason)
             }
 
-            if (!selectRollbackTargets(placed, remaining, snapshot)) {
-                unresolvedTicks++
-                return@reserve finishUnresolved(snapshot, unresolvedTicks)
+            val identified = selectRollbackTargets(placed, remaining, snapshot)
+            if (!identified) {
+                return finishUnresolved()
             }
 
-            restore(remaining, reason.name) && (refund?.let(itemUses::enqueue) ?: true)
+            val restored = restore.settle(remaining, reason.name)
+            return if (!restored) false else refund?.let(itemUses::settleRollback) ?: true
+        }
+
+        private fun finishUnresolved(): Boolean {
+            unresolvedTicks++
+            val exhausted = unresolvedTicks >= RECOVERY_TICKS
+            if (exhausted) {
+                logger.severe("Cannot establish bed ownership at ${snapshot.marks.keys}. Check both records.")
+            }
+
+            return exhausted
+        }
+
+        private fun beginRollback(reason: BlockMarkBatchRejection) {
+            rollbackReason = reason
+            if (refund != null) {
+                val reference = "Bed rollback ${refund.id} for ${event.player.uniqueId}"
+                logger.warning("$reference at ${snapshot.marks.keys} ($reason).")
+            }
+
+            if (reason == BlockMarkBatchRejection.UNAVAILABLE && event.player.isConnected) {
+                messages.sendNotice(event.player, RulesMessages.markUnavailable())
+            }
         }
     }
 
@@ -172,19 +208,7 @@ internal class MultipartBlockPlacement(
         return true
     }
 
-    private fun finishUnresolved(
-        snapshot: BlockMarkBatchSnapshot,
-        ticks: Int,
-    ): Boolean {
-        val exhausted = ticks >= RECOVERY_TICKS
-        if (exhausted) {
-            messages.logger.severe("Cannot establish bed ownership at ${snapshot.marks.keys}. Check both records.")
-        }
-
-        return exhausted
-    }
-
-    private fun rejection(
+    private fun commitOrReject(
         placed: List<BlockStateRestore>,
         snapshot: BlockMarkBatchSnapshot,
         rules: BlockRules,
@@ -225,24 +249,26 @@ internal class MultipartBlockPlacement(
             is BlockMarkBatchWriteResult.Rejected -> result.reason
         }
     }
-}
 
-private const val RECOVERY_TICKS = 20
+    private enum class Ownership { ORIGINAL, REPLACED, UNKNOWN }
 
-private enum class Ownership { ORIGINAL, REPLACED, UNKNOWN }
+    // A different bed can have identical BlockData. Recheck ownership on rollback retries too.
+    private fun BlockStateRestore.ownership(
+        batches: BlockMarkBatches,
+        snapshot: BlockMarkBatchSnapshot,
+    ): Ownership {
+        val position = previous.block.position()
+        val read = batches.readBatch(listOf(position))
+        val current = (read as? BlockMarkBatchReadResult.Available)?.snapshot ?: return Ownership.UNKNOWN
+        val mark = current.marks[position]
+        return if (mark != null && mark != snapshot.marks[position] && mark.materialKey == applied.material.key.key) {
+            Ownership.REPLACED
+        } else {
+            Ownership.ORIGINAL
+        }
+    }
 
-// A different bed can have identical BlockData. Recheck ownership on rollback retries too.
-private fun BlockStateRestore.ownership(
-    batches: BlockMarkBatches,
-    snapshot: BlockMarkBatchSnapshot,
-): Ownership {
-    val position = previous.block.position()
-    val read = batches.readBatch(listOf(position))
-    val current = (read as? BlockMarkBatchReadResult.Available)?.snapshot ?: return Ownership.UNKNOWN
-    val mark = current.marks[position]
-    return if (mark != null && mark != snapshot.marks[position] && mark.materialKey == applied.material.key.key) {
-        Ownership.REPLACED
-    } else {
-        Ownership.ORIGINAL
+    private companion object {
+        const val RECOVERY_TICKS = 20
     }
 }

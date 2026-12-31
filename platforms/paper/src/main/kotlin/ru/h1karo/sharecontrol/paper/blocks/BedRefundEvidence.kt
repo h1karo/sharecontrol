@@ -7,6 +7,7 @@ import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import java.util.UUID
 import java.util.logging.Level
 

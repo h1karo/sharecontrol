@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.changes
 
 import org.bukkit.block.Block
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.position.position
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -18,6 +17,7 @@ internal class BlockMarkCleanup(
     private val marks: BlockMarks,
     private val pending: PendingBlockChanges,
 ) {
+    /** Reserve [block] for conditional cleanup or throw [ReservationException] before any work is queued. */
     fun queue(
         block: Block,
         expectedMark: BlockMark,
@@ -26,7 +26,8 @@ internal class BlockMarkCleanup(
         val position = block.position()
         var retries = 0
         pending.reserve(listOf(block)) {
-            if (!confirmed()) {
+            val removed = confirmed()
+            if (!removed) {
                 return@reserve true
             }
 

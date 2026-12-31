@@ -20,6 +20,8 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileAccess;
 import ru.h1karo.sharecontrol.core.profiles.ProfileState;
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData;
 import ru.h1karo.sharecontrol.paper.blocks.*;
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund;
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund;
 import ru.h1karo.sharecontrol.paper.event.profiles.*;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 
@@ -72,7 +74,7 @@ public final class CreditProbe extends JavaPlugin {
         });
     }
 
-    // Exercise only the three runtime dependencies used by PaperStackIdentity.
+    // Exercise only the three runtime dependencies used by PaperPlacementItemChecks.
     private void checkStackAdapter() throws ReflectiveOperationException {
         var stack = Class.forName("org.bukkit.craftbukkit.inventory.CraftItemStack");
         var unwrap = stack.getMethod("unwrap", ItemStack.class);
@@ -131,11 +133,17 @@ public final class CreditProbe extends JavaPlugin {
         Files.writeString(sc.getDataFolder().toPath().resolve("bed-rollbacks"), "blocked directory");
         Files.writeString(sc.getDataFolder().toPath().resolve("bed-refunds"), "legacy blocked");
         var oversized=new PendingBedRefund(new UUID(164,8),owner,8,PlayerMode.SURVIVAL,new ItemData(new byte[2097153]));
-        check(!refunds.record(player,oversized) && data.getKeys().isEmpty(),"oversized debit rejected without blocking next record");
+        try {
+            refunds.record(player, oversized);
+            throw new AssertionError("oversized debit accepted");
+        } catch (SaveBedRefund.DebitFailure expected) {
+            check(expected.getCause() != null && data.getKeys().isEmpty(), "oversized debit rejected without blocking next record");
+        }
         slots[7]=null;
         refunds.record(player,debt(7));
         failedSave=true;
-        check(refunds.enqueue(debt(7)) && count()==0 && data.getKeys().size()==2,"live checkpoint failure holds credit");
+        refunds.enqueue(debt(7));
+        check(count()==0 && data.getKeys().size()==2,"live checkpoint failure holds credit");
         failedSave=false;
         tick();
         check(count()==1 && slots[7]!=null && data.getKeys().isEmpty(),"retry saves debit and pays on next cycle without rejoin");
@@ -145,7 +153,8 @@ public final class CreditProbe extends JavaPlugin {
         save();
         refunds.record(player,debt(1));
         mode = PlayerMode.ADVENTURE;
-        check(refunds.enqueue(debt(1)), "rollback persisted without queue directory");
+        refunds.enqueue(debt(1));
+        verifySavedRollback(1);
         check(data.getKeys().size()==2,"debit and due");
         mode = PlayerMode.SURVIVAL;
         tick();
@@ -161,9 +170,28 @@ public final class CreditProbe extends JavaPlugin {
         save();
         online = false;
         registered.committed(debt(6));
-        check(registered.enqueue(debt(3)), "quit before rollback");
-        check(registered.enqueue(debt(4)), "external rollback without debit");
-        check(registered.enqueue(debt(5)), "rollback with conflicting due evidence");
+        registered.enqueue(debt(3));
+        check(hasRollback(3), "quit before rollback");
+        registered.enqueue(debt(4));
+        check(hasRollback(4), "external rollback without debit");
+        registered.enqueue(debt(5));
+        check(hasRollback(5), "rollback with conflicting due evidence");
+    }
+
+    private void verifySavedRollback(int id) throws Exception {
+        var debit = new NamespacedKey(sc, "bed_refund_debit_" + debt(id).getId());
+        var due = new NamespacedKey(sc, "bed_refund_due_" + debt(id).getId());
+        var bytes = data.get(debit, PersistentDataType.BYTE_ARRAY);
+        var saved = BinaryTagIO.reader().read(file, BinaryTagIO.Compression.GZIP).getCompound("BukkitValues");
+        check(Files.isRegularFile(sc.getDataFolder().toPath().resolve("bed-rollbacks")) &&
+            bytes != null && bytes.length > 0 && Arrays.equals(bytes, data.get(due, PersistentDataType.BYTE_ARRAY)) &&
+            Arrays.equals(bytes, saved.getByteArray(debit.toString())) && Arrays.equals(bytes, saved.getByteArray(due.toString())),
+            "rollback persisted without queue directory");
+    }
+
+    private boolean hasRollback(int id) {
+        var world = Bukkit.getWorld(NamespacedKey.minecraft("overworld")).getPersistentDataContainer();
+        return world.has(new NamespacedKey(sc, "bed_refund_rollback_" + debt(id).getId()), PersistentDataType.BYTE_ARRAY);
     }
 
     private void credit() throws Exception {
