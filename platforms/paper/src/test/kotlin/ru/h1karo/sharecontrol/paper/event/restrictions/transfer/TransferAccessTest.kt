@@ -28,7 +28,8 @@ internal class TransferAccessTest {
     private var state = ready
     private var world = world("origin")
     private val player = player()
-    private val click = Transfer(Endpoint.PERSONAL, Endpoint.CONTAINER, Operation.CLICK)
+    private val click =
+        Transfer(source = Endpoint.PERSONAL, destination = Endpoint.CONTAINER, operation = Operation.CLICK)
 
     @Test
     fun aPermissionCallbackCannotCarryItsGrantIntoAnotherWorldOrProfile() {
@@ -37,20 +38,20 @@ internal class TransferAccessTest {
                 world = world("another")
                 true
             }
-        assertEquals(Decision.DENY, travel.decide(player, click))
+        assertEquals(Decision.DENY, travel.decideAndReportFailure(player, click))
 
         val switching =
             access { _, _ ->
                 state = ready.copy(pendingOrQuarantined = true)
                 true
             }
-        assertEquals(Decision.DENY, switching.decide(player, click))
+        assertEquals(Decision.DENY, switching.decideAndReportFailure(player, click))
     }
 
     @Test
     fun blockedParticipantsPreventPermissionLookupAndARecoveredProfileChecksAgain() {
         val peer = player()
-        val transfer = Transfer(Endpoint.PLAYER, Endpoint.PERSONAL, Operation.CLICK)
+        val transfer = Transfer(source = Endpoint.PLAYER, destination = Endpoint.PERSONAL, operation = Operation.CLICK)
         val checked = mutableListOf<String>()
         val access =
             access { _, node ->
@@ -58,20 +59,20 @@ internal class TransferAccessTest {
                 true
             }
         state = ready.copy(usableProfile = false)
-        assertEquals(Decision.DENY, access.decide(peer, transfer, player))
+        assertEquals(Decision.DENY, access.decideAndReportFailure(peer, transfer, player))
         state = ready
         world = world("restricted")
-        assertEquals(Decision.DENY, access.decide(player, click))
+        assertEquals(Decision.DENY, access.decideAndReportFailure(player, click))
         assertEquals(emptyList<String>(), checked)
         world = world("origin")
-        assertEquals(Decision.ALLOW, access.decide(player, click))
+        assertEquals(Decision.ALLOW, access.decideAndReportFailure(player, click))
         assertEquals(listOf("sharecontrol.creative.container"), checked)
     }
 
     @Test
     fun bothCreativeParticipantsAuthorizeInOrderAndTheLastCallbackCanInvalidateTheFirst() {
         val peer = player()
-        val transfer = Transfer(Endpoint.PLAYER, Endpoint.PERSONAL, Operation.CLICK)
+        val transfer = Transfer(source = Endpoint.PLAYER, destination = Endpoint.PERSONAL, operation = Operation.CLICK)
         val checked = mutableListOf<UUID>()
         var changeProfile = false
         val access =
@@ -84,11 +85,11 @@ internal class TransferAccessTest {
                 true
             }
 
-        assertEquals(Decision.ALLOW, access.decide(player, transfer, peer))
+        assertEquals(Decision.ALLOW, access.decideAndReportFailure(player, transfer, peer))
         assertEquals(listOf(player.uniqueId, peer.uniqueId), checked)
         checked.clear()
         changeProfile = true
-        assertEquals(Decision.DENY, access.decide(player, transfer, peer))
+        assertEquals(Decision.DENY, access.decideAndReportFailure(player, transfer, peer))
         assertEquals(listOf(player.uniqueId, peer.uniqueId), checked)
     }
 
@@ -99,11 +100,11 @@ internal class TransferAccessTest {
         val open = click.copy(operation = Operation.OPEN)
         val access = access { _, _ -> error("No Creative permission lookup expected") }
 
-        assertEquals(Decision.ALLOW, access.decide(viewer, open))
-        assertEquals(Decision.DENY, access.decide(viewer, click))
-        assertEquals(Decision.DENY, access.decide(player(), open, viewer))
+        assertEquals(Decision.ALLOW, access.decideAndReportFailure(viewer, open))
+        assertEquals(Decision.DENY, access.decideAndReportFailure(viewer, click))
+        assertEquals(Decision.DENY, access.decideAndReportFailure(player(), open, viewer))
         state = state.copy(pendingOrQuarantined = true)
-        assertEquals(Decision.DENY, access.decide(viewer, open))
+        assertEquals(Decision.DENY, access.decideAndReportFailure(viewer, open))
     }
 
     @Test
@@ -111,9 +112,10 @@ internal class TransferAccessTest {
         val replacement = player(player.uniqueId)
         val access = access { sender, _ -> sender === replacement }
 
-        assertEquals(Decision.DENY, access.decide(player, click))
-        assertEquals(Decision.ALLOW, access.decide(replacement, click))
-        assertEquals(Decision.DENY, access.decide(player(player.uniqueId, GameMode.SURVIVAL), click))
+        assertEquals(Decision.DENY, access.decideAndReportFailure(player, click))
+        assertEquals(Decision.ALLOW, access.decideAndReportFailure(replacement, click))
+        val mismatched = player(player.uniqueId, GameMode.SURVIVAL)
+        assertEquals(Decision.DENY, access.decideAndReportFailure(mismatched, click))
     }
 
     private fun access(provider: PermissionProvider): TransferAccess {

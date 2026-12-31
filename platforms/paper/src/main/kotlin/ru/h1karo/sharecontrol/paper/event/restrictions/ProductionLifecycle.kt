@@ -5,8 +5,10 @@ package ru.h1karo.sharecontrol.paper.event.restrictions
 
 import com.google.inject.Inject
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.paper.event.entities.EntityActions
-import ru.h1karo.sharecontrol.paper.event.entities.LeashActions
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.MachineActions
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.entities.EntityActions
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.entities.LeashActions
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.items.ItemActions
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 

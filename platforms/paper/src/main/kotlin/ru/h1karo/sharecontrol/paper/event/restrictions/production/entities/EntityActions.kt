@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.entities
+package ru.h1karo.sharecontrol.paper.event.restrictions.production.entities
 
 import com.google.inject.Inject
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent
@@ -23,7 +23,7 @@ import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerShearEntityEvent
 import org.bukkit.event.vehicle.VehicleDamageEvent
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
-import ru.h1karo.sharecontrol.paper.event.restrictions.ProductionGuard
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.ProductionGuard
 
 internal class EntityActions
     @Inject
@@ -37,46 +37,52 @@ internal class EntityActions
             val player = event.player
             val item = player.inventory.getItem(event.hand)
             val action = target.contactAction(player, item) ?: return
-            guard.check(player, action, event)
+            guard.reserveOrCancel(player, action, event)
         }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        fun stand(event: PlayerArmorStandManipulateEvent) = guard.check(event.player, ProductionAction.EQUIPMENT, event)
+        fun stand(event: PlayerArmorStandManipulateEvent) {
+            guard.reserveOrCancel(event.player, ProductionAction.EQUIPMENT, event)
+        }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        fun frame(event: PlayerItemFrameChangeEvent) = guard.check(event.player, ProductionAction.FRAME, event)
+        fun frame(event: PlayerItemFrameChangeEvent) {
+            guard.reserveOrCancel(event.player, ProductionAction.FRAME, event)
+        }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        fun shear(event: PlayerShearEntityEvent) = guard.check(event.player, ProductionAction.SHEAR, event)
+        fun shear(event: PlayerShearEntityEvent) = guard.reserveOrCancel(event.player, ProductionAction.SHEAR, event)
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun feed(event: EntityEnterLoveModeEvent) {
             val player = event.humanEntity as? Player ?: return
-            guard.check(player, ProductionAction.FEED, event)
+            guard.reserveOrCancel(player, ProductionAction.FEED, event)
         }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        fun attack(event: PrePlayerAttackEntityEvent) = guard.check(event.player, ProductionAction.DAMAGE, event)
+        fun attack(event: PrePlayerAttackEntityEvent) {
+            guard.reserveOrCancel(event.player, ProductionAction.DAMAGE, event)
+        }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        fun damage(event: EntityDamageByEntityEvent) = checkDamage(event.damager, event)
+        fun damage(event: EntityDamageByEntityEvent) = reserveDamageOrCancel(event.damager, event)
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        fun vehicle(event: VehicleDamageEvent) = checkDamage(event.attacker, event)
+        fun vehicle(event: VehicleDamageEvent) = reserveDamageOrCancel(event.attacker, event)
 
         // Boat submersion and the rider capacity check can disagree at the water's edge.
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun board(event: EntityMountEvent) {
             val player = event.entity as? Player ?: return
             if (event.mount is Vehicle) {
-                guard.check(player, ProductionAction.INTERACT, event)
+                guard.reserveOrCancel(player, ProductionAction.INTERACT, event)
             }
         }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        fun hanging(event: HangingBreakByEntityEvent) = checkDamage(event.remover, event)
+        fun hanging(event: HangingBreakByEntityEvent) = reserveDamageOrCancel(event.remover, event)
 
-        private fun checkDamage(
+        private fun reserveDamageOrCancel(
             source: Entity?,
             event: Cancellable,
         ) {
@@ -88,7 +94,7 @@ internal class EntityActions
                 }
 
             if (actor == null || actor is Player) {
-                guard.check(actor, ProductionAction.DAMAGE, event)
+                guard.reserveOrCancel(actor, ProductionAction.DAMAGE, event)
             }
         }
     }
