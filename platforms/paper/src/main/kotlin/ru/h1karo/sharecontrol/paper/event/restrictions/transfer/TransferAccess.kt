@@ -9,8 +9,8 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
-import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest
+import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode
@@ -26,7 +26,7 @@ internal class TransferAccess
             player: Player,
             transfer: Transfer,
             other: Player? = null,
-        ): TransferDecision {
+        ): Decision {
             val participants = listOfNotNull(player, other)
             val world = player.world
             val states = participants.associateWith { profiles.state(it.uniqueId) }
@@ -35,18 +35,18 @@ internal class TransferAccess
                 actor: Player,
                 state: ProfileState,
             ): Boolean {
-                val viewing = actor === player && transfer.isViewingStorage && state.activeMode == ProfileMode.SPECTATOR
+                val viewing = actor === player && transfer.isViewingStorage && state.admittedSpectator
                 return actor.world !== world || !ready(actor, state, viewing)
             }
 
             if (states.any { (actor, state) -> unavailable(actor, state) }) {
-                return TransferDecision.DENY
+                return Decision.DENY
             }
 
-            var decision = TransferDecision.ALLOW
+            var decision = Decision.ALLOW
             for ((actor, state) in states) {
                 decision = evaluate(actor, state, transfer)
-                if (decision != TransferDecision.ALLOW) {
+                if (decision != Decision.ALLOW) {
                     break
                 }
             }
@@ -56,7 +56,7 @@ internal class TransferAccess
                 states.any { (actor, state) ->
                     profiles.state(actor.uniqueId) != state || unavailable(actor, state)
                 }
-            return if (changed) TransferDecision.DENY else decision
+            return if (changed) Decision.DENY else decision
         }
 
         private fun ready(
@@ -68,7 +68,7 @@ internal class TransferAccess
                 return false
             }
 
-            val usable = state.usableProfile || viewing
+            val usable = state.ready || viewing
             return usable && state.activeMode == player.gameMode.playerMode() && admits(player, state)
         }
 
@@ -87,13 +87,13 @@ internal class TransferAccess
             actor: Player,
             state: ProfileState,
             transfer: Transfer,
-        ): TransferDecision {
+        ): Decision {
             val grants =
                 if (state.activeMode == ProfileMode.CREATIVE) {
                     transfer.required.associateWith { access.checkAndReportFailure(actor, it.permission) }
                 } else {
                     emptyMap()
                 }
-            return TransferRequest(actor.uniqueId, state, admits(actor, state), transfer, grants).decide()
+            return TransferRequest(state, admits(actor, state), transfer, grants).decide()
         }
     }

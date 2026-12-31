@@ -162,8 +162,9 @@ internal class ProfileModeListener(
                 creativeAllowed = creativeAllowed,
                 forceSurvival = forceSurvival,
             )
+        val switching = player.gameMode != event.newGameMode
         val decision =
-            if (player.gameMode != event.newGameMode && inventoryUses.blocksSwitch(player)) {
+            if (switching && inventoryUses.recordSwitchConflictIfReserved(player)) {
                 TransitionOutcome.PENDING
             } else {
                 profiles.prepare(player, admission)

@@ -25,7 +25,7 @@ internal class ProfileActionGuard
         fun readyMode(player: Player): ProfileMode? {
             val state = profiles.state(player.uniqueId)
             val actual = player.gameMode.playerMode()
-            if (!state.usableProfile || state.pendingOrQuarantined || state.activeMode != actual) {
+            if (!state.readyFor(actual)) {
                 return null
             }
 

@@ -57,8 +57,7 @@ data class Producer(
         admitsCreative: Boolean,
     ): Boolean =
         when {
-            !state.usableProfile || state.pendingOrQuarantined -> false
-            state.activeMode != mode || mode == PlayerMode.SPECTATOR -> false
+            !state.readyFor(mode) || mode == PlayerMode.SPECTATOR -> false
             else -> mode != PlayerMode.CREATIVE || admitsCreative
         }
 }

@@ -24,8 +24,9 @@ import java.util.UUID
 internal class PaperPlayerProfiles
     private constructor(
         private val server: Server,
-        private val saved: SavedPlayerProfiles,
+        private val files: PlayerFiles,
         keys: Keys,
+        private val diagnostics: PlayerStorageDiagnostics,
     ) : PlayerProfiles {
         private val profileKey = keys.profile
         private val quarantineKey = keys.quarantine
@@ -36,17 +37,20 @@ internal class PaperPlayerProfiles
             server: Server,
         ) : this(
             server,
-            SavedPlayerProfiles(server.levelDirectory),
+            PlayerFiles { server.levelDirectory },
             Keys(NamespacedKey(plugin, "player_profiles"), NamespacedKey(plugin, "profiles_quarantine")),
+            PlayerStorageDiagnostics { plugin.logger },
         )
 
         internal constructor(
             server: Server,
-            saved: SavedPlayerProfiles,
+            files: PlayerFiles,
             profileKey: NamespacedKey,
             quarantineKey: NamespacedKey,
-        ) : this(server, saved, Keys(profileKey, quarantineKey))
+            diagnostics: PlayerStorageDiagnostics,
+        ) : this(server, files, Keys(profileKey, quarantineKey), diagnostics)
 
+        @Suppress("TooGenericExceptionCaught")
         override fun read(playerId: UUID): PlayerProfiles.Read {
             val player = server.getPlayer(playerId) ?: return PlayerProfiles.Read.Unavailable
 
@@ -58,11 +62,13 @@ internal class PaperPlayerProfiles
                     MarkerRead.Unsupported -> PlayerProfiles.Read.Unsupported
                     MarkerRead.Missing -> readProfileRecord(container)
                 }
-            } catch (_: RuntimeException) {
+            } catch (failure: RuntimeException) {
+                diagnostics.report("read player profiles", playerId, failure)
                 PlayerProfiles.Read.Unavailable
             }
         }
 
+        @Suppress("TooGenericExceptionCaught")
         override fun write(
             playerId: UUID,
             record: ProfileRecord,
@@ -109,10 +115,12 @@ internal class PaperPlayerProfiles
                         }
                     }
                 }
-            } catch (_: RuntimeException) {
+            } catch (failure: RuntimeException) {
+                diagnostics.report("write player profiles", playerId, failure)
                 PlayerProfiles.Write.UNAVAILABLE
             }
 
+        @Suppress("TooGenericExceptionCaught")
         override fun quarantine(playerId: UUID): PlayerProfiles.Write =
             try {
                 val player = server.getPlayer(playerId)
@@ -138,7 +146,8 @@ internal class PaperPlayerProfiles
                         }
                     }
                 }
-            } catch (_: RuntimeException) {
+            } catch (failure: RuntimeException) {
+                diagnostics.report("quarantine player profiles", playerId, failure)
                 PlayerProfiles.Write.UNAVAILABLE
             }
 
@@ -207,11 +216,21 @@ internal class PaperPlayerProfiles
             attempted: ByteArray,
         ): PlayerProfiles.Write =
             when (val previous = readPrevious(container, key)) {
-                PreviousRead.Unavailable -> PlayerProfiles.Write.UNAVAILABLE
-                PreviousRead.Corrupt -> PlayerProfiles.Write.CORRUPT
-                is PreviousRead.Available -> saveBytes(player, container, key, attempted, previous.value)
+                is PreviousRead.Unavailable -> {
+                    diagnostics.report("read previous profile bytes", player.uniqueId, previous.failure)
+                    PlayerProfiles.Write.UNAVAILABLE
+                }
+
+                PreviousRead.Corrupt -> {
+                    PlayerProfiles.Write.CORRUPT
+                }
+
+                is PreviousRead.Available -> {
+                    saveBytes(player, container, key, attempted, previous.value)
+                }
             }
 
+        @Suppress("TooGenericExceptionCaught")
         private fun readPrevious(
             container: PersistentDataContainer,
             key: NamespacedKey,
@@ -232,10 +251,11 @@ internal class PaperPlayerProfiles
                         PreviousRead.Available(PreviousBytes(present, bytes?.copyOf()))
                     }
                 }
-            } catch (_: RuntimeException) {
-                PreviousRead.Unavailable
+            } catch (failure: RuntimeException) {
+                PreviousRead.Unavailable(failure)
             }
 
+        @Suppress("TooGenericExceptionCaught")
         private fun saveBytes(
             player: Player,
             container: PersistentDataContainer,
@@ -243,15 +263,29 @@ internal class PaperPlayerProfiles
             attempted: ByteArray,
             previous: PreviousBytes,
         ): PlayerProfiles.Write {
+            var failure: RuntimeException? = null
             val confirmed =
                 try {
                     container.set(key, PersistentDataType.BYTE_ARRAY, attempted)
                     saveAndConfirm(player, key, attempted)
-                } catch (_: RuntimeException) {
+                } catch (problem: RuntimeException) {
+                    failure = problem
                     false
                 }
+
             if (!confirmed) {
-                restore(container, key, WriteAttempt(attempted, previous))
+                val rollback =
+                    try {
+                        restore(container, key, WriteAttempt(attempted, previous))
+                        null
+                    } catch (problem: RuntimeException) {
+                        problem
+                    }
+
+                val problem = failure ?: rollback
+                if (problem != null) {
+                    diagnostics.report("checkpoint player profiles", player.uniqueId, problem, rollback)
+                }
             }
 
             return confirmed.toWriteResult()
@@ -264,7 +298,9 @@ internal class PaperPlayerProfiles
         ): Boolean {
             // Paper logs disk failures internally and returns from saveData even if saving is disabled.
             player.saveData()
-            return saved.contains(player.uniqueId, key, attempted)
+            val snapshot = files.readPrimary(player.uniqueId)
+            snapshot.failure?.let { throw IllegalStateException("Cannot verify the primary player save", it) }
+            return snapshot.contains(key, attempted)
         }
 
         private fun Boolean.toWriteResult(): PlayerProfiles.Write =
@@ -275,17 +311,13 @@ internal class PaperPlayerProfiles
             key: NamespacedKey,
             attempt: WriteAttempt,
         ) {
-            try {
-                val current = container.get(key, PersistentDataType.BYTE_ARRAY)
-                if (current?.contentEquals(attempt.attempted) == true) {
-                    if (attempt.previous.present && attempt.previous.bytes != null) {
-                        container.set(key, PersistentDataType.BYTE_ARRAY, attempt.previous.bytes)
-                    } else {
-                        container.remove(key)
-                    }
+            val current = container.get(key, PersistentDataType.BYTE_ARRAY)
+            if (current?.contentEquals(attempt.attempted) == true) {
+                if (attempt.previous.present && attempt.previous.bytes != null) {
+                    container.set(key, PersistentDataType.BYTE_ARRAY, attempt.previous.bytes)
+                } else {
+                    container.remove(key)
                 }
-            } catch (_: RuntimeException) {
-                // Keep the last raw value available for recovery if the container cannot be restored.
             }
         }
 
@@ -300,7 +332,9 @@ internal class PaperPlayerProfiles
         }
 
         private sealed interface PreviousRead {
-            data object Unavailable : PreviousRead
+            class Unavailable(
+                val failure: RuntimeException,
+            ) : PreviousRead
 
             data object Corrupt : PreviousRead
 

@@ -20,10 +20,10 @@ import org.bukkit.event.server.PluginDisableEvent
 import org.bukkit.inventory.InventoryView
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Endpoint
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
-import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileTemporaryItems
 import ru.h1karo.sharecontrol.paper.event.profiles.TemporaryProfileInventory
 
@@ -37,7 +37,7 @@ internal class ItemListener
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun onDrop(event: PlayerDropItemEvent) {
             val drop = Transfer(Endpoint.PERSONAL, Endpoint.GROUND, Operation.DROP)
-            if (access.decide(event.player, drop) != TransferDecision.ALLOW) {
+            if (access.decide(event.player, drop) != Decision.ALLOW) {
                 event.isCancelled = true
             }
         }
@@ -62,7 +62,7 @@ internal class ItemListener
             event: Cancellable,
         ) {
             val pickup = Transfer(Endpoint.GROUND, Endpoint.PERSONAL, Operation.PICKUP)
-            if (access.decide(player, pickup) != TransferDecision.ALLOW) {
+            if (access.decide(player, pickup) != Decision.ALLOW) {
                 event.isCancelled = true
             }
         }
@@ -89,7 +89,7 @@ internal class ItemListener
             view: InventoryView,
         ): Boolean {
             val personal = Transfer(Endpoint.PERSONAL, Endpoint.PERSONAL, Operation.CLICK)
-            if (player.gameMode != GameMode.CREATIVE || access.decide(player, personal) != TransferDecision.ALLOW) {
+            if (player.gameMode != GameMode.CREATIVE || access.decide(player, personal) != Decision.ALLOW) {
                 return false
             }
 
@@ -119,7 +119,7 @@ internal class ItemListener
             // Close cannot be cancelled. A crafting callback may have replaced an input during clearing.
             // Retry once from the remaining live slots, excluding anything already archived.
             val creative = player.gameMode == GameMode.CREATIVE
-            val usable = creative && access.decide(player, personal) == TransferDecision.ALLOW
+            val usable = creative && access.decide(player, personal) == Decision.ALLOW
             val canRetry = usable && player.openInventory === view
             val retry = canRetry && temporary.retain(player, ProfileMode.CREATIVE, view)
             return retained || retry
@@ -129,7 +129,7 @@ internal class ItemListener
         fun onDeath(event: PlayerDeathEvent) {
             // ProfileDeathListener owns preservation and recovery while the profile is blocked.
             val death = Transfer(Endpoint.PERSONAL, Endpoint.GROUND, Operation.DEATH)
-            if (access.decide(event.entity, death) == TransferDecision.SUPPRESS_REWARDS) {
+            if (access.decide(event.entity, death) == Decision.SUPPRESS_REWARDS) {
                 event.drops.clear()
                 event.setShouldDropExperience(false)
                 event.droppedExp = 0

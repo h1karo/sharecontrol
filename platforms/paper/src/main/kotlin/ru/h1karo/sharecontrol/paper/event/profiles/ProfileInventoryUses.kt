@@ -26,12 +26,13 @@ internal class ProfileInventoryUses
             begin(player)
         }
 
-        fun blocksSwitch(player: Player): Boolean {
-            val reserved = player in players
-            if (reserved) {
-                conflicts += player
+        fun recordSwitchConflictIfReserved(player: Player): Boolean {
+            if (player !in this) {
+                return false
             }
-            return reserved
+
+            conflicts += player
+            return true
         }
 
         fun placementConflicted(player: Player): Boolean = player in conflicts
