@@ -113,7 +113,7 @@ public final class CreditProbe extends JavaPlugin {
               default -> throw new AssertionError(m);
           });
         ProfileAccess access = id -> new ProfileState(mode,!blocked,blocked);
-        ProfileActionGuard guard = new ProfileActionGuard(access, () -> ru.h1karo.sharecontrol.paper.config.WorldPolicySnapshot.Companion.recovery());
+        ProfileActionGuard guard = new ProfileActionGuard(access, () -> ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot.Companion.recovery());
         refunds = new BedRefunds(sc,access,guard,id -> online && id.equals(owner) ? player : null);
     }
 

@@ -75,7 +75,13 @@ internal class TransferAccess
         private fun admits(
             player: Player,
             state: ProfileState,
-        ): Boolean = state.activeMode != ProfileMode.CREATIVE || settings.current.admitsCreative(player.world.name)
+        ): Boolean {
+            if (state.activeMode != ProfileMode.CREATIVE) {
+                return true
+            }
+
+            return settings.current.worlds.admitsCreative(player.world.name)
+        }
 
         private fun evaluate(
             actor: Player,

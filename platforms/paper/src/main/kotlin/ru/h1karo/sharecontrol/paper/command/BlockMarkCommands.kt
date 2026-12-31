@@ -73,7 +73,7 @@ internal class BlockMarkCommands(
             return BlockMarkMessages.pending(target)
         }
 
-        val rules = settings.current.resolve(target.worldName)
+        val rules = settings.current.worlds.resolve(target.worldName)
         val current = inspectBlockMark(target.position, target.materialKey)
 
         return if (command == BlockMarkCommand.INSPECT) {

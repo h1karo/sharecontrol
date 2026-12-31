@@ -122,7 +122,7 @@ internal class BlockOriginListener(
         event: BlockPlaceEvent,
         onDenied: (Message) -> Unit,
     ): Boolean {
-        val snapshot = settings.current
+        val snapshot = settings.current.worlds
         val mode = event.player.gameMode.playerMode()
         val rules = snapshot.resolve(event.blockPlaced.world.name)
         val materialKey = event.blockPlaced.type.key.key

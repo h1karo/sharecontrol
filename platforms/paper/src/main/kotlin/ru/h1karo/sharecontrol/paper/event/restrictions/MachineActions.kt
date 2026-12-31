@@ -155,7 +155,7 @@ internal class ProductionOrigins
                 return false
             }
 
-            val rules = settings.current.resolve(block.world.name)
+            val rules = settings.current.worlds.resolve(block.world.name)
             val origin = marks.read(position, block.type.key.key)
             return rules.machineProduction(origin) == ProductionDecision.ALLOW
         }

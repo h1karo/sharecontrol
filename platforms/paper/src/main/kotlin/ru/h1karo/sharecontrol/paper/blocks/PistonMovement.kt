@@ -113,7 +113,7 @@ internal class PistonMovement(
                 return null
             }
 
-            val rules = settings.current.resolve(world.name)
+            val rules = settings.current.worlds.resolve(world.name)
             val movement = PlanBlockMovement.decide(read.snapshot, materials, transfers, rules) ?: return null
             motion.intent(affected, transfers, movement)
         } catch (failure: RuntimeException) {

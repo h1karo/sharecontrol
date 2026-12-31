@@ -43,8 +43,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import java.lang.reflect.Proxy
 import java.util.UUID
@@ -384,7 +384,7 @@ internal class ProfileItemGuardTest {
     private fun profileSettings(): PluginSettings =
         object : PluginSettings {
             override val current =
-                WorldPolicyConfigReader().read(
+                PluginConfigurationReader().read(
                     """
                     config-version: 1
                     defaults:
