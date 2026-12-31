@@ -40,7 +40,8 @@ internal class BedUseGuard(
 
         // Unsafe bed use removes both parts before dispatching an explosion event.
         // Paper skips the bed on secondary use with either hand occupied, even when block use is ALLOW.
-        if (!beds.mayAffectUnmarkedBed(block)) {
+        val access = beds.evaluateUnmarkedAccess(block)
+        if (access == BedOriginReader.Access.DENIED) {
             event.setUseInteractedBlock(Event.Result.DENY)
 
             if (usesDebugStick) {

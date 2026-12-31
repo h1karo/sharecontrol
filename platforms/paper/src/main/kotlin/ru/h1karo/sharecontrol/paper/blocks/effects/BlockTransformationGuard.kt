@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.effects
 
 import org.bukkit.block.Block
 import org.bukkit.block.BlockState
@@ -61,18 +61,22 @@ internal class BlockTransformationGuard(
         event: Cancellable,
         blocks: Sequence<Block>,
     ) {
-        if (blocks.any(::requiresProtection)) {
-            event.isCancelled = true
+        for (block in blocks) {
+            val origin = readOrigin(block)
+            if (origin != BlockMarkReadResult.Unmarked) {
+                event.isCancelled = true
+                return
+            }
         }
     }
 
-    private fun requiresProtection(block: Block): Boolean {
+    private fun readOrigin(block: Block): BlockMarkReadResult {
         val world = block.world
         val loaded = world.isBlockChunkLoaded(block.x, block.z)
         return when {
-            !loaded || block.y !in world.minHeight until world.maxHeight -> true
-            pending.contains(block.position()) -> true
-            else -> inspect(block.position(), block.type.key.key) != BlockMarkReadResult.Unmarked
+            !loaded || block.y !in world.minHeight until world.maxHeight -> BlockMarkReadResult.Unavailable
+            pending.contains(block.position()) -> BlockMarkReadResult.Unavailable
+            else -> inspect(block.position(), block.type.key.key)
         }
     }
 }

@@ -18,7 +18,7 @@ internal class BedOriginReader(
 ) {
     fun inspect(block: Block): Result {
         val structure = BedStructure.find(block) ?: return Result.Unavailable
-        val snapshot = snapshot(structure)
+        val snapshot = readSnapshot(structure)
         return when {
             snapshot == null -> Result.Unavailable
             snapshot.marks.values.all { it == null } -> Result.Unmarked
@@ -41,15 +41,21 @@ internal class BedOriginReader(
         }
     }
 
-    private fun snapshot(structure: BedStructure): BlockMarkBatchSnapshot? {
+    private fun readSnapshot(structure: BedStructure): BlockMarkBatchSnapshot? {
         val read = batches.readBatch(structure.parts.map(Block::position))
         return (read as? BlockMarkBatchReadResult.Available)?.snapshot
     }
 
-    fun mayAffectUnmarkedBed(block: Block): Boolean {
-        val structure = BedStructure.find(block) ?: return false
+    fun evaluateUnmarkedAccess(block: Block): Access {
+        val structure = BedStructure.find(block) ?: return Access.DENIED
         val occupied = structure.parts.any { pending.contains(it.position()) }
-        return !occupied && snapshot(structure)?.marks?.values?.all { it == null } == true
+        val snapshot = if (occupied) null else readSnapshot(structure)
+        return if (snapshot?.marks?.values?.all { it == null } == true) Access.ALLOWED else Access.DENIED
+    }
+
+    enum class Access {
+        ALLOWED,
+        DENIED,
     }
 
     sealed interface Result {

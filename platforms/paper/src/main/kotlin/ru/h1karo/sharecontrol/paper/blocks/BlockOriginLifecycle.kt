@@ -17,9 +17,15 @@ import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventMessages
 import ru.h1karo.sharecontrol.paper.blocks.changes.BlockMarkCleanup
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.changes.RestoreBlockStates
+import ru.h1karo.sharecontrol.paper.blocks.effects.BlockEffectOriginReader
+import ru.h1karo.sharecontrol.paper.blocks.effects.BlockTransformationGuard
+import ru.h1karo.sharecontrol.paper.blocks.effects.ExplosionListener
 import ru.h1karo.sharecontrol.paper.blocks.mining.BedBlockMining
 import ru.h1karo.sharecontrol.paper.blocks.mining.BedMarkCleanup
 import ru.h1karo.sharecontrol.paper.blocks.mining.BlockMiningListener
+import ru.h1karo.sharecontrol.paper.blocks.movement.PistonListener
+import ru.h1karo.sharecontrol.paper.blocks.movement.PistonMovement
+import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementJournal
 import ru.h1karo.sharecontrol.paper.blocks.placement.BlockPlacementListener
 import ru.h1karo.sharecontrol.paper.blocks.placement.MultipartBlockPlacement
 import ru.h1karo.sharecontrol.paper.blocks.placement.SingleBlockPlacement
@@ -106,13 +112,15 @@ internal class BlockOriginLifecycle
 
             journal.start()
             val movement = PistonMovement(batches, pending, journal, settings, plugin.logger)
+            val origins = BlockEffectOriginReader(marks, pending, beds)
             return listOf(
                 cleanup,
                 placement,
                 refunds,
                 breaks,
                 bedUse,
-                BlockMovementGuard(marks, pending, movement, beds),
+                PistonListener(pending, movement, origins),
+                ExplosionListener(origins),
                 journal,
                 BlockTransformationGuard(marks, pending),
             )
