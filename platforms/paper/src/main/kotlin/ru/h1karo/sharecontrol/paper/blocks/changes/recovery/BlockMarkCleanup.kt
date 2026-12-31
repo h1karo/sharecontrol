@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks.changes
+package ru.h1karo.sharecontrol.paper.blocks.changes.recovery
 
 import org.bukkit.block.Block
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.ReservationException
 import ru.h1karo.sharecontrol.paper.blocks.position.position
 import java.util.logging.Level
 import java.util.logging.Logger

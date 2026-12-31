@@ -24,10 +24,10 @@ import ru.h1karo.sharecontrol.core.blocks.actions.CreativePlacementDecision
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockActionDeniedException
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventMessages
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventVeto
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockActionDeniedException
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockEventMessages
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockEventVeto
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode

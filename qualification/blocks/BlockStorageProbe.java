@@ -22,9 +22,9 @@ import ru.h1karo.sharecontrol.paper.blocks.BlockOriginLifecycle;
 import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementCodec;
 import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementIntent;
 import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementJournal;
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges;
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup;
-import ru.h1karo.sharecontrol.paper.blocks.changes.ReservationException;
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges;
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup;
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.ReservationException;
 import ru.h1karo.sharecontrol.paper.blocks.position.BlockPositionsKt;
 
 /** Exercise the installed modules in a separate enablement, without publishing another command. */

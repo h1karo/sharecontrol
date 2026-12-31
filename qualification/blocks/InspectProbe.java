@@ -34,7 +34,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks;
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarks;
 import ru.h1karo.sharecontrol.paper.blocks.position.BlockPositionsKt;
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges;
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges;
 import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkCommands;
 import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkMessages;
 import ru.h1karo.sharecontrol.paper.config.PluginSettings;

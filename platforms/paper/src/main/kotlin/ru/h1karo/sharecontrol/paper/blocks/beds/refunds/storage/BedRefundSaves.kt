@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage
 
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
@@ -16,31 +16,62 @@ internal class BedRefundSaves(
     private val files: PlayerFiles,
     private val diagnostics: PlayerStorageDiagnostics,
 ) {
-    private var collectFailure: ((UUID, Exception) -> Unit)? = null
+    private var active: Reads? = null
 
-    /** Logging handlers may reenter the plugin. Finish even nested inventory work before notifying them. */
-    fun <T> withDeferredDiagnostics(action: () -> T): T {
-        if (collectFailure != null) {
-            return action()
+    /** Share diagnostics across nested calls. Handlers may reenter after the outer inventory operation. */
+    fun <T> withDeferredDiagnostics(action: (Reads) -> T): T {
+        val nested = active
+        if (nested != null) {
+            return action(nested)
         }
 
-        val failures = mutableListOf<Pair<UUID, Exception>>()
-        collectFailure = { id, failure -> failures.add(id to failure) }
+        val reports = mutableListOf<() -> Unit>()
+        val reads = Reads(files, diagnostics) { reports.add(it) }
+        active = reads
         return try {
-            action()
+            action(reads)
         } finally {
-            collectFailure = null
-            for ((id, failure) in failures) {
-                diagnostics.report("verify the primary player save", id, failure)
+            active = null
+            for (report in reports) {
+                report()
             }
         }
     }
 
-    fun read(id: UUID): SavedPlayerEvidence {
-        val collect = checkNotNull(collectFailure) { "Read refund saves inside withDeferredDiagnostics" }
-        val snapshot = files.readPrimary(id)
-        snapshot.failure?.let { collect(id, it) }
-        return snapshot
+    class Reads(
+        private val files: PlayerFiles,
+        private val diagnostics: PlayerStorageDiagnostics,
+        private val collect: (() -> Unit) -> Unit,
+    ) {
+        /** Credit confirmation owns any failure until the slot and receipt have been restored. */
+        fun readPrimary(id: UUID): SavedPlayerEvidence = files.readPrimary(id)
+
+        fun readAndCollectFailure(id: UUID): SavedPlayerEvidence {
+            val snapshot = readPrimary(id)
+            snapshot.failure?.let { failure -> recordFailure(id, failure) }
+            return snapshot
+        }
+
+        fun recordFailure(
+            id: UUID,
+            failure: Exception,
+            rollback: RuntimeException? = null,
+            operation: String = "verify the primary player save",
+        ) {
+            if (rollback == null) {
+                collect { diagnostics.report(operation, id, failure) }
+                return
+            }
+
+            val diagnostic =
+                if (rollback === failure) {
+                    failure
+                } else {
+                    IllegalStateException("Bed credit checkpoint failed", failure).apply { addSuppressed(rollback) }
+                }
+            val recovery = "$operation and restore the inventory slot or receipt"
+            collect { diagnostics.report(recovery, id, diagnostic) }
+        }
     }
 
     /** Keep world evidence until the primary file confirms removal. Restore the debit on failure. */

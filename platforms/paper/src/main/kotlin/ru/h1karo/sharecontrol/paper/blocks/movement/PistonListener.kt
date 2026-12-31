@@ -17,9 +17,9 @@ import org.bukkit.event.block.BlockPhysicsEvent
 import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.block.BlockPistonRetractEvent
 import ru.h1karo.sharecontrol.core.blocks.actions.BlockEffectGuard
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockActionDeniedException
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventVeto
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockActionDeniedException
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockEventVeto
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.effects.BlockEffectOriginReader
 import ru.h1karo.sharecontrol.paper.blocks.movement.PistonMovementSafety.Decision
 import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition

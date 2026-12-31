@@ -11,7 +11,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult.Unavailable
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
 import java.util.UUID
 

@@ -11,7 +11,7 @@ import org.bukkit.block.data.Directional
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.marks.hasMultiplePositions
 import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
 import ru.h1karo.sharecontrol.paper.blocks.position.position

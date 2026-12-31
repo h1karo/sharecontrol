@@ -22,11 +22,11 @@ import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedStructure
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockActionDeniedException
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventMessages
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventVeto
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockMarkCleanup
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockActionDeniedException
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockEventMessages
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockEventVeto
+import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.BlockMarkCleanup
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode

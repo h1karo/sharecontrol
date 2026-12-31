@@ -32,7 +32,9 @@ internal interface SaveBedRefund {
      */
     fun committed(refund: PendingBedRefund)
 
-    class Conflict : RuntimeException("Conflicting bed refund evidence")
+    class Conflict(
+        cause: RuntimeException? = null,
+    ) : RuntimeException("Conflicting bed refund evidence", cause)
 
     class DebitFailure(
         cause: RuntimeException,

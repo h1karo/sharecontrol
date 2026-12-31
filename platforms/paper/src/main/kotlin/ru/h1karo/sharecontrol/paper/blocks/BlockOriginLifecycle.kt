@@ -13,10 +13,12 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedUseGuard
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventMessages
-import ru.h1karo.sharecontrol.paper.blocks.changes.BlockMarkCleanup
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
-import ru.h1karo.sharecontrol.paper.blocks.changes.RestoreBlockStates
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundListener
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundQueue
+import ru.h1karo.sharecontrol.paper.blocks.changes.events.BlockEventMessages
+import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.BlockMarkCleanup
+import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.RestoreBlockStates
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.effects.BlockEffectOriginReader
 import ru.h1karo.sharecontrol.paper.blocks.effects.BlockTransformationGuard
 import ru.h1karo.sharecontrol.paper.blocks.effects.ExplosionListener
@@ -54,7 +56,7 @@ internal class BlockOriginLifecycle
         private val profiles: ProfileAccess,
         private val inventoryUses: ProfileInventoryUses,
     ) : LifecycleComponent {
-        private var refunds: BedRefunds? = null
+        private var refunds: BedRefundQueue? = null
         private var itemUses: PlacementItemUses? = null
         private val group =
             ListenerGroup(
@@ -70,7 +72,7 @@ internal class BlockOriginLifecycle
             val eventMessages = BlockEventMessages(logger, messages)
             val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
             val restore = RestoreBlockStates(plugin.logger)
-            val refunds = BedRefunds.load(plugin, profiles, actions, plugin.server::getPlayer)
+            val refunds = BedRefundQueue.load(plugin, profiles, actions, plugin.server::getPlayer)
             this.refunds = refunds
             val checks = PaperPlacementItemChecks.resolve()
             val itemUses = PlacementItemUses(refunds, actions, inventoryUses, checks)
@@ -116,7 +118,7 @@ internal class BlockOriginLifecycle
             return listOf(
                 cleanup,
                 placement,
-                refunds,
+                BedRefundListener(refunds),
                 breaks,
                 bedUse,
                 PistonListener(pending, movement, origins),

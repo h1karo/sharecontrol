@@ -18,7 +18,7 @@ import ru.h1karo.sharecontrol.core.restrictions.interaction.MachineProduction
 import ru.h1karo.sharecontrol.core.restrictions.interaction.MachineProduction.ALLOW
 import ru.h1karo.sharecontrol.core.restrictions.interaction.MachineProduction.UNAVAILABLE
 import ru.h1karo.sharecontrol.core.restrictions.interaction.machineProduction
-import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
 import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
