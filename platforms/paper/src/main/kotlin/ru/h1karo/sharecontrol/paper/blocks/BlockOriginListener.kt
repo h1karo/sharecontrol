@@ -29,7 +29,7 @@ import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 
 @Suppress("LongParameterList")

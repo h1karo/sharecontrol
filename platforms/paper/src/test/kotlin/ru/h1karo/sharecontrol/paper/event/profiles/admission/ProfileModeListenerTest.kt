@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles
+package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.GameMode
@@ -23,11 +23,11 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
 import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
-import ru.h1karo.sharecontrol.paper.event.profiles.ModeFixture.Companion.INITIAL_EXPERIENCE
-import ru.h1karo.sharecontrol.paper.event.profiles.ModeFixture.Companion.INITIAL_LEVEL
-import ru.h1karo.sharecontrol.paper.event.profiles.ModeFixture.Companion.INITIAL_SLOT
-import ru.h1karo.sharecontrol.paper.event.profiles.ModeFixture.Companion.INVENTORY_SIZE
-import ru.h1karo.sharecontrol.paper.event.profiles.ModeFixture.Companion.emptySnapshot
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INITIAL_EXPERIENCE
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INITIAL_LEVEL
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INITIAL_SLOT
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INVENTORY_SIZE
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.emptySnapshot
 import java.util.logging.Filter
 
 internal class ProfileModeListenerTest {

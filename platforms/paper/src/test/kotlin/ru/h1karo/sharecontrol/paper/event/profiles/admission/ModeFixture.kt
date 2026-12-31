@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles
+package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
@@ -39,6 +39,9 @@ import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.event.profiles.proxy
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import java.lang.reflect.Proxy
 import java.util.UUID

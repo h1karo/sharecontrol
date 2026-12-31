@@ -15,6 +15,9 @@ import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerRespawnEvent
 import org.bukkit.potion.PotionEffect
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileAdmission
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.storage.profiles.clearProtectedProfileDeath
 import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath

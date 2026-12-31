@@ -20,6 +20,11 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationReloadListener
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileAdmission
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileMessages
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.storage.profiles.PaperPlayerProfiles
 import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore

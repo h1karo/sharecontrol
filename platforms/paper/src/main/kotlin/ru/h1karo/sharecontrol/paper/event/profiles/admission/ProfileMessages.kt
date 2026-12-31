@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles
+package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.messages.Message

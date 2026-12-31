@@ -15,8 +15,8 @@ import org.bukkit.inventory.ItemStack
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
 import ru.h1karo.sharecontrol.paper.blocks.position.position
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import java.util.UUID
 import java.util.logging.Logger
 

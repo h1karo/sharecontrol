@@ -16,7 +16,7 @@ import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.paper.context.playerMode
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerEvidence.SavedMarker

@@ -20,7 +20,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileAccess;
 import ru.h1karo.sharecontrol.core.profiles.ProfileState;
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData;
 import ru.h1karo.sharecontrol.paper.blocks.*;
-import ru.h1karo.sharecontrol.paper.event.profiles.*;
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 

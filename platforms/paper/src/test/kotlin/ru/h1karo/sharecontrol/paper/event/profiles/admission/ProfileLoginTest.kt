@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles
+package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import org.bukkit.GameMode
 import org.bukkit.event.EventHandler
@@ -19,9 +19,9 @@ import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
 import ru.h1karo.sharecontrol.paper.context.playerMode
-import ru.h1karo.sharecontrol.paper.event.profiles.ModeFixture.Companion.INITIAL_EXPERIENCE
-import ru.h1karo.sharecontrol.paper.event.profiles.ModeFixture.Companion.INITIAL_LEVEL
-import ru.h1karo.sharecontrol.paper.event.profiles.ModeFixture.Companion.INITIAL_SLOT
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INITIAL_EXPERIENCE
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INITIAL_LEVEL
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INITIAL_SLOT
 
 internal class ProfileLoginTest {
     @Test

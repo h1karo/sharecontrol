@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles
+package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import org.bukkit.GameMode
 import org.bukkit.entity.Player
@@ -12,6 +12,8 @@ import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.event.profiles.access.restrictsCreative
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -165,6 +167,3 @@ internal class ProfileAdmission(
         fun expiredOrOwnedBy(owner: Player): Boolean = player.refersTo(null) || player.refersTo(owner)
     }
 }
-
-internal fun PluginSettings.restrictsCreative(player: Player): Boolean =
-    player.gameMode == GameMode.CREATIVE && !current.worlds.admitsCreative(player.world.name)

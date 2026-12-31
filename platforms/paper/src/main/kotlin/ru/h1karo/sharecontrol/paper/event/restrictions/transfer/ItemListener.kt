@@ -24,7 +24,7 @@ import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileTemporaryItems
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryProfileInventory
 
 internal class ItemListener

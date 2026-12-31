@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles
+package ru.h1karo.sharecontrol.paper.event.profiles.temporary
 
 import org.bukkit.inventory.AnvilInventory
 import org.bukkit.inventory.CraftingInventory
@@ -15,8 +15,6 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryProfileInventory
-import ru.h1karo.sharecontrol.paper.event.profiles.temporary.hasTemporaryProfileSlots
 import java.lang.reflect.Proxy
 
 internal class TemporaryProfileInventoryTest {
