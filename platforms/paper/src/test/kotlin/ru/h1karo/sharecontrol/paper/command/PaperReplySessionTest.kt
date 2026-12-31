@@ -8,14 +8,12 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.messages.Message
-import ru.h1karo.sharecontrol.paper.PaperReplySession
-import ru.h1karo.sharecontrol.paper.deferredReply
 
 class PaperReplySessionTest {
     @Test
     fun queuedReplyKeepsTheValuesSuppliedBeforeTheCallerReusesItsMap() {
         val arguments = mutableMapOf("version" to "4.0", "file" to "paper.jar")
-        val message = Message("updates", "update-available", arguments)
+        val message = Message(domain = "updates", key = "update-available", arguments = arguments)
         val replies = mutableListOf<Message>()
         val task = deferredReply(message) { replies += it }
 

@@ -34,7 +34,7 @@ final class BlockStorageProbe {
         var modules = plugin.getClass().getDeclaredMethod("pluginModules");
         modules.setAccessible(true);
         var injector = Guice.createInjector((List<com.google.inject.Module>) modules.invoke(plugin));
-        injector.getInstance(ru.h1karo.sharecontrol.command.RootCommand.class);
+        injector.getInstance(ru.h1karo.sharecontrol.paper.command.PaperCommands.class);
         return injector;
     }
 
@@ -53,6 +53,7 @@ final class BlockStorageProbe {
         byte[] damaged = {0, 3, 5};
         require(!data.has(key) && left.isEmpty() && right.isEmpty(), "unused probe positions");
         var first = assemble(plugin);
+        InspectProbe.checkCommands(plugin, first);
         exerciseMarks(first, left, right);
         exerciseJournal(plugin, left);
         failedConfirmation(plugin, left, false);

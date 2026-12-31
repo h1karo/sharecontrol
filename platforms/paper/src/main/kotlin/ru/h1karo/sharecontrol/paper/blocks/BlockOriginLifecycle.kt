@@ -32,8 +32,8 @@ import ru.h1karo.sharecontrol.paper.blocks.placement.SingleBlockPlacement
 import ru.h1karo.sharecontrol.paper.blocks.placement.items.PaperPlacementItemChecks
 import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard
-import ru.h1karo.sharecontrol.paper.event.profiles.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.lifecycle.Cleanup
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent

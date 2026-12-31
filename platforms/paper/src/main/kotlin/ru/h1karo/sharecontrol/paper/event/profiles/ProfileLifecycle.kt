@@ -5,6 +5,11 @@ package ru.h1karo.sharecontrol.paper.event.profiles
 
 import com.google.inject.Inject
 import org.bukkit.plugin.java.JavaPlugin
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileItemGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileWorldGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileModeListener
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 

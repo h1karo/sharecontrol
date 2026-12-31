@@ -112,10 +112,19 @@ internal class PaperPlayerProfilesTest {
 
             fixture.data[fixture.quarantineKey] = bytes.hexToByteArray()
             assertEquals(outcome, fixture.store.read(fixture.playerId))
+            assertEquals(refusal, fixture.store.write(fixture.playerId, fixture.record))
             assertEquals(refusal, fixture.store.quarantine(fixture.playerId))
             assertArrayBytesEqual(bytes.hexToByteArray(), fixture.data[fixture.quarantineKey] as ByteArray)
         }
 
+        assertEquals(0, fixture.saveCount)
+    }
+
+    @Test
+    fun offlineWriteCannotUseAnotherPlayersContainer() {
+        val fixture = ProfileFixture()
+        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(UUID.randomUUID(), fixture.record))
+        assertTrue(fixture.data.isEmpty())
         assertEquals(0, fixture.saveCount)
     }
 
