@@ -11,6 +11,9 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.context.WorldId
+import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.BlockMarkCodec
+import ru.h1karo.sharecontrol.paper.blocks.position.ChunkPosition
+import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -122,7 +125,7 @@ internal object MovementCodec {
 
     fun decode(
         bytes: ByteArray,
-        chunk: MarkChunk,
+        chunk: ChunkPosition,
         heights: IntRange,
     ): MovementIntent? =
         try {

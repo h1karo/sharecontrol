@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import com.google.inject.Guice;
+import com.google.inject.Injector;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function1;
+import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+import ru.h1karo.sharecontrol.core.blocks.marks.*;
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.*;
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.*;
+import ru.h1karo.sharecontrol.paper.blocks.BlockOriginLifecycle;
+import ru.h1karo.sharecontrol.paper.blocks.MovementCodec;
+import ru.h1karo.sharecontrol.paper.blocks.MovementIntent;
+import ru.h1karo.sharecontrol.paper.blocks.MovementJournal;
+import ru.h1karo.sharecontrol.paper.blocks.MovementState;
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges;
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup;
+import ru.h1karo.sharecontrol.paper.blocks.changes.ReservationException;
+import ru.h1karo.sharecontrol.paper.blocks.position.BlockPositionsKt;
+
+/** Exercise the installed modules in a separate enablement, without publishing another command. */
+final class BlockStorageProbe {
+    @SuppressWarnings("unchecked")
+    private static Injector assemble(JavaPlugin plugin) throws Exception {
+        var modules = plugin.getClass().getDeclaredMethod("pluginModules");
+        modules.setAccessible(true);
+        var injector = Guice.createInjector((List<com.google.inject.Module>) modules.invoke(plugin));
+        injector.getInstance(ru.h1karo.sharecontrol.command.RootCommand.class);
+        return injector;
+    }
+
+    private static void require(boolean result, String operation) {
+        if (!result) {
+            throw new AssertionError(operation);
+        }
+    }
+
+    static void check(JavaPlugin plugin, Block reference) throws Exception {
+        var world = reference.getWorld();
+        Block left = world.getBlockAt(-17, world.getMaxHeight() - 2, -16);
+        Block right = left.getRelative(1, 0, 0);
+        var data = left.getChunk().getPersistentDataContainer();
+        var key = new NamespacedKey(plugin, "movement_unreadable_probe");
+        byte[] damaged = {0, 3, 5};
+        require(!data.has(key) && left.isEmpty() && right.isEmpty(), "unused probe positions");
+        var first = assemble(plugin);
+        exerciseMarks(first, left, right);
+        exerciseJournal(plugin, left);
+        data.set(key, PersistentDataType.BYTE_ARRAY, damaged);
+        try {
+            for (int attempt = 0; attempt < 3; attempt++) {
+                exerciseLifecycle(plugin, attempt == 0 ? first : assemble(plugin), left, right, attempt);
+                require(Arrays.equals(damaged, data.get(key, PersistentDataType.BYTE_ARRAY)), "durable recovery bytes");
+            }
+        } finally {
+            data.remove(key);
+        }
+
+        plugin.getLogger().info("BLOCK PASS Guice mark ports, tickets, failed attach, failed stop and re-enable");
+    }
+
+    private static void exerciseMarks(Injector injector, Block left, Block right) throws Exception {
+        var single = injector.getInstance(BlockMarks.class);
+        var batch = injector.getInstance(BlockMarkBatches.class);
+        var a = BlockPositionsKt.position(left);
+        var b = BlockPositionsKt.position(right);
+        var owner = new BlockAttribution(UUID.randomUUID());
+        var absent = BlockMarks.Expected.Absent.INSTANCE;
+        var world = left.getWorld();
+        var far = world.getBlockAt(-160001, left.getY(), 160000);
+        var missing = BlockPositionsKt.position(far);
+        require(!world.isChunkLoaded(-10001, 10000), "unloaded input");
+        require(single.read(missing, "air") == BlockMarkReadResult.Unavailable.INSTANCE, "single unavailable");
+        var unavailable = new BlockMarkBatchReadResult.Rejected(BlockMarkBatchRejection.UNAVAILABLE);
+        require(batch.readBatch(List.of(a, missing)).equals(unavailable), "batch unavailable");
+        require(!world.isChunkLoaded(-10001, 10000), "unloaded chunk stays unloaded");
+
+        for (var material : List.of(org.bukkit.Material.CHEST, org.bukkit.Material.PISTON)) {
+            left.setType(material, false);
+            String name = material.getKey().getKey();
+            try {
+                var result = single.editBlockMark(a, name, absent, new BlockMarkEdit.Mark(owner));
+                require(result instanceof BlockMarkEditResult.Changed, "single live shape");
+                var written = ((BlockMarkEditResult.Changed)result).getAfter();
+                require(single.editBlockMark(a, name, new BlockMarks.Expected.Present(written), BlockMarkEdit.Clear.INSTANCE)
+                    ==BlockMarkEditResult.MultiPosition.INSTANCE, "stored shape is conservative");
+                single.clearBlockMark(a, written);
+            } finally {
+                left.setType(org.bukkit.Material.AIR, false);
+            }
+        }
+
+        single.recordPlacement(a, "air", owner, absent);
+        var mark = ((BlockMarkReadResult.Marked) single.read(a, "air")).getMark();
+        var both = ((BlockMarkBatchReadResult.Available) batch.readBatch(List.of(a, b))).getSnapshot();
+        require(!both.getCanWrite() && mark.equals(both.getMarks().get(a)) && both.getMarks().get(b) == null,
+            "cross-chunk grouping and single write");
+        var clear = new BlockMarkBatchChange("air", null);
+        var move = new BlockMarkBatchChange("air", mark);
+        require(batch.writeBatch(both, Map.of(a, clear, b, move)).equals(
+            new BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.CROSS_CHUNK_WRITE)), "cross-chunk refusal");
+        var one = ((BlockMarkBatchReadResult.Available) batch.readBatch(List.of(a))).getSnapshot();
+        require(batch.writeBatch(one, Map.of(a, clear)) == BlockMarkBatchWriteResult.Applied.INSTANCE &&
+            single.read(a, "air") == BlockMarkReadResult.Unmarked.INSTANCE, "batch write visible to single");
+        require(batch.writeBatch(one, Map.of(a, move)).equals(
+            new BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.CONFLICTING_MARK)), "stale snapshot");
+        require(single.read(b, "air") == BlockMarkReadResult.Unmarked.INSTANCE, "neighbor untouched");
+        var unknown = new NamespacedKey("sharecontrol", "block_mark_-17_"+left.getY()+"_-16");
+        var data = left.getChunk().getPersistentDataContainer();
+        data.set(unknown, PersistentDataType.BYTE_ARRAY, new byte[]{42});
+        try {
+            require(single.read(a, "air") == BlockMarkReadResult.Unavailable.INSTANCE &&
+                batch.readBatch(List.of(a, b)).equals(new BlockMarkBatchReadResult.Rejected(BlockMarkBatchRejection.UNAVAILABLE)),
+                "unreadable record blocks both ports");
+        } finally {
+            data.remove(unknown);
+        }
+    }
+
+    private static void expectConflict(PendingBlockChanges pending, Block block) {
+        try {
+            pending.reserve(List.of(block), () -> true);
+            throw new AssertionError("reservation bypassed journal");
+        } catch (ReservationException.Conflict expected) {
+            require(pending.contains(block), "journal still owns the position");
+        }
+    }
+
+    private static MovementJournal activeJournal(JavaPlugin plugin, BlockPosition position) {
+        return HandlerList.getRegisteredListeners(plugin).stream()
+                .map(registration -> registration.getListener())
+                .filter(MovementJournal.class::isInstance).map(MovementJournal.class::cast)
+                .filter(candidate -> candidate.contains(position)).findFirst().orElseThrow();
+    }
+
+    private static void exerciseJournal(JavaPlugin plugin, Block block) throws Exception {
+        var injector = assemble(plugin);
+        var lifecycle = injector.getInstance(BlockOriginLifecycle.class);
+        var pending = injector.getInstance(PendingBlockChanges.class);
+        var data = block.getChunk().getPersistentDataContainer();
+        var position = BlockPositionsKt.position(block);
+        var neighbor = BlockPositionsKt.position(block.getRelative(0, -1, 0));
+        var before = new MovementState("minecraft:stone", null);
+        var owner = new BlockAttribution(UUID.randomUUID());
+        var mark = new BlockMark("air", owner, UUID.randomUUID());
+        var after = new MovementState("minecraft:air", mark);
+        var intent = new MovementIntent(Map.of(position, before), Map.of(position, after));
+        var key = new NamespacedKey(plugin, "movement_changed_probe");
+        var type = PersistentDataType.BYTE_ARRAY;
+        var original = MovementCodec.INSTANCE.encode(intent);
+        var changed = new byte[]{12, 34};
+        require(!data.has(key), "unused journal key");
+        data.set(key, type, original);
+        try {
+            lifecycle.start();
+            var journal = activeJournal(plugin, position);
+            require(!pending.contains(neighbor), "journal does not cover neighbor");
+            expectConflict(pending, block);
+            require(!journal.begin(block.getChunk(), intent), "journal sees its own reservation");
+            data.set(key, type, changed);
+            journal.retry(new com.destroystokyo.paper.event.server.ServerTickEndEvent(20, 1, 1));
+            require(Arrays.equals(changed, data.get(key, type)) && pending.contains(neighbor) &&
+                injector.getInstance(BlockMarks.class).read(position, "air") == BlockMarkReadResult.Unmarked.INSTANCE,
+                "changed journal stops settlement and guards whole chunk");
+            lifecycle.stop();
+            data.set(key, type, original);
+            lifecycle.start();
+            journal = activeJournal(plugin, position);
+            journal.retry(new com.destroystokyo.paper.event.server.ServerTickEndEvent(40, 1, 1));
+            var single = injector.getInstance(BlockMarks.class);
+            require(!data.has(key) && !pending.contains(position) &&
+                single.read(position, "air").equals(new BlockMarkReadResult.Marked(mark)),
+                "journal settles its own guarded batch before retirement");
+            single.clearBlockMark(position, mark);
+        } finally {
+            lifecycle.stop();
+            data.remove(key);
+        }
+    }
+
+    private static void exerciseLifecycle(JavaPlugin plugin, Injector injector, Block left, Block right, int attempt)
+        throws Exception {
+        var lifecycle = injector.getInstance(BlockOriginLifecycle.class);
+        var pending = injector.getInstance(PendingBlockChanges.class);
+        var lookup = injector.getInstance(PendingBlockLookup.class);
+        var guarded = left.getRelative(0, -1, 0);
+        var position = BlockPositionsKt.position(guarded);
+        var attach = new IllegalStateException("registration fault");
+        var stop = new IllegalStateException("settlement fault");
+        int handlers = HandlerList.getRegisteredListeners(plugin).size();
+        require(!lookup.contains(position) && !left.getChunk().getPluginChunkTickets().contains(plugin),
+            "assembly before journal scan");
+        boolean[] settled = {false};
+        pending.reserve(List.of(left, right), () -> {
+            require(lookup.contains(position) && HandlerList.getRegisteredListeners(plugin).size() == handlers,
+                "journal protects settlement after listener removal");
+            settled[0] = true;
+            if (attempt < 2) {
+                throw stop;
+            }
+
+            return true;
+        });
+        require(lookup.contains(BlockPositionsKt.position(left)) && !lookup.contains(position), "local occupancy");
+        require(left.getChunk().getPluginChunkTickets().contains(plugin) &&
+            right.getChunk().getPluginChunkTickets().contains(plugin), "local tickets");
+        if (attempt == 0) {
+            failRegistration(lifecycle, plugin, lookup, position, attach);
+        }
+
+        try {
+            lifecycle.start();
+            expectConflict(pending, guarded);
+            require(attempt != 0 && lookup.contains(position),
+                "journal-only reservation refused");
+            require(HandlerList.getRegisteredListeners(plugin).size() > handlers, "installed handlers");
+            var marks = injector.getInstance(BlockMarks.class);
+            try {
+                marks.editBlockMark(position, "air", BlockMarks.Expected.Absent.INSTANCE, BlockMarkEdit.Clear.INSTANCE);
+                throw new AssertionError("manual edit bypassed journal");
+            } catch (BlockMarkConflictException conflict) {
+                require(conflict.getReason() == BlockMarkConflictException.Reason.CHANGE_PENDING, "pending before no-op");
+            }
+
+            lifecycle.stop();
+            require(attempt == 2, "missing stop failure");
+        } catch (IllegalStateException failure) {
+            if (attempt == 0 && failure == attach) {
+                require(Arrays.asList(failure.getSuppressed()).contains(stop), "suppressed cleanup");
+            } else if (attempt != 1 || failure != stop) {
+                throw failure;
+            }
+        }
+
+        require(settled[0] && !lookup.contains(position) && !lookup.contains(BlockPositionsKt.position(right)),
+            "detached state");
+        require(!left.getChunk().getPluginChunkTickets().contains(plugin) &&
+            !right.getChunk().getPluginChunkTickets().contains(plugin), "released tickets");
+    }
+
+    private static void failRegistration(BlockOriginLifecycle lifecycle, JavaPlugin plugin, PendingBlockLookup lookup,
+        BlockPosition position, RuntimeException fault) throws Exception {
+        var field = BlockOriginLifecycle.class.getDeclaredField("group");
+        field.setAccessible(true);
+        var group = field.get(lifecycle);
+        var register = group.getClass().getDeclaredField("register");
+        register.setAccessible(true);
+        int[] count = {0};
+        register.set(group, (Function1<Listener, Unit>) listener -> {
+            require(lookup.contains(position), "scan before first registration");
+            plugin.getServer().getPluginManager().registerEvents(listener, plugin);
+            if (++count[0] == 3) {
+                throw fault;
+            }
+
+            return Unit.INSTANCE;
+        });
+    }
+}

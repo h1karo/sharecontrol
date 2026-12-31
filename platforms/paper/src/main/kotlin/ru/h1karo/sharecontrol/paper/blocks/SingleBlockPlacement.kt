@@ -15,6 +15,9 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -43,10 +46,12 @@ internal class SingleBlockPlacement(
         return when (val previousMark = inspectBlockMark(position, materialKey)) {
             BlockMarkReadResult.Unmarked -> {
                 queueCreativePlacement(event, target, BlockMarks.Expected.Absent)
+                true
             }
 
             is BlockMarkReadResult.Marked -> {
                 queueCreativePlacement(event, target, BlockMarks.Expected.Present(previousMark.mark))
+                true
             }
 
             is BlockMarkReadResult.MaterialMismatch -> {
@@ -54,6 +59,7 @@ internal class SingleBlockPlacement(
                     false
                 } else {
                     queueCreativePlacement(event, target, BlockMarks.Expected.Present(previousMark.mark))
+                    true
                 }
             }
 
@@ -91,6 +97,7 @@ internal class SingleBlockPlacement(
                     false
                 } else {
                     markCleanup.queue(block, decision.expectedMark) { target.accepted(event) }
+                    true
                 }
             }
         }
@@ -100,10 +107,12 @@ internal class SingleBlockPlacement(
         event: BlockPlaceEvent,
         target: PlacementTarget,
         expectedMark: BlockMarks.Expected,
-    ): Boolean {
+    ) {
         val previous = event.blockReplacedState
         val attribution = BlockAttribution(event.player.uniqueId)
-        return pending.add(target.block) { finishCreativePlacement(event, target, previous, attribution, expectedMark) }
+        pending.reserve(listOf(target.block)) {
+            finishCreativePlacement(event, target, previous, attribution, expectedMark)
+        }
     }
 
     private fun finishCreativePlacement(

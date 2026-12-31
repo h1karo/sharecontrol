@@ -21,6 +21,12 @@ import ru.h1karo.sharecontrol.core.blocks.actions.PlanBlockMovement.BlockTransfe
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.marks.hasMultiplePositions
+import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
+import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
+import ru.h1karo.sharecontrol.paper.blocks.position.isLoaded
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import java.util.IdentityHashMap
 import java.util.logging.Level
@@ -41,7 +47,7 @@ internal class PistonMovement(
         head: Block,
     ): Boolean {
         val chunk = chunkPosition(base.position())
-        if (chunkPosition(head.position()) != chunk || !base.world.isChunkLoaded(chunk.x, chunk.z)) {
+        if (chunkPosition(head.position()) != chunk || !base.world.isLoaded(chunk)) {
             return false
         }
 
@@ -94,10 +100,10 @@ internal class PistonMovement(
             val world = base.world
             val available = { block: Block ->
                 val position = block.position()
-                chunkPosition(position) == chunk && position.y in world.minHeight until world.maxHeight &&
-                    !pending.contains(position)
+                val local = chunkPosition(position) == chunk && position.y in world.minHeight until world.maxHeight
+                local && !pending.contains(position)
             }
-            if (!world.isChunkLoaded(chunk.x, chunk.z) || !available(head) || !available(base)) {
+            if (!world.isLoaded(chunk) || !available(head) || !available(base)) {
                 return null
             }
 
@@ -185,7 +191,7 @@ private class PistonSupports(
             val z = source.z + face.modZ
             when {
                 y !in world.minHeight until world.maxHeight -> true
-                !world.isChunkLoaded(x shr CHUNK_SHIFT, z shr CHUNK_SHIFT) -> false
+                !world.isBlockChunkLoaded(x, z) -> false
                 else -> safeNeighbor(world.getBlockAt(x, y, z), face, affected, marked)
             }
         }
@@ -241,7 +247,6 @@ private class PistonSupports(
     }
 
     private companion object {
-        const val CHUNK_SHIFT = 4
         val faces = BlockFace.entries.filter { it.isCartesian }
         val actuators = setOf(Material.PISTON, Material.STICKY_PISTON, Material.PISTON_HEAD, Material.MOVING_PISTON)
     }

@@ -1,26 +1,46 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.diagnostics
 
 import java.util.concurrent.TimeUnit
 import java.util.logging.Level
 import java.util.logging.Logger
 
-/** Bound distinct reports per minute across positions without retaining provider exceptions. */
+/** Bound each category per minute so routine retries cannot exhaust the failure or quarantine budget. */
 internal class MarkStorageDiagnostics(
     private val nanoTime: () -> Long = System::nanoTime,
 ) {
-    private val reported = mutableSetOf<Incident>()
+    private val failures = mutableSetOf<Incident>()
+    private val quarantine = mutableSetOf<Incident>()
+    private val retries = mutableSetOf<Incident>()
     private var started: Long? = null
     private var reporting = false
 
-    @Suppress("TooGenericExceptionCaught")
     fun report(
         logger: Logger,
         operation: String,
         failure: Throwable?,
         level: Level = Level.WARNING,
+    ) = log(logger, "Cannot $operation.", failure, level, failures)
+
+    fun warnQuarantine(
+        logger: Logger,
+        message: String,
+    ) = log(logger, message, null, Level.WARNING, quarantine)
+
+    fun warnRetry(
+        logger: Logger,
+        message: String,
+    ) = log(logger, message, null, Level.WARNING, retries)
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun log(
+        logger: Logger,
+        message: String,
+        failure: Throwable?,
+        level: Level,
+        reported: MutableSet<Incident>,
     ) {
         if (reporting) {
             return
@@ -29,7 +49,7 @@ internal class MarkStorageDiagnostics(
         val cause = failure?.cause ?: failure
         val incident =
             Incident(
-                operation,
+                message,
                 cause?.javaClass,
                 cause?.stackTrace?.firstOrNull(),
                 failure?.suppressed?.firstOrNull()?.javaClass,
@@ -42,7 +62,7 @@ internal class MarkStorageDiagnostics(
 
         reporting = true
         try {
-            logger.log(level, "Cannot $operation.", failure)
+            logger.log(level, message, failure)
             reported += incident
         } catch (diagnostic: RuntimeException) {
             if (failure != null && failure !== diagnostic && failure.suppressed.isEmpty()) {
@@ -57,7 +77,9 @@ internal class MarkStorageDiagnostics(
         val now = nanoTime()
         val start = started
         if (start == null || now - start >= TimeUnit.MINUTES.toNanos(1)) {
-            reported.clear()
+            failures.clear()
+            quarantine.clear()
+            retries.clear()
             started = now
         }
     }

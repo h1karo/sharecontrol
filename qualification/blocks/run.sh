@@ -70,7 +70,7 @@ for lib in "$server"/libraries/**/*.jar; do
 done
 [[ -n "$classpath" ]] || fail "Paper libraries missing"
 javac -proc:none -classpath "$CANDIDATE:$classpath" -d "$root/classes" \
-    "$script_dir/QualificationBlocks.java" "$script_dir/InspectProbe.java"
+    "$script_dir/QualificationBlocks.java" "$script_dir/InspectProbe.java" "$script_dir/BlockStorageProbe.java"
 jar --create --file "$server/plugins/QualificationBlocks.jar" \
     -C "$root/classes" . -C "$script_dir" plugin.yml
 printf 'Candidate SHA-256 %s\nPaper SHA-256 %s\n%s\n' "$candidate_sha" "$paper_sha" "$version" \

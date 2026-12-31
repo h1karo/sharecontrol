@@ -20,11 +20,14 @@ import org.bukkit.event.world.StructureGrowEvent
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 
 /** Paper consumes mutable growth lists after dispatch. Check the final list before any update. */
 internal class BlockTransformationGuard(
     marks: BlockMarks,
-    private val pending: PendingBlockChanges,
+    private val pending: PendingBlockLookup,
 ) : Listener {
     private val inspect = InspectBlockMark(marks)
 
@@ -65,15 +68,11 @@ internal class BlockTransformationGuard(
 
     private fun requiresProtection(block: Block): Boolean {
         val world = block.world
-        val loaded = world.isChunkLoaded(block.x shr CHUNK_SHIFT, block.z shr CHUNK_SHIFT)
-        if (!loaded || block.y !in world.minHeight until world.maxHeight) {
-            return true
+        val loaded = world.isBlockChunkLoaded(block.x, block.z)
+        return when {
+            !loaded || block.y !in world.minHeight until world.maxHeight -> true
+            pending.contains(block.position()) -> true
+            else -> inspect(block.position(), block.type.key.key) != BlockMarkReadResult.Unmarked
         }
-
-        return pending.contains(block) || inspect(block.position(), block.type.key.key) != BlockMarkReadResult.Unmarked
-    }
-
-    private companion object {
-        const val CHUNK_SHIFT = 4
     }
 }

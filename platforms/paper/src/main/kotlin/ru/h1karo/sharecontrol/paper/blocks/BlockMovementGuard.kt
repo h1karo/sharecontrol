@@ -25,6 +25,10 @@ import ru.h1karo.sharecontrol.core.blocks.actions.DestructionPlan
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
+import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
+import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
+import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
+import ru.h1karo.sharecontrol.paper.blocks.position.position
 import java.util.IdentityHashMap
 
 // Paper registers a separate handler for each event type and dispatch priority.
@@ -140,7 +144,7 @@ internal class BlockMovementGuard(
         // Reserve only after the final movement check. Retain the actuator observed at LOWEST.
         restorations[event] = {
             pending.restoreAfterDispatch(listOf(piston, head)) {
-                val cancelled = event.isCancelled && piston.isChunkLoaded() && head.isChunkLoaded()
+                val cancelled = event.isCancelled && piston.isBlockChunkLoaded() && head.isBlockChunkLoaded()
                 if (cancelled && piston.blockData == capturedBase && head.blockData == capturedHead) {
                     piston.setBlockData(base, false)
                     if (capturedHead.material.isAir) {
@@ -205,7 +209,7 @@ internal class BlockMovementGuard(
 
     private fun readCandidate(block: Block): BlockMarkReadResult {
         val outside = block.y !in block.world.minHeight until block.world.maxHeight
-        if (outside || pending.contains(block) || !block.isChunkLoaded()) {
+        if (outside || pending.contains(block) || !block.isBlockChunkLoaded()) {
             return BlockMarkReadResult.Unavailable
         }
 
@@ -219,11 +223,5 @@ internal class BlockMovementGuard(
         } else {
             inspectBlockMark(block.position(), block.type.key.key)
         }
-    }
-
-    private fun Block.isChunkLoaded(): Boolean = world.isChunkLoaded(x shr CHUNK_SHIFT, z shr CHUNK_SHIFT)
-
-    private companion object {
-        const val CHUNK_SHIFT = 4
     }
 }
