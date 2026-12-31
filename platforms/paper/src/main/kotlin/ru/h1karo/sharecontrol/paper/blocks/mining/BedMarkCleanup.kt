@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.mining
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent
 import org.bukkit.Chunk
@@ -19,6 +19,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
+import ru.h1karo.sharecontrol.paper.blocks.beds.BedStructure
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.BlockMarkCodec
 import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkMarkData
@@ -49,6 +50,7 @@ internal class BedMarkCleanup(
         return (read as? BlockMarkBatchReadResult.Available)?.snapshot
     }
 
+    /** Return false while a matching conditional cleanup still needs restoration or deferral. */
     fun clear(
         blocks: List<Block>,
         mark: BlockMark,
@@ -74,6 +76,7 @@ internal class BedMarkCleanup(
         }
     }
 
+    /** Report whether this attempt published a new cleanup record and can release its reservation. */
     fun defer(
         blocks: List<Block>,
         mark: BlockMark,
@@ -104,7 +107,9 @@ internal class BedMarkCleanup(
     }
 
     private fun keys(chunk: Chunk): List<NamespacedKey> =
-        chunk.persistentDataContainer.keys.filter { it.namespace == prefix.namespace && it.key.startsWith(prefix.key) }
+        chunk.persistentDataContainer.keys.filter { key ->
+            key.namespace == prefix.namespace && key.key.startsWith(prefix.key)
+        }
 
     @EventHandler
     fun retry(event: ServerTickEndEvent) {
@@ -131,10 +136,12 @@ internal class BedMarkCleanup(
     private fun retryLoaded(chunk: Chunk): Boolean {
         val storage = chunk.persistentDataContainer
         var complete = true
+
         for (key in keys(chunk)) {
             val record = records.read(storage, key) as? ChunkMarkData.StoredRecord.Available
             val mark = record?.mark
             val blocks = parts(chunk, key, mark)
+
             if (blocks == null || mark?.revision == null || mark.materialKey != Material.WHITE_BED.key.key) {
                 complete = false
                 continue
@@ -143,6 +150,7 @@ internal class BedMarkCleanup(
             val retireCounterpart = key.key.endsWith(RETIRE_COUNTERPART)
             val reserved = blocks.any { pending.contains(it.position()) }
             val cleared = if (reserved) false else clear(blocks, mark, retireCounterpart)
+
             if (cleared) {
                 storage.remove(key)
             } else {
@@ -161,6 +169,7 @@ internal class BedMarkCleanup(
         val coordinates = key.key.removePrefix("${prefix.key}${mark?.revision}_").removeSuffix(RETIRE_COUNTERPART)
         val fields = coordinates.split('_')
         val numbers = fields.mapNotNull(String::toIntOrNull)
+
         if (fields.size != COORDINATES || numbers.size != COORDINATES) {
             return null
         }
@@ -184,6 +193,6 @@ internal class BedMarkCleanup(
 }
 
 private fun Block.isOrphanOf(blocks: List<Block>): Boolean {
-    val structure = BedStructure.discover(this) ?: return false
+    val structure = BedStructure.find(this) ?: return false
     return structure.counterpart in blocks && !structure.isComplete()
 }

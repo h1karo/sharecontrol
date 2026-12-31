@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.beds
 
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -14,7 +14,7 @@ import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 
 internal class BedUseGuard(
-    private val beds: BedBlockMining,
+    private val beds: BedOriginReader,
 ) : Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     fun guardBedUse(event: PlayerInteractEvent) {
@@ -42,6 +42,7 @@ internal class BedUseGuard(
         // Paper skips the bed on secondary use with either hand occupied, even when block use is ALLOW.
         if (!beds.mayAffectUnmarkedBed(block)) {
             event.setUseInteractedBlock(Event.Result.DENY)
+
             if (usesDebugStick) {
                 event.setUseItemInHand(Event.Result.DENY)
             }

@@ -15,6 +15,8 @@ import org.bukkit.block.data.type.Bed;
 import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockMultiPlaceEvent;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.entity.*;
@@ -95,29 +97,37 @@ public final class BedProbe extends JavaPlugin implements Listener {
         check(expected.equals(inv.getItemInMainHand()) && !inv.contains(Material.DIAMOND), "event left inventory unchanged");
         // Apply the fixture's simulated consequences only after the event verdict.
         if (!accepted) {
-            previous.forEach(state -> state.update(true, false));
-            getLogger().info("BED FIXTURE restored both blocks after veto");
-            later(5, () -> {
-                check(foot.getType().isAir() && head.getType().isAir(), "veto restored both blocks");
-                check(expected.equals(inv.getItemInMainHand()) && !inv.contains(Material.DIAMOND), "modified bed retained, no diamond");
-                getLogger().info("BED MARKS veto=" + Arrays.deepToString(marks()) + " hand=" + inv.getItemInMainHand());
-                check(Arrays.deepEquals(originalMarks, marks()), "veto preserved both target and support marks");
-                check(world.getEntitiesByClass(Item.class).isEmpty(), "no dropped items");
-                attempt(false);
-            });
+            simulateRollback(previous, inv, expected);
         } else {
-            inv.setItemInMainHand(null);
-            getLogger().info("BED FIXTURE consumed one ordinary bed after acceptance");
-            later(5, () -> {
-                check(foot.getType() == Material.WHITE_BED && head.getType() == Material.WHITE_BED, "complete cross-chunk bed");
-                check(inv.getItemInMainHand().isEmpty() && !inv.contains(Material.DIAMOND), "one bed consumed");
-                getLogger().info("BED MARKS accepted=" + Arrays.deepToString(marks()) + " hand=" + inv.getItemInMainHand());
-                check(Arrays.deepEquals(originalMarks, marks()), "ordinary placement leaves target unmarked and supports intact");
-                check(world.getEntitiesByClass(Item.class).isEmpty(), "no dropped items");
-                getLogger().info("BED PASS veto and ordinary cross-chunk placement");
-                nativeSurvival(true);
-            });
+            simulateDebit(inv);
         }
+    }
+
+    private void simulateRollback(List<org.bukkit.block.BlockState> previous, PlayerInventory inv, ItemStack expected) {
+        previous.forEach(state -> state.update(true, false));
+        getLogger().info("BED FIXTURE restored both blocks after veto");
+        later(5, () -> {
+            check(foot.getType().isAir() && head.getType().isAir(), "veto restored both blocks");
+            check(expected.equals(inv.getItemInMainHand()) && !inv.contains(Material.DIAMOND), "modified bed retained, no diamond");
+            getLogger().info("BED MARKS veto=" + Arrays.deepToString(marks()) + " hand=" + inv.getItemInMainHand());
+            check(Arrays.deepEquals(originalMarks, marks()), "veto preserved both target and support marks");
+            check(world.getEntitiesByClass(Item.class).isEmpty(), "no dropped items");
+            attempt(false);
+        });
+    }
+
+    private void simulateDebit(PlayerInventory inv) {
+        inv.setItemInMainHand(null);
+        getLogger().info("BED FIXTURE consumed one ordinary bed after acceptance");
+        later(5, () -> {
+            check(foot.getType() == Material.WHITE_BED && head.getType() == Material.WHITE_BED, "complete cross-chunk bed");
+            check(inv.getItemInMainHand().isEmpty() && !inv.contains(Material.DIAMOND), "one bed consumed");
+            getLogger().info("BED MARKS accepted=" + Arrays.deepToString(marks()) + " hand=" + inv.getItemInMainHand());
+            check(Arrays.deepEquals(originalMarks, marks()), "ordinary placement leaves target unmarked and supports intact");
+            check(world.getEntitiesByClass(Item.class).isEmpty(), "no dropped items");
+            getLogger().info("BED PASS veto and ordinary cross-chunk placement");
+            nativeSurvival(true);
+        });
     }
 
     private Block nativeFoot;
@@ -157,6 +167,7 @@ public final class BedProbe extends JavaPlugin implements Listener {
         if (remainder) bed.editMeta(meta -> meta.setUseRemainder(ItemStack.of(Material.DIAMOND)));
         var expected = bed.clone();
         useBed(bed);
+        if (!remainder) checkBedUse(Event.Result.DENY);
         later(20, () -> {
             var inv = player.getInventory();
             check(!inv.contains(Material.DIAMOND) && world.getEntitiesByClass(Item.class).isEmpty(), "no remainder reward");
@@ -170,8 +181,81 @@ public final class BedProbe extends JavaPlugin implements Listener {
             } else {
                 check(inv.getItemInMainHand().isEmpty(), "native debit consumes one bed");
                 checkPair();
-                creativeBed(false);
+                checkBedUse(Event.Result.DEFAULT);
+                conflictingSwitch();
             }
+        });
+    }
+
+    private void checkBedUse(Event.Result expected) {
+        var use = new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null, nativeHead,
+            BlockFace.UP, EquipmentSlot.HAND);
+        use.setUseInteractedBlock(Event.Result.DEFAULT);
+        use.callEvent();
+        check(use.useInteractedBlock() == expected, "unmarked bed interaction " + expected);
+    }
+
+    private boolean switching;
+    private boolean substitute;
+    private boolean cancelBreak;
+    private boolean refill;
+    private byte[] refillMark;
+
+    @EventHandler(priority = EventPriority.NORMAL)
+    public void requestSwitch(BlockMultiPlaceEvent event) {
+        if (switching && event.getBlock().equals(nativeFoot)) {
+            switching = false;
+            player.setGameMode(GameMode.CREATIVE);
+        }
+    }
+
+    private void conflictingSwitch() {
+        nativeFoot = world.getBlockAt(15, 91, 6);
+        nativeHead = nativeFoot.getRelative(BlockFace.EAST);
+        for (var block : List.of(nativeFoot, nativeHead)) block.getRelative(BlockFace.DOWN).setType(Material.STONE, false);
+        switching = true;
+        useBed(ItemStack.of(Material.WHITE_BED));
+        check(!switching && player.getGameMode() == GameMode.SURVIVAL, "reserved profile blocks switch");
+        later(5, () -> {
+            check(nativeFoot.getType().isAir() && nativeHead.getType().isAir(), "conflicting placement veto");
+            check(mark(nativeFoot) == null && mark(nativeHead) == null, "veto leaves no marks");
+            check(player.getInventory().getItemInMainHand().equals(ItemStack.of(Material.WHITE_BED)), "no debit on veto");
+            getLogger().info("BED PASS pending use and conflicting mode switch");
+            detachedRollback();
+        });
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void replaceHand(PlayerInteractEvent event) {
+        if (substitute && nativeFoot.getRelative(BlockFace.DOWN).equals(event.getClickedBlock())) {
+            substitute = false;
+            player.getInventory().setItemInMainHand(ItemStack.of(Material.DIAMOND, 2));
+        }
+    }
+
+    private void detachedRollback() {
+        substitute = true;
+        useBed(ItemStack.of(Material.WHITE_BED));
+        checkPair();
+        var inv = player.getInventory();
+        check(!substitute && inv.getItemInMainHand().equals(ItemStack.of(Material.DIAMOND)), "native debit on replacement");
+        nativeHead.setType(Material.STONE, false);
+        markSupport(nativeHead);
+        var replacement = mark(nativeHead);
+        later(45, () -> {
+            check(nativeFoot.getType().isAir() && mark(nativeFoot) == null, "rollback restored original foot");
+            check(nativeHead.getType() == Material.STONE && Arrays.equals(replacement, mark(nativeHead)), "new head retained");
+            var items = Arrays.stream(inv.getContents()).filter(item -> item != null && !item.isEmpty()).toList();
+            check(items.equals(List.of(ItemStack.of(Material.DIAMOND, 2))), "exactly one matching refund after retries");
+            check(world.getEntitiesByClass(Item.class).isEmpty(), "refund never dropped");
+            check(player.getPersistentDataContainer().getKeys().stream().noneMatch(key -> key.getKey().startsWith("bed_refund_")),
+                "no outstanding player debit, due or receipt");
+            check(getServer().getWorlds().getFirst().getPersistentDataContainer().getKeys().stream()
+                .noneMatch(key -> key.toString().startsWith("sharecontrol:bed_refund_rollback_")),
+                "no outstanding primary world rollback");
+            getLogger().info("BED PASS detached debit and one refund with replacement head");
+            inv.clear();
+            creativeBed(false);
         });
     }
 
@@ -195,8 +279,35 @@ public final class BedProbe extends JavaPlugin implements Listener {
                 check(record != null && ByteBuffer.wrap(record).getInt(4) == 2 &&
                     Arrays.equals(record, mark(nativeHead)), "shared revision on both halves");
                 player.setGameMode(GameMode.SURVIVAL);
-                later(5, () -> mineBed(breakHead, record));
+                later(5, () -> {
+                    if (breakHead || refill) {
+                        mineBed(breakHead, record);
+                    } else {
+                        checkPermissionRollback(record);
+                    }
+                });
             });
+        });
+    }
+
+    // Dispatch a break without Paper's removal callback. Permission resolution can change the world.
+    private void checkPermissionRollback(byte[] record) {
+        Player actor = (Player) java.lang.reflect.Proxy.newProxyInstance(getClassLoader(),
+            new Class<?>[]{Player.class}, (proxy, method, args) -> {
+                if (method.getName().equals("hasPermission") && "sharecontrol.bypass.protected-break".equals(args[0])) {
+                    nativeHead.setType(Material.AIR, false);
+                    return true;
+                }
+                return method.invoke(player, args);
+            });
+        var event = new BlockBreakEvent(nativeFoot, actor);
+        check(event.callEvent() && nativeHead.getType().isAir(), "permission callback removed head");
+        later(5, () -> {
+            checkPair();
+            check(Arrays.equals(record, mark(nativeFoot)) && Arrays.equals(record, mark(nativeHead)), "rollback marks");
+            check(world.getEntitiesByClass(Item.class).isEmpty(), "unconfirmed break drops nothing");
+            getLogger().info("BED PASS unconfirmed removal restores pre-permission pair");
+            mineBed(false, record);
         });
     }
 
@@ -209,23 +320,63 @@ public final class BedProbe extends JavaPlugin implements Listener {
             checkPair();
             check(Arrays.equals(record, mark(nativeFoot)) && Arrays.equals(record, mark(nativeHead)), "denial preserves pair");
             var grant = player.addAttachment(this, "sharecontrol.bypass.protected-break", true);
-            check(player.breakBlock(target), "bypass permits removal");
-            player.removeAttachment(grant);
-            later(20, () -> {
-                check(nativeFoot.getType().isAir() && nativeHead.getType().isAir(), "both halves removed");
-                check(mark(nativeFoot) == null && mark(nativeHead) == null, "both records cleared");
-                check(player.getInventory().isEmpty() && player.calculateTotalExperiencePoints() == xp &&
-                    world.getEntitiesByClass(Item.class).isEmpty() &&
-                    world.getEntitiesByClass(ExperienceOrb.class).isEmpty(), "no rewards after dismantle");
-                getLogger().info("BED NATIVE dismantled head=" + breakHead + " record=" + HexFormat.of().formatHex(record));
-                if (!breakHead) {
-                    creativeBed(true);
-                } else {
-                    getLogger().info("BED PASS native placement and bypass on both halves");
-                    Bukkit.shutdown();
-                }
+            cancelBreak = true;
+            check(!player.breakBlock(target) && !cancelBreak, "later plugin cancels permitted break");
+            later(5, () -> {
+                checkPair();
+                check(Arrays.equals(record, mark(nativeFoot)) && Arrays.equals(record, mark(nativeHead)), "cancelled marks");
+                check(player.getInventory().isEmpty() && player.calculateTotalExperiencePoints() == xp, "cancelled rewards");
+                finishBreak(target, grant, xp, record, breakHead);
             });
         });
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void cancelBreak(BlockBreakEvent event) {
+        if (cancelBreak && (event.getBlock().equals(nativeFoot) || event.getBlock().equals(nativeHead))) {
+            cancelBreak = false;
+            event.setCancelled(true);
+        }
+    }
+
+    private void finishBreak(Block target, org.bukkit.permissions.PermissionAttachment grant, int xp,
+                             byte[] record, boolean breakHead) {
+        check(player.breakBlock(target), "bypass permits removal");
+        player.removeAttachment(grant);
+        later(20, () -> {
+            if (refill) {
+                check(nativeFoot.getType().isAir() && mark(nativeFoot) == null, "dismantled foot cleared");
+                check(nativeHead.getType() == Material.STONE && refillMark != null &&
+                    Arrays.equals(refillMark, mark(nativeHead)), "refill and new mark preserved");
+            } else {
+                check(nativeFoot.getType().isAir() && nativeHead.getType().isAir(), "both halves removed");
+                check(mark(nativeFoot) == null && mark(nativeHead) == null, "both records cleared");
+            }
+            check(player.getInventory().isEmpty() && player.calculateTotalExperiencePoints() == xp &&
+                world.getEntitiesByClass(Item.class).isEmpty() &&
+                world.getEntitiesByClass(ExperienceOrb.class).isEmpty(), "no rewards after dismantle");
+            getLogger().info("BED NATIVE dismantled head=" + breakHead + " record=" + HexFormat.of().formatHex(record));
+            if (refill) {
+                getLogger().info("BED PASS late cancellation and marked refill after dismantle");
+                getLogger().info("BED PASS native placement and bypass on both halves");
+                Bukkit.shutdown();
+            } else if (!breakHead) {
+                creativeBed(true);
+            } else {
+                refill = true;
+                creativeBed(false);
+            }
+        });
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void refill(BlockDropItemEvent event) {
+        if (refill && event.getBlock().equals(nativeFoot)) {
+            check(nativeFoot.getType().isAir() && nativeHead.getType().isAir(), "removed pair before refill");
+            nativeHead.setType(Material.STONE, false);
+            markSupport(nativeHead);
+            refillMark = mark(nativeHead);
+        }
     }
 
     private byte[][] marks() {

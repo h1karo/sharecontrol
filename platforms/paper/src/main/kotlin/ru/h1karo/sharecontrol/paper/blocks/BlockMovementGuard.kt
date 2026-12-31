@@ -25,6 +25,9 @@ import ru.h1karo.sharecontrol.core.blocks.actions.DestructionPlan
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
+import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockActionDeniedException
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventVeto
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
 import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
@@ -38,7 +41,7 @@ internal class BlockMovementGuard(
     marks: BlockMarks,
     private val pending: PendingBlockChanges,
     private val movement: PistonMovement,
-    private val beds: BedBlockMining,
+    private val beds: BedOriginReader,
 ) : Listener {
     private val inspectBlockMark = InspectBlockMark(marks)
     private val veto = BlockEventVeto()
@@ -47,7 +50,11 @@ internal class BlockMovementGuard(
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPistonPhysics(event: BlockPhysicsEvent) {
         val piston = extendedStickyPiston(event) ?: return
-        veto.apply(event) { permitsPistonPhysics(event.block, piston) }
+        veto.apply(event) {
+            if (!permitsPistonPhysics(event.block, piston)) {
+                throw BlockActionDeniedException()
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -55,7 +62,13 @@ internal class BlockMovementGuard(
         val piston = extendedStickyPiston(event) ?: return
         // A later listener can attach a protected block after the initial physics decision.
         val allowed = !event.isCancelled && permitsPistonPhysics(event.block, piston)
-        if (veto.finish(event) { allowed } && !allowed) {
+        val accepted =
+            veto.finish(event) {
+                if (!allowed) {
+                    throw BlockActionDeniedException()
+                }
+            }
+        if (accepted && !allowed) {
             event.isCancelled = true
         }
     }
@@ -216,9 +229,9 @@ internal class BlockMovementGuard(
         // Destroying one unmarked half also destroys its counterpart outside the blast list.
         return if (block.type == Material.WHITE_BED) {
             when (val bed = beds.inspect(block)) {
-                BedRead.Unavailable -> BlockMarkReadResult.Unavailable
-                BedRead.Unmarked -> BlockMarkReadResult.Unmarked
-                is BedRead.Marked -> BlockMarkReadResult.Marked(bed.mark)
+                BedOriginReader.Result.Unavailable -> BlockMarkReadResult.Unavailable
+                BedOriginReader.Result.Unmarked -> BlockMarkReadResult.Unmarked
+                is BedOriginReader.Result.Marked -> BlockMarkReadResult.Marked(bed.mark)
             }
         } else {
             inspectBlockMark(block.position(), block.type.key.key)
