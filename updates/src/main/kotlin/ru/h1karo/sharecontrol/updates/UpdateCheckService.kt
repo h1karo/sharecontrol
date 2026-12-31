@@ -3,6 +3,8 @@
 
 package ru.h1karo.sharecontrol.updates
 
+import ru.h1karo.sharecontrol.updates.release.SelectionInput
+import ru.h1karo.sharecontrol.updates.release.SelectionResult
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
@@ -117,6 +119,7 @@ internal class UpdateCheckService(
                 if (synchronized(lock) { inFlight.remove(input, result) }) {
                     result.completeExceptionally(failure)
                 }
+
                 throw failure
             }
 

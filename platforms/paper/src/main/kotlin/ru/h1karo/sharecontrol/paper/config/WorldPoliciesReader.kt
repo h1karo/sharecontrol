@@ -3,9 +3,9 @@
 
 package ru.h1karo.sharecontrol.paper.config
 
-import ru.h1karo.sharecontrol.core.blocks.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
-import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import java.util.Collections
 
 internal object WorldPoliciesReader {
@@ -117,7 +117,7 @@ internal object WorldPoliciesReader {
         for ((index, entry) in values.withIndex()) {
             val key = entry as? String ?: invalid("$path[$index]", "expected a material key")
             val material =
-                CreativeBlockMaterial.fromKey(key)
+                CreativeBlockMaterial.findByKey(key)
                     ?: invalid("$path[$index]", "material '$key' is not on the verified building-material allowlist")
             if (!materials.add(material)) {
                 invalid("$path[$index]", "duplicate material '$key'")

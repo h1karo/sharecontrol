@@ -15,12 +15,12 @@ import org.bukkit.block.data.type.PistonHead
 import org.bukkit.block.data.type.TechnicalPiston
 import org.bukkit.event.block.BlockPistonEvent
 import org.bukkit.event.block.BlockPistonExtendEvent
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatchReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
-import ru.h1karo.sharecontrol.core.blocks.BlockMovement
-import ru.h1karo.sharecontrol.core.blocks.BlockTransfer
-import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
-import ru.h1karo.sharecontrol.core.blocks.PlanBlockMovement
+import ru.h1karo.sharecontrol.core.blocks.actions.PlanBlockMovement
+import ru.h1karo.sharecontrol.core.blocks.actions.PlanBlockMovement.BlockMovement
+import ru.h1karo.sharecontrol.core.blocks.actions.PlanBlockMovement.BlockTransfer
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import java.util.IdentityHashMap
 import java.util.logging.Level
@@ -231,7 +231,7 @@ private class PistonSupports(
 
     private fun verifiedPayload(block: Block): Boolean {
         // Even a property-free block such as a sponge can change material during the move.
-        val material = CreativeBlockMaterial.fromKey(block.type.key.key)
+        val material = CreativeBlockMaterial.findByKey(block.type.key.key)
         return block.type == Material.DIRT || material?.multipart == false
     }
 

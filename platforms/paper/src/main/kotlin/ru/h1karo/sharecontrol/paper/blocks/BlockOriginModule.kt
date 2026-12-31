@@ -7,9 +7,9 @@ import com.google.inject.AbstractModule
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import ru.h1karo.sharecontrol.core.access.ActionPermission
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 

@@ -8,28 +8,40 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.command.CommandAuthorizer
-import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
-import ru.h1karo.sharecontrol.messages.MessagesModule
-import ru.h1karo.sharecontrol.updates.Artifact
-import ru.h1karo.sharecontrol.updates.PlatformVersion
-import ru.h1karo.sharecontrol.updates.SelectionInput
-import ru.h1karo.sharecontrol.updates.SelectionResult
-import ru.h1karo.sharecontrol.updates.TestedEnvironment
+import ru.h1karo.sharecontrol.messages.guice.MessagesModule
+import ru.h1karo.sharecontrol.updates.RecordingCommandContext
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import ru.h1karo.sharecontrol.updates.UpdateMessageTestModule
+import ru.h1karo.sharecontrol.updates.release.Artifact
+import ru.h1karo.sharecontrol.updates.release.PlatformVersion
+import ru.h1karo.sharecontrol.updates.release.SelectionInput
+import ru.h1karo.sharecontrol.updates.release.SelectionResult
+import ru.h1karo.sharecontrol.updates.release.TestedEnvironment
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.AbstractExecutorService
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Logger
 
 internal class UpdateCheckCommandTest {
+    private val denials =
+        listOf(
+            Locale.ENGLISH to
+                "[ShareControl] You do not have permission. Required: " +
+                "${UpdateCheckCommand.PERMISSION}.",
+            Locale.forLanguageTag("ru") to
+                "[ShareControl] Недостаточно прав. Требуется " +
+                "${UpdateCheckCommand.PERMISSION}.",
+        )
+
+    private val messages by lazy {
+        Guice.createInjector(MessagesModule(), UpdateMessageTestModule()).getInstance(MessageService::class.java)
+    }
+
     @Test
     fun denialIsLocalizedAndDoesNotReadEnvironmentOrSubmitServiceWork() {
         val environmentCalls = AtomicInteger()
@@ -50,18 +62,9 @@ internal class UpdateCheckCommandTest {
                     },
                     service,
                 )
-            val cases =
-                listOf(
-                    Locale.ENGLISH to
-                        "[ShareControl] You do not have permission. Required: " +
-                        "${UpdateCheckCommand.PERMISSION}.",
-                    Locale.forLanguageTag("ru") to
-                        "[ShareControl] Недостаточно прав. Требуется " +
-                        "${UpdateCheckCommand.PERMISSION}.",
-                )
 
-            for ((locale, expected) in cases) {
-                val context = TestCommandContext(locale = locale, permitted = false)
+            for ((locale, expected) in denials) {
+                val context = RecordingCommandContext(messages, locale = locale, permitted = false)
 
                 assertTrue(command.execute(context, listOf("check")))
                 assertEquals(listOf(expected), context.replies)
@@ -121,8 +124,9 @@ internal class UpdateCheckCommandTest {
                         "Не удалось проверить обновления: сервер не поддерживается " +
                         "или недоступна необходимая информация о версиях.",
                 )
+
             for ((locale, reply) in replies) {
-                val context = TestCommandContext(locale = locale)
+                val context = RecordingCommandContext(messages, locale = locale)
                 assertTrue(command.execute(context, listOf("check")))
                 assertEquals(reply, context.replies.single())
                 assertEquals(listOf(UpdateCheckCommand.PERMISSION), context.checkedPermissions)
@@ -135,7 +139,7 @@ internal class UpdateCheckCommandTest {
     }
 
     @Test
-    fun reportsAllFourOutcomesInEnglishAndRussian() {
+    fun reportsUpdateInEnglishAndRussian() {
         val artifact =
             Artifact(
                 file = "ShareControl-Paper26.3.jar",
@@ -143,42 +147,55 @@ internal class UpdateCheckCommandTest {
                 minimumJava = 25,
                 testedEnvironments = listOf(TestedEnvironment("26.3", INPUT.platform, "25.0.1")),
             )
-        val outcomes =
-            listOf(
-                Triple(
-                    SelectionResult.Update("4.1.0", artifact),
-                    "ShareControl update 4.1.0 is available: " +
-                        "ShareControl-Paper26.3.jar.",
-                    "Доступно обновление ShareControl 4.1.0: " +
-                        "ShareControl-Paper26.3.jar.",
-                ),
-                Triple(
-                    SelectionResult.Current("3.9.9"),
-                    "Installed ShareControl 4.0.0 is current for this server.",
-                    "Установленная версия ShareControl 4.0.0 актуальна для этого сервера.",
-                ),
-                Triple(
-                    SelectionResult.NoCompatibleBuild,
-                    "No compatible ShareControl update was found for this server.",
-                    "Совместимое обновление ShareControl для этого сервера не найдено.",
-                ),
-                Triple(
-                    SelectionResult.Unavailable("source offline"),
-                    "Could not check for ShareControl updates. Try again later.",
-                    "Не удалось проверить обновления ShareControl. Повторите попытку позже.",
-                ),
-            )
+        assertReplies(
+            SelectionResult.Update("4.1.0", artifact),
+            "ShareControl update 4.1.0 is available: " +
+                "ShareControl-Paper26.3.jar.",
+            "Доступно обновление ShareControl 4.1.0: " +
+                "ShareControl-Paper26.3.jar.",
+        )
+    }
 
-        for ((result, english, russian) in outcomes) {
-            assertEquals(english, commandReply(result, Locale.ENGLISH))
-            assertEquals(russian, commandReply(result, Locale.forLanguageTag("ru")))
-        }
+    @Test
+    fun reportsCurrentVersionInEnglishAndRussian() {
+        assertReplies(
+            SelectionResult.Current("3.9.9"),
+            "Installed ShareControl 4.0.0 is current for this server.",
+            "Установленная версия ShareControl 4.0.0 актуальна для этого сервера.",
+        )
+    }
+
+    @Test
+    fun reportsNoCompatibleBuildInEnglishAndRussian() {
+        assertReplies(
+            SelectionResult.NoCompatibleBuild,
+            "No compatible ShareControl update was found for this server.",
+            "Совместимое обновление ShareControl для этого сервера не найдено.",
+        )
+    }
+
+    @Test
+    fun reportsUnavailableSourceInEnglishAndRussian() {
+        assertReplies(
+            SelectionResult.Unavailable("source offline"),
+            "Could not check for ShareControl updates. Try again later.",
+            "Не удалось проверить обновления ShareControl. Повторите попытку позже.",
+        )
+    }
+
+    private fun assertReplies(
+        result: SelectionResult,
+        english: String,
+        russian: String,
+    ) {
+        assertEquals(english, commandReply(result, Locale.ENGLISH))
+        assertEquals(russian, commandReply(result, Locale.forLanguageTag("ru")))
     }
 
     @Test
     fun replacingRefreshDiscardsAnAlreadyQueuedReplyButAllowsTheNextCommand() {
         val queue = LinkedBlockingQueue<Runnable>()
-        val context = TestCommandContext()
+        val context = RecordingCommandContext(messages)
         val service =
             UpdateCheckService(Logger.getAnonymousLogger(), delivery = { queue.add(it) }) {
                 SelectionResult.NoCompatibleBuild
@@ -208,7 +225,7 @@ internal class UpdateCheckCommandTest {
 
         try {
             val command = createCommand(UpdateEnvironment { INPUT }, service)
-            val context = TestCommandContext()
+            val context = RecordingCommandContext(messages)
 
             assertTrue(command.execute(context, listOf("CHECK")))
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
@@ -226,7 +243,7 @@ internal class UpdateCheckCommandTest {
 
         try {
             val command = createCommand(UpdateEnvironment { INPUT }, service)
-            val context = TestCommandContext(locale = locale)
+            val context = RecordingCommandContext(messages, locale = locale)
 
             assertTrue(command.execute(context, listOf("check")))
             assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
@@ -283,27 +300,6 @@ internal class UpdateCheckCommandTest {
             timeout: Long,
             unit: TimeUnit,
         ): Boolean = isTerminated
-    }
-
-    private class TestCommandContext(
-        private val locale: Locale = Locale.ENGLISH,
-        private val permitted: Boolean = true,
-    ) : CommandContext {
-        private val messages =
-            Guice.createInjector(MessagesModule(), UpdateMessageTestModule()).getInstance(MessageService::class.java)
-        val replies = mutableListOf<String>()
-        val replyLatch = CountDownLatch(1)
-        val checkedPermissions = mutableListOf<String>()
-
-        override fun checkPermissionAndReportFailure(permission: String): Boolean {
-            checkedPermissions += permission
-            return permitted
-        }
-
-        override fun reply(message: Message) {
-            replies += messages.resolve(message, locale).plainText()
-            replyLatch.countDown()
-        }
     }
 
     private companion object {

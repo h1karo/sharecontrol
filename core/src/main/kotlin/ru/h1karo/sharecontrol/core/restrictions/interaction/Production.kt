@@ -7,10 +7,10 @@ import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
-import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.ProfileState

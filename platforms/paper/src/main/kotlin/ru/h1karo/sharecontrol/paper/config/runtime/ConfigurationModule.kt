@@ -8,10 +8,10 @@ import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.messages.LocaleMaintenance
-import ru.h1karo.sharecontrol.messages.LocaleStartupCompletion
-import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
+import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleStartupCompletion
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.runtime.StartupCompletion
 import ru.h1karo.sharecontrol.runtime.StartupStage

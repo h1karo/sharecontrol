@@ -2,6 +2,12 @@
  // SPDX-License-Identifier: GPL-3.0-or-later
 package qualification;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -109,9 +115,117 @@ public final class BedProbe extends JavaPlugin implements Listener {
                 check(Arrays.deepEquals(originalMarks, marks()), "ordinary placement leaves target unmarked and supports intact");
                 check(world.getEntitiesByClass(Item.class).isEmpty(), "no dropped items");
                 getLogger().info("BED PASS veto and ordinary cross-chunk placement");
-                Bukkit.shutdown();
+                nativeSurvival(true);
             });
         }
+    }
+
+    private Block nativeFoot;
+    private Block nativeHead;
+    private int nativeEvents;
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void observePlacement(BlockMultiPlaceEvent event) {
+        if (nativeFoot != null && event.getBlock().equals(nativeFoot)) {
+            nativeEvents++;
+            getLogger().info("BED NATIVE event=" + nativeEvents + " cancelled=" + event.isCancelled());
+        }
+    }
+
+    private void useBed(ItemStack stack) {
+        player.getInventory().setItemInMainHand(stack);
+        var handle = ((CraftPlayer) player).getHandle();
+        handle.setYRot(-90f);
+        var base = new BlockPos(nativeFoot.getX(), nativeFoot.getY() - 1, nativeFoot.getZ());
+        int before = nativeEvents;
+        handle.gameMode.useItemOn(handle, handle.level(), handle.getMainHandItem(), InteractionHand.MAIN_HAND,
+            new BlockHitResult(Vec3.atCenterOf(base), Direction.UP, base, false));
+        check(nativeEvents == before + 1, "server dispatched a bed placement");
+    }
+
+    private void nativeSurvival(boolean remainder) {
+        nativeFoot = world.getBlockAt(15, 91, 2);
+        nativeHead = nativeFoot.getRelative(BlockFace.EAST);
+        for (var block : List.of(nativeFoot, nativeHead)) {
+            var base = block.getRelative(BlockFace.DOWN);
+            base.setType(Material.STONE, false);
+            markSupport(base);
+        }
+        var left = mark(nativeFoot.getRelative(BlockFace.DOWN));
+        var right = mark(nativeHead.getRelative(BlockFace.DOWN));
+        var bed = ItemStack.of(Material.WHITE_BED);
+        if (remainder) bed.editMeta(meta -> meta.setUseRemainder(ItemStack.of(Material.DIAMOND)));
+        var expected = bed.clone();
+        useBed(bed);
+        later(20, () -> {
+            var inv = player.getInventory();
+            check(!inv.contains(Material.DIAMOND) && world.getEntitiesByClass(Item.class).isEmpty(), "no remainder reward");
+            check(mark(nativeFoot) == null && mark(nativeHead) == null, "native targets unmarked");
+            check(Arrays.equals(left, mark(nativeFoot.getRelative(BlockFace.DOWN))) &&
+                Arrays.equals(right, mark(nativeHead.getRelative(BlockFace.DOWN))), "support records preserved");
+            if (remainder) {
+                check(nativeFoot.getType().isAir() && nativeHead.getType().isAir(), "native veto leaves air");
+                check(expected.equals(inv.getItemInMainHand()), "native veto retains exact item");
+                nativeSurvival(false);
+            } else {
+                check(inv.getItemInMainHand().isEmpty(), "native debit consumes one bed");
+                checkPair();
+                creativeBed(false);
+            }
+        });
+    }
+
+    private void checkPair() {
+        check(nativeFoot.getBlockData() instanceof Bed a && nativeHead.getBlockData() instanceof Bed b &&
+            a.getPart() == Bed.Part.FOOT && b.getPart() == Bed.Part.HEAD &&
+            a.getFacing() == BlockFace.EAST && b.getFacing() == BlockFace.EAST, "complete east-facing bed");
+    }
+
+    private void creativeBed(boolean breakHead) {
+        nativeFoot = world.getBlockAt(12, 91, 4);
+        nativeHead = nativeFoot.getRelative(BlockFace.EAST);
+        for (var block : List.of(nativeFoot, nativeHead)) block.getRelative(BlockFace.DOWN).setType(Material.STONE, false);
+        player.setGameMode(GameMode.CREATIVE);
+        later(5, () -> {
+            check(player.getGameMode() == GameMode.CREATIVE, "Creative builder ready");
+            useBed(ItemStack.of(Material.WHITE_BED));
+            later(5, () -> {
+                checkPair();
+                var record = mark(nativeFoot);
+                check(record != null && ByteBuffer.wrap(record).getInt(4) == 2 &&
+                    Arrays.equals(record, mark(nativeHead)), "shared revision on both halves");
+                player.setGameMode(GameMode.SURVIVAL);
+                later(5, () -> mineBed(breakHead, record));
+            });
+        });
+    }
+
+    private void mineBed(boolean breakHead, byte[] record) {
+        var target = breakHead ? nativeHead : nativeFoot;
+        check(player.getGameMode() == GameMode.SURVIVAL && player.getInventory().isEmpty(), "empty Survival profile");
+        int xp = player.calculateTotalExperiencePoints();
+        check(!player.breakBlock(target), "protected half denied");
+        later(5, () -> {
+            checkPair();
+            check(Arrays.equals(record, mark(nativeFoot)) && Arrays.equals(record, mark(nativeHead)), "denial preserves pair");
+            var grant = player.addAttachment(this, "sharecontrol.bypass.protected-break", true);
+            check(player.breakBlock(target), "bypass permits removal");
+            player.removeAttachment(grant);
+            later(20, () -> {
+                check(nativeFoot.getType().isAir() && nativeHead.getType().isAir(), "both halves removed");
+                check(mark(nativeFoot) == null && mark(nativeHead) == null, "both records cleared");
+                check(player.getInventory().isEmpty() && player.calculateTotalExperiencePoints() == xp &&
+                    world.getEntitiesByClass(Item.class).isEmpty() &&
+                    world.getEntitiesByClass(ExperienceOrb.class).isEmpty(), "no rewards after dismantle");
+                getLogger().info("BED NATIVE dismantled head=" + breakHead + " record=" + HexFormat.of().formatHex(record));
+                if (!breakHead) {
+                    creativeBed(true);
+                } else {
+                    getLogger().info("BED PASS native placement and bypass on both halves");
+                    Bukkit.shutdown();
+                }
+            });
+        });
     }
 
     private byte[][] marks() {

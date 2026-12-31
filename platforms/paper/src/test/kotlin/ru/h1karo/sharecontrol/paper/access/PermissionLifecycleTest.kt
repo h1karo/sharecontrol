@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
-import ru.h1karo.sharecontrol.core.blocks.BlockPermissions
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
 import java.lang.reflect.Proxy
 import org.bukkit.permissions.PermissionDefault as BukkitPermissionDefault
 

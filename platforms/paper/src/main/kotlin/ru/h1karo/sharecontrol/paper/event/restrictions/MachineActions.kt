@@ -24,7 +24,7 @@ import org.bukkit.event.inventory.InventoryPickupItemEvent
 import org.bukkit.inventory.BlockInventoryHolder
 import org.bukkit.inventory.DoubleChestInventory
 import org.bukkit.inventory.Inventory
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionDecision
 import ru.h1karo.sharecontrol.core.restrictions.interaction.machineProduction
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockLookup

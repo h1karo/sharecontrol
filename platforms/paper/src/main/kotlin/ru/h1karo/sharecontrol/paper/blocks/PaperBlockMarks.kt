@@ -19,24 +19,24 @@ import org.bukkit.block.data.type.TechnicalPiston
 import org.bukkit.block.data.type.TrapDoor
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.core.blocks.BlockAttribution
-import ru.h1karo.sharecontrol.core.blocks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkBatches
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkEditResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.BlockPosition
-import ru.h1karo.sharecontrol.core.blocks.ClearBlockMarkResult
-import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
-import ru.h1karo.sharecontrol.core.blocks.StoredMarkSetResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.context.WorldId
 
 /** Resolves block positions to chunk PDC records and checks the live material before writes. */
 internal class PaperBlockMarks
     @Inject
     constructor(
-        plugin: JavaPlugin,
+        private val plugin: JavaPlugin,
         private val server: Server,
         private val pending: PendingBlockChanges,
     ) : BlockMarks,
@@ -44,6 +44,9 @@ internal class PaperBlockMarks
         private val keyFactory = BlockMarkKeyFactory(plugin)
         private val records = ChunkBlockMarkRecords(::recordMayHaveMultiplePositions)
 
+        private val failures = MarkStorageDiagnostics()
+
+        @Suppress("TooGenericExceptionCaught")
         override fun read(
             position: BlockPosition,
             observedMaterialKey: String,
@@ -51,87 +54,52 @@ internal class PaperBlockMarks
             try {
                 val container = container(position) ?: return BlockMarkReadResult.Unavailable
                 records.read(container, keyFactory.forPosition(position), observedMaterialKey)
-            } catch (_: RuntimeException) {
+            } catch (failure: RuntimeException) {
+                failures.report(plugin.logger, "read mark at $position", failure)
                 BlockMarkReadResult.Unavailable
             }
 
-        override fun setBlockMark(
-            position: BlockPosition,
-            observedMaterialKey: String,
-            attribution: BlockAttribution,
-        ): StoredMarkSetResult =
-            writeForMaterial(
-                position,
-                observedMaterialKey,
-                StoredMarkSetResult.Unavailable,
-                StoredMarkSetResult.MaterialChanged,
-            ) { container, key, _ ->
-                records.setBlockMark(container, key, observedMaterialKey, attribution)
-            }
-
+        @Throws(BlockMarkConflictException::class, BlockMarkUnavailableException::class)
         override fun editBlockMark(
             position: BlockPosition,
             observedMaterialKey: String,
-            expectedMark: BlockMark?,
+            expectedMark: BlockMarks.Expected,
             edit: BlockMarkEdit,
         ): BlockMarkEditResult.Stored {
             if (pending.contains(position)) {
-                return BlockMarkEditResult.RecordChanged
+                throw BlockMarkConflictException(BlockMarkConflictException.Reason.CHANGE_PENDING)
             }
 
-            return writeForMaterial(
-                position,
-                observedMaterialKey,
-                BlockMarkEditResult.Unavailable,
-                BlockMarkEditResult.MaterialChanged,
-            ) { container, key, block ->
-                val liveMultipart = isKnownMultipart(observedMaterialKey) || block.blockData.hasMultiplePositions()
+            return writeForMaterial(position, observedMaterialKey) { container, key, block ->
+                val known = CreativeBlockMaterial.isMultipart(observedMaterialKey)
+                val liveMultipart = known || block.blockData.hasMultiplePositions()
                 val live = LiveBlockShape(observedMaterialKey, liveMultipart)
                 records.editBlockMark(container, key, live, expectedMark, edit)
             }
         }
 
+        @Throws(BlockMarkConflictException::class, BlockMarkUnavailableException::class)
         override fun recordPlacement(
             position: BlockPosition,
             observedMaterialKey: String,
             attribution: BlockAttribution,
-            expectedMark: BlockMark?,
-        ): StoredMarkSetResult =
-            writeForMaterial(
-                position,
-                observedMaterialKey,
-                StoredMarkSetResult.Unavailable,
-                StoredMarkSetResult.MaterialChanged,
-            ) { container, key, _ ->
+            expectedMark: BlockMarks.Expected,
+        ) {
+            writeForMaterial(position, observedMaterialKey) { container, key, _ ->
                 records.recordPlacement(container, key, observedMaterialKey, attribution, expectedMark)
             }
+        }
 
-        override fun clearBlockMark(
-            position: BlockPosition,
-            expectedMaterialKey: String,
-        ): ClearBlockMarkResult =
-            clear(position) { container, key ->
-                records.clearBlockMark(container, key, expectedMaterialKey)
-            }
-
+        @Throws(BlockMarkConflictException::class, BlockMarkUnavailableException::class)
         override fun clearBlockMark(
             position: BlockPosition,
             expectedMark: BlockMark,
-        ): ClearBlockMarkResult =
-            clear(position) { container, key ->
-                records.clearBlockMark(container, key, expectedMark)
+        ) {
+            withStorage {
+                val container = container(position) ?: throw BlockMarkUnavailableException()
+                records.clearBlockMark(container, keyFactory.forPosition(position), expectedMark)
             }
-
-        private fun clear(
-            position: BlockPosition,
-            remove: (PersistentDataContainer, NamespacedKey) -> ClearBlockMarkResult,
-        ): ClearBlockMarkResult =
-            try {
-                val container = container(position) ?: return ClearBlockMarkResult.Unavailable
-                remove(container, keyFactory.forPosition(position))
-            } catch (_: RuntimeException) {
-                ClearBlockMarkResult.Unavailable
-            }
+        }
 
         private fun container(position: BlockPosition): PersistentDataContainer? {
             val world = server.getWorld(position.world.value) ?: return null
@@ -141,21 +109,29 @@ internal class PaperBlockMarks
         private fun <T> writeForMaterial(
             position: BlockPosition,
             observedMaterialKey: String,
-            unavailable: T,
-            materialChanged: T,
             write: (PersistentDataContainer, NamespacedKey, Block) -> T,
         ): T =
-            try {
-                val world = server.getWorld(position.world.value) ?: return unavailable
-                val container = markContainer(world, chunkPosition(position)) ?: return unavailable
+            withStorage {
+                val world = server.getWorld(position.world.value) ?: throw BlockMarkUnavailableException()
+                val container = markContainer(world, chunkPosition(position)) ?: throw BlockMarkUnavailableException()
                 val block = world.getBlockAt(position.x, position.y, position.z)
-                if (block.type.key.key == observedMaterialKey) {
-                    write(container, keyFactory.forPosition(position), block)
-                } else {
-                    materialChanged
+                if (block.type.key.key != observedMaterialKey) {
+                    throw BlockMarkConflictException(BlockMarkConflictException.Reason.MATERIAL_CHANGED)
                 }
-            } catch (_: RuntimeException) {
-                unavailable
+
+                write(container, keyFactory.forPosition(position), block)
+            }
+
+        @Suppress("TooGenericExceptionCaught")
+        private fun <T> withStorage(write: () -> T): T =
+            try {
+                write()
+            } catch (conflict: BlockMarkConflictException) {
+                throw conflict
+            } catch (failure: BlockMarkUnavailableException) {
+                throw failure
+            } catch (failure: RuntimeException) {
+                throw BlockMarkUnavailableException(failure)
             }
     }
 
@@ -169,10 +145,8 @@ internal class BlockMarkKeyFactory(
         )
 }
 
-private fun isKnownMultipart(key: String): Boolean = CreativeBlockMaterial.fromKey(key)?.multipart == true
-
 private fun recordMayHaveMultiplePositions(materialKey: String): Boolean {
-    if (isKnownMultipart(materialKey)) {
+    if (CreativeBlockMaterial.isMultipart(materialKey)) {
         return true
     }
 

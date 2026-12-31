@@ -6,11 +6,11 @@ package ru.h1karo.sharecontrol.core
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.core.blocks.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.CreativeBlockMaterial
-import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialDenialReason
-import ru.h1karo.sharecontrol.core.blocks.CreativeMaterialEligibility
-import ru.h1karo.sharecontrol.core.blocks.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
+import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
+import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility.CreativeMaterialDenialReason
 import ru.h1karo.sharecontrol.core.context.WorldId
 import java.util.UUID
 

@@ -13,13 +13,13 @@ import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
-import ru.h1karo.sharecontrol.updates.GitHubReleaseClient
-import ru.h1karo.sharecontrol.updates.PlatformVersionCompatibility
-import ru.h1karo.sharecontrol.updates.UPDATE_MESSAGE_DOMAIN
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
+import ru.h1karo.sharecontrol.updates.UpdateMessages
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand
+import ru.h1karo.sharecontrol.updates.github.GitHubReleaseClient
 import ru.h1karo.sharecontrol.updates.lifecycle.UpdatesLifecycle
+import ru.h1karo.sharecontrol.updates.release.PlatformVersionCompatibility
 import java.util.logging.Logger
 import kotlin.jvm.JvmSuppressWildcards
 
@@ -36,7 +36,7 @@ class UpdatesModule : AbstractModule() {
         Multibinder
             .newSetBinder(binder(), MessageDomain::class.java)
             .addBinding()
-            .toInstance(UPDATE_MESSAGE_DOMAIN)
+            .toInstance(UpdateMessages.domain)
 
         binder().bindLifecycle(StartupStage.ATTACH, UpdatesLifecycle::class.java)
     }

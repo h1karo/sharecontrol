@@ -4,8 +4,8 @@
 package ru.h1karo.sharecontrol.paper.config.runtime
 
 import ru.h1karo.sharecontrol.messages.MessageCatalogSnapshot
-import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
+import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationException
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings

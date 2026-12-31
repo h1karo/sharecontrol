@@ -5,6 +5,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -15,15 +17,21 @@ import net.kyori.adventure.text.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.command.CommandAuthorizer;
 import ru.h1karo.sharecontrol.command.RootCommand;
 import ru.h1karo.sharecontrol.messages.LocaleSettings;
-import ru.h1karo.sharecontrol.messages.MessageCatalogStore;
+import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.paper.PaperRootCommand;
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException;
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit;
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult;
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks;
 import ru.h1karo.sharecontrol.paper.blocks.PaperBlockMarks;
+import ru.h1karo.sharecontrol.paper.blocks.PendingBlockChangesKt;
 import ru.h1karo.sharecontrol.paper.blocks.PendingBlockChanges;
 import ru.h1karo.sharecontrol.paper.command.BlockMarkCommand;
 import ru.h1karo.sharecontrol.paper.command.BlockMarkCommands;
@@ -105,8 +113,73 @@ final class InspectProbe {
                         throw new AssertionError("persisted mark response");
                 }
             }
+            batchFailure(fixture, expected, false);
+            batchFailure(fixture, expected, true);
+            var position = PendingBlockChangesKt.position(expected);
+            var prior = ((BlockMarkReadResult.Marked) marks.read(position, "diamond_ore")).getMark();
+            var present = new BlockMarks.Expected.Present(prior);
+            var unchanged = new BlockMarkEdit.Mark(prior.getAttribution());
+            expectConflict(BlockMarkConflictException.Reason.MATERIAL_CHANGED,
+                () -> marks.editBlockMark(position, "stone", present, unchanged));
+            expectConflict(BlockMarkConflictException.Reason.MARK_CHANGED,
+                () -> marks.editBlockMark(position, "diamond_ore", BlockMarks.Expected.Absent.INSTANCE, unchanged));
+            if (!pending.add(expected, () -> true)) throw new AssertionError("reserve marked position");
+            expectConflict(BlockMarkConflictException.Reason.CHANGE_PENDING,
+                () -> marks.editBlockMark(position, "diamond_ore", present, unchanged));
+            if (!marks.read(position, "diamond_ore").equals(new BlockMarkReadResult.Marked(prior))) {
+                throw new AssertionError("conflict changed the record");
+            }
+            fixture.getLogger().info("BLOCK PASS live material, record and reservation conflicts before no-op");
         } finally {
             pending.close();
+        }
+    }
+
+    private static void batchFailure(JavaPlugin fixture, Block target, boolean repeated) {
+        var data = target.getChunk().getPersistentDataContainer().getAdapterContext().newPersistentDataContainer();
+        var key = new org.bukkit.NamespacedKey(fixture, "rollback");
+        byte[] original = {3, 5, 8};
+        data.set(key, PersistentDataType.BYTE_ARRAY, original);
+        var primary = new IllegalStateException("write");
+        var recovery = repeated ? primary : new IllegalArgumentException("recovery");
+        var type = org.bukkit.persistence.PersistentDataContainer.class;
+        int[] attempts = {0};
+        var wrapper = (org.bukkit.persistence.PersistentDataContainer) java.lang.reflect.Proxy.newProxyInstance(
+            type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
+                var result = method.invoke(data, args);
+                if (method.getName().equals("readFromBytes")) {
+                    if (attempts[0]++ == 0) {
+                        require(!data.has(key), "batch mutation took effect before failure");
+                        throw primary;
+                    }
+                    throw recovery;
+                }
+                return result;
+            });
+        try {
+            ru.h1karo.sharecontrol.paper.blocks.ChunkBlockMarkBatchWriteKt.writeChunkMarkBatch(
+                wrapper, Collections.singletonMap(key, null));
+            throw new AssertionError("batch did not propagate failure");
+        } catch (IllegalStateException failure) {
+            require(attempts[0] == 2 && failure == primary, "retained primary cause");
+            var suppressed = failure.getSuppressed();
+            require(repeated ? suppressed.length == 0 : suppressed.length == 1 && suppressed[0] == recovery,
+                "suppressed recovery failure");
+            require(Arrays.equals(original, data.get(key, PersistentDataType.BYTE_ARRAY)), "batch restored original bytes");
+            fixture.getLogger().info("BLOCK PASS batch rollback after mutation repeatedCause=" + repeated);
+        }
+    }
+
+    private static void require(boolean condition, String detail) {
+        if (!condition) throw new AssertionError(detail);
+    }
+
+    private static void expectConflict(BlockMarkConflictException.Reason expected, Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("missing conflict " + expected);
+        } catch (BlockMarkConflictException conflict) {
+            if (conflict.getReason() != expected) throw conflict;
         }
     }
 }
