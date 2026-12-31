@@ -46,6 +46,8 @@ public final class Probe extends JavaPlugin implements Listener {
     private World world;
     private int checks;
     private int blast = -1;
+    private TNTPrimed blastTnt;
+    private EntityExplodeEvent blastEvent;
     private boolean cancelBlast, addedLate;
     private boolean restarting;
     private NamespacedKey savedJournalKey;
@@ -633,12 +635,16 @@ public final class Probe extends JavaPlugin implements Listener {
         Block extra=at(x,240,210);extra.setType(Material.STONE,false);mark(extra);
         Location center=new Location(world,x+0.5,y+0.5,z+0.5);
         switch (index / 2) {
-            case 0 -> world.spawn(center,TNTPrimed.class,t -> { t.setGravity(false); t.setFuseTicks(1); t.setYield(4); });
+            case 0 -> blastTnt = world.spawn(center, TNTPrimed.class, t -> {
+                t.setGravity(false);
+                t.setFuseTicks(1);
+                t.setYield(4);
+            });
             case 1 -> world.spawn(center,Creeper.class,c -> { c.setGravity(false); c.setAI(false); c.setExplosionRadius(4); }).explode();
             case 2 -> world.createExplosion(center,4,false,true);
         }
-        // One-tick fuse, then allow five more ticks for the resulting world changes.
-        later(6, () -> {
+
+        Runnable verify = () -> {
             check(blastsSeen.getOrDefault(index,0)>0,"native blast source " + (index/2) + " cancel=" + cancelBlast);
             check(blastSources.getOrDefault(index,-1)==index/2,"correct native event type " + index);
             check(mixedSeen.getOrDefault(index,0)>0,"mixed blast candidates " + index);
@@ -647,8 +653,36 @@ public final class Probe extends JavaPlugin implements Listener {
                 "ordinary blast outcome " + index);
             check(addedLate && extra.getType()==Material.STONE && marked(extra,"stone"),"late marked list addition preserved " + index);
             doBlast(index+1);
-        });
+        };
+
+        if (blastTnt == null) {
+            later(6, verify);
+        } else {
+            later(1, () -> awaitBlast(1, verify));
+        }
     }
+
+    private void awaitBlast(int elapsed, Runnable verify) {
+        if (blastEvent != null) {
+            if (blastEvent.isCancelled() != cancelBlast) {
+                throw new AssertionError("Unexpected final cancellation for " + blastTnt.getUniqueId());
+            }
+
+            blastTnt = null;
+            blastEvent = null;
+            verify.run();
+            return;
+        }
+
+        if (elapsed >= 100) {
+            throw new AssertionError("Missing LOWEST explosion after " + elapsed + " ticks, restart="
+                + restarting + " index=" + blast + " id=" + blastTnt.getUniqueId()
+                + " age=" + blastTnt.getTicksLived() + " fuse=" + blastTnt.getFuseTicks());
+        }
+
+        later(1, () -> awaitBlast(elapsed + 1, verify));
+    }
+
     private void observeBlast(java.util.List<Block> blocks, int source) {
         if (blast<0) return;
         int x=200+blast*24;
@@ -663,7 +697,9 @@ public final class Probe extends JavaPlugin implements Listener {
         if (bedBlastActive && e.blockList().contains(at(bedBlastX,240,320)) &&
             e.blockList().contains(at(bedBlastX+2,240,320))) bedBlastSeen=true;
         if (pendingBlast && e.blockList().contains(lane(135,139))) pendingBlastSeen=true;
-        observeBlast(e.blockList(),2);
+        if (blastTnt == null) {
+            observeBlast(e.blockList(),2);
+        }
     }
     @EventHandler(priority=EventPriority.LOWEST) public void blastEntities(EntityExplodeEvent e) {
         if (isRewardExplosion(e)) {
@@ -672,12 +708,21 @@ public final class Probe extends JavaPlugin implements Listener {
             getLogger().info("Reward LOWEST id=" + rewardTnt.getUniqueId() + " tick=" + Bukkit.getCurrentTick()
                 + " both=" + rewardSeen);
         }
+
+        if (blastTnt != null) {
+            if (!blastTnt.getUniqueId().equals(e.getEntity().getUniqueId())) {
+                return;
+            }
+
+            blastEvent = e;
+        }
+
         int source=e.getEntity() instanceof TNTPrimed ? 0 : e.getEntity() instanceof Creeper ? 1 : -1;
         observeBlast(e.blockList(),source);
     }
     @EventHandler(priority=EventPriority.HIGHEST) public void cancelBlocks(BlockExplodeEvent e) {
         if (bedBlastActive) e.blockList().remove(at(bedBlastX,240,321));
-        if(blast>=0) {
+        if (blast >= 0 && blastTnt == null) {
             addedLate=e.blockList().add(at(200+blast*24,240,210));
             if(cancelBlast) e.setCancelled(true);
         }
@@ -690,7 +735,8 @@ public final class Probe extends JavaPlugin implements Listener {
             e.setYield(1.0f);
             if (rewardCancel) e.setCancelled(true);
         }
-        if(blast>=0) {
+
+        if (blast >= 0 && (blastTnt == null || blastEvent == e)) {
             addedLate=e.blockList().add(at(200+blast*24,240,210));
             if(cancelBlast) e.setCancelled(true);
         }
@@ -706,8 +752,8 @@ public final class Probe extends JavaPlugin implements Listener {
         } else if (elapsed < 100) {
             later(1, () -> awaitReward(elapsed + 1, verify));
         } else {
-            throw new AssertionError("Missing LOWEST reward explosion after " + elapsed + " ticks, id="
-                + rewardTnt.getUniqueId() + " age=" + rewardTnt.getTicksLived() + " fuse=" + rewardTnt.getFuseTicks());
+            throw new AssertionError("Missing LOWEST reward explosion after " + elapsed + " ticks, restart="
+                + restarting + " cancel=" + rewardCancel + " id=" + rewardTnt.getUniqueId() + " age=" + rewardTnt.getTicksLived() + " fuse=" + rewardTnt.getFuseTicks());
         }
     }
 
@@ -727,7 +773,7 @@ public final class Probe extends JavaPlugin implements Listener {
         rewardEvent = null;
         rewardTnt = world.spawn(center,TNTPrimed.class,t -> { t.setGravity(false); t.setFuseTicks(1); t.setYield(4); });
         getLogger().info("Reward spawn id=" + rewardTnt.getUniqueId() + " tick=" + Bukkit.getCurrentTick());
-        later(5, () -> awaitReward(5, () -> {
+        later(1, () -> awaitReward(1, () -> {
             rewardActive=false;
             check(rewardEvent.isCancelled() == rewardCancel, "TNT final cancellation=" + rewardCancel);
             check(rewardSeen,"TNT reward event includes both blocks cancel=" + rewardCancel);

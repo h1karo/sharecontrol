@@ -1,25 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${CANDIDATE:?absolute candidate JAR required}" "${ACTOR:?opaque actor required}" "${EULA:?accepted EULA file required}"
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p /work/policy
 cd /work/policy
-test -f "$CANDIDATE"
-test -x "$ACTOR"
-test -f "$EULA"
 test -z "$(ls -A .)"
 source "$src/../environment.sh"
+require_actor
 mkdir classes server
-cp -R /paper-dist/{paper.jar,libraries,cache,versions} server/
-tr -d '\r' < "$EULA" > server/eula.txt
-grep -qx 'eula=true' server/eula.txt
-classpath="$CANDIDATE:$(find /paper-dist/libraries -name '*.jar' -printf '%p:')"
+prepare_server server
+classpath="$CANDIDATE:$(paper_libraries /paper-dist)"
 javac -proc:none -cp "$classpath" -d classes "$src/PolicyProbe.java"
 printf 'name: PolicyProbe\nversion: 1.0\nmain: qualification.PolicyProbe\napi-version: "26.3"\ndepend: [ShareControl]\n' > classes/plugin.yml
 jar cf server/policy.jar -C classes .
-mkdir server/plugins
 mv server/policy.jar server/plugins/
-cp "$CANDIDATE" server/plugins/ShareControl.jar
 printf '[{"name":"PlanEight","uuid":"d105274c-29f4-344a-9970-45ef2f328e26"},{"name":"ObserverNine","uuid":"478d58a7-9b92-3480-b3f8-07834513fc06"}]\n' > server/whitelist.json
 cat > server/server.properties <<'EOF'
 server-ip=127.0.0.1
@@ -74,26 +67,13 @@ for phase in seed invalid rejoin forced newcreative repaired; do
     sha256sum plugins/ShareControl.jar
     if [[ "$phase" != seed ]]; then sha256sum --quiet -c ../builder.sha256; fi
     log="../$phase.log"
-    timeout --kill-after=5s 160s java -Xmx1G -Dterminal.jline=false -Dterminal.ansi=false \
-        -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=31149 -Dpolicy.phase="$phase" -jar paper.jar --nogui <&3 > "$log" 2>&1 &
-    server_pid=$!
-    for ((i=0;i<115;i++)); do
-        if grep -Fq 'Done (' "$log"; then break; fi
-        if ! kill -0 "$server_pid" 2>/dev/null; then tail -80 "$log"; exit 1; fi
-        sleep 1
-    done
-    grep -Fq 'Done (' "$log" || { tail -80 "$log"; exit 1; }
-    timeout --kill-after=5s 70s "$ACTOR" 31140 PlanEight < /dev/null > "../actor-builder-$phase.log" 2>&1 &
-    builder_pid=$!
-    timeout --kill-after=5s 70s "$ACTOR" 31140 ObserverNine < /dev/null > "../actor-observer-$phase.log" 2>&1 &
-    observer_pid=$!
+    start_server . "$log" 160s 5s -Xmx1G -Dterminal.jline=false -Dterminal.ansi=false \
+        -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=31149 -Dpolicy.phase="$phase" <&3
+    await_marker "$log" 'Done (' 115
+    start_actor 31140 PlanEight 70s "../actor-builder-$phase.log"
+    start_actor 31140 ObserverNine 70s "../actor-observer-$phase.log"
     if [[ "$phase" == repaired ]]; then
-        for ((i=0;i<80;i++)); do
-            if grep -Fq 'POLICY REJECTED' "$log"; then break; fi
-            if ! kill -0 "$server_pid" 2>/dev/null; then tail -80 "$log"; exit 1; fi
-            sleep 1
-        done
-        grep -Fq 'POLICY REJECTED' "$log" || { tail -80 "$log"; exit 1; }
+        await_marker "$log" 'POLICY REJECTED' 80
         offset=$(wc -l < "$log")
         printf 'sc version\n' >&3
         for ((i=0;i<5;i++)); do
@@ -103,12 +83,7 @@ for phase in seed invalid rejoin forced newcreative repaired; do
         tail -n +"$((offset+1))" "$log" | grep -Fq 'Installed ShareControl version:' || { tail -80 "$log"; exit 1; }
         if tail -n +"$((offset+1))" "$log" | grep -Fq 'POLICY_VERSION_ES'; then exit 1; fi
         touch ../rejected.checked
-        for ((i=0;i<40;i++)); do
-            if grep -Fq 'POLICY REQUEST UPDATE' "$log"; then break; fi
-            if ! kill -0 "$server_pid" 2>/dev/null; then tail -80 "$log"; exit 1; fi
-            sleep 1
-        done
-        grep -Fq 'POLICY REQUEST UPDATE' "$log" || { tail -80 "$log"; exit 1; }
+        await_marker "$log" 'POLICY REQUEST UPDATE' 40
         offset=$(wc -l < "$log")
         printf 'sc update check\n' >&3
         for ((i=0;i<15;i++)); do
@@ -117,12 +92,7 @@ for phase in seed invalid rejoin forced newcreative repaired; do
         done
         tail -n +"$((offset+1))" "$log" | grep -Fq 'ShareControl update check failed:' || { tail -80 "$log"; exit 1; }
         touch ../update.checked
-        for ((i=0;i<80;i++)); do
-            if grep -Fq 'POLICY RELOAD DONE' "$log"; then break; fi
-            if ! kill -0 "$server_pid" 2>/dev/null; then tail -80 "$log"; exit 1; fi
-            sleep 1
-        done
-        grep -Fq 'POLICY RELOAD DONE' "$log" || { tail -80 "$log"; exit 1; }
+        await_marker "$log" 'POLICY RELOAD DONE' 80
         printf 'sc version\n' >&3
         for ((i=0;i<4;i++)); do
             if grep -Fq 'POLICY_VERSION_ES' "$log"; then break; fi
@@ -130,12 +100,7 @@ for phase in seed invalid rejoin forced newcreative repaired; do
         done
         grep -Fq 'POLICY_VERSION_ES' "$log" || { tail -80 "$log"; exit 1; }
     fi
-    wait "$server_pid" || { tail -100 "$log"; exit 1; }
-    for pid in "$builder_pid" "$observer_pid"; do
-        rc=0
-        wait "$pid" || rc=$?
-        [[ "$rc" != 124 ]] || { tail -60 "$log"; exit 1; }
-    done
+    finish_phase "$log"
     grep -Fq "POLICY PASS $phase" "$log" || { tail -100 "$log"; exit 1; }
     check_server_log "$log"
     grep -q 'Disabling ShareControl' "$log"

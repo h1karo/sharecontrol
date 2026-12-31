@@ -1,22 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${CANDIDATE:?absolute candidate JAR required}" "${ACTOR:?opaque actor required}" "${EULA:?accepted EULA file required}"
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p /work/profiles
 cd /work/profiles
-test -f "$CANDIDATE"
-test -x "$ACTOR"
-test -f "$EULA"
 test -z "$(ls -A .)"
 source "$src/../environment.sh"
+require_actor
 sha256sum "$CANDIDATE"
 mkdir classes server
-cp -R /paper-dist/{paper.jar,libraries,cache,versions} server/
-tr -d '\r' < "$EULA" > server/eula.txt
-grep -qx 'eula=true' server/eula.txt
-classpath="$CANDIDATE:$(find /paper-dist/libraries -name '*.jar' -printf '%p:')"
+prepare_server server
+classpath="$CANDIDATE:$(paper_libraries /paper-dist)"
 javac -proc:none -cp "$classpath" -d classes "$src/ProfileProbe.java" "$src/CreditProbe.java"
-mkdir server/plugins
 printf 'name: ProfileProbe\nversion: 1.0\nmain: qualification.ProfileProbe\napi-version: "26.3"\ndepend: [ShareControl]\n' > classes/profile.yml
 mkdir profile-jar
 cp -R classes/qualification profile-jar/
@@ -26,7 +20,6 @@ printf 'name: CreditProbe\nversion: 1.0\nmain: probe.CreditProbe\napi-version: "
 mkdir credit-jar
 cp -R classes/probe credit-jar/
 cp classes/credit.yml credit-jar/plugin.yml
-cp "$CANDIDATE" server/plugins/ShareControl.jar
 printf '[{"name":"PlanEight","uuid":"d105274c-29f4-344a-9970-45ef2f328e26"}]\n' > server/whitelist.json
 cat > server/server.properties <<'EOF'
 server-ip=127.0.0.1
@@ -63,20 +56,10 @@ for phase in first source target dual spectator none rejoin worldonly cancelkick
     cmp plugins/ShareControl.jar "$CANDIDATE"
     sha256sum plugins/ShareControl.jar
     log="../$phase.log"
-    timeout --kill-after=5s 160s java -Xmx1G -Dterminal.jline=false -Dprofile.phase="$phase" -jar paper.jar --nogui > "$log" 2>&1 &
-    server_pid=$!
-    for ((i=0;i<115;i++)); do
-        if grep -Fq 'Done (' "$log"; then break; fi
-        if ! kill -0 "$server_pid" 2>/dev/null; then tail -80 "$log"; exit 1; fi
-        sleep 1
-    done
-    grep -Fq 'Done (' "$log" || { tail -80 "$log"; exit 1; }
-    timeout --kill-after=5s 70s "$ACTOR" 31143 PlanEight < /dev/null > "../actor-$phase.log" 2>&1 &
-    actor_pid=$!
-    wait "$server_pid" || { tail -80 "$log"; exit 1; }
-    rc=0
-    wait "$actor_pid" || rc=$?
-    [[ "$rc" != 124 ]] || { cat "../actor-$phase.log"; exit 1; }
+    start_server . "$log" 160s 5s -Xmx1G -Dterminal.jline=false -Dprofile.phase="$phase" </dev/null
+    await_marker "$log" 'Done (' 115
+    start_actor 31143 PlanEight 70s "../actor-$phase.log"
+    finish_phase "$log"
     grep -Fq "PROFILE PASS $phase" "$log" || { tail -100 "$log"; exit 1; }
     check_server_log "$log"
     grep -q 'Disabling ShareControl' "$log"
@@ -90,7 +73,8 @@ jar cf plugins/credit.jar -C ../credit-jar .
 sed -i 's/^level-name=.*/level-name=profile-refunds/' server.properties
 for stage in hold credit reload; do
     cmp plugins/ShareControl.jar "$CANDIDATE"
-    timeout --kill-after=5s 160s java -Xmx1G -Dterminal.jline=false -Dprobe.stage="$stage" -jar paper.jar --nogui > "../credit-$stage.log" 2>&1 || { tail -80 "../credit-$stage.log"; exit 1; }
+    start_server . "../credit-$stage.log" 160s 5s -Xmx1G -Dterminal.jline=false -Dprobe.stage="$stage" </dev/null
+    finish_phase "../credit-$stage.log"
     grep -Fq "PROBE PASS $stage" "../credit-$stage.log" || { tail -100 "../credit-$stage.log"; exit 1; }
     check_server_log "../credit-$stage.log"
     grep -q 'Disabling ShareControl' "../credit-$stage.log"

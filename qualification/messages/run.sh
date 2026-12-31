@@ -3,20 +3,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 
-: "${CANDIDATE:?absolute path to the candidate JAR is required}"
-: "${EULA:?path to the approved test eula.txt is required}"
 here="$(cd "$(dirname "$0")" && pwd)"
 work=/work/messages
 test ! -e "$work" || { echo "Refusing to overwrite $work" >&2; exit 1; }
-test -f "$CANDIDATE" && test -f "$EULA"
 source "$here/../environment.sh"
 export QUALIFICATION_VERSION=${QUALIFICATION_VERSION:-3.0.0}
 [[ "$QUALIFICATION_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-mkdir -p "$work/server/plugins" "$work/classes"
+mkdir -p "$work/server" "$work/classes"
 server="$work/server"
-cp -R /paper-dist/{paper.jar,libraries,versions,cache} "$server/"
-cp "$EULA" "$server/eula.txt"
-cp "$CANDIDATE" "$server/plugins/ShareControl.jar"
+prepare_server "$server"
 sha256sum "$CANDIDATE" "$server/plugins/ShareControl.jar"
 cmp "$CANDIDATE" "$server/plugins/ShareControl.jar"
 cat > "$server/server.properties" <<'EOF'
@@ -32,23 +27,20 @@ generator-settings={"layers":[{"height":1,"block":"minecraft:bedrock"},{"height"
 enable-rcon=false
 enable-query=false
 EOF
-mapfile -t libs < <(find /paper-dist/libraries -type f -name '*.jar' | sort)
-classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar"
-for lib in "${libs[@]}"; do classpath="$classpath:$lib"; done
-javac -encoding UTF-8 -proc:none -classpath "$classpath" -d "$work/classes" "$here/MessagesProbe.java"
+classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar:$(paper_libraries /paper-dist)"
+javac -encoding UTF-8 -proc:none -classpath "$classpath" -d "$work/classes" \
+    "$here/MessagesProbe.java" "$here/MessageFixture.java" "$here/CatalogUpgrade.java" "$here/PaperDelivery.java" \
+    "$here/UpdateScenarios.java" "$here/ControlledUpdatePlatform.java"
 cp "$here/plugin.yml" "$work/classes/plugin.yml"
 jar --create --file "$server/plugins/QualificationMessages.jar" -C "$work/classes" .
 cd "$server"
 run_server() {
   local log="$1"
   # Production HTTP requests fail locally. The client fixture uses an in-memory transport.
-  timeout --signal=TERM --kill-after=10s 240s java -XX:ActiveProcessorCount=2 -Xms256M -Xmx1G \
+  start_server . "$log" 240s 10s -XX:ActiveProcessorCount=2 -Xms256M -Xmx1G \
     -Dfile.encoding=UTF-8 -Dterminal.jline=false -Dterminal.ansi=false \
-    -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=31149 \
-    -jar paper.jar --nogui </dev/null > "$log" 2>&1 || {
-      tail -n 100 "$log"
-      exit 1
-    }
+    -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=31149 </dev/null
+  finish_phase "$log"
 }
 run_server "$work/server.log"
 log="$work/server.log"
