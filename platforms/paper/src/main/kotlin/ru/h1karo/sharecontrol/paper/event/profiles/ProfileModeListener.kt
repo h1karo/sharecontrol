@@ -70,7 +70,7 @@ internal class ProfileModeListener(
 
         if (decision.outcome == TransitionOutcome.STARTED) {
             val world = event.player.world
-            if (event.newGameMode == GameMode.CREATIVE && !settings.current.admitsCreative(world.name)) {
+            if (event.newGameMode == GameMode.CREATIVE && !settings.current.worlds.admitsCreative(world.name)) {
                 event.isCancelled = true
             }
 
@@ -151,7 +151,7 @@ internal class ProfileModeListener(
 
         val loginAssignment = pluginRequest && loginModeRequests.remove(player, event.newGameMode)
         val world = player.world
-        val creativeAllowed = settings.current.admitsCreative(world.name)
+        val creativeAllowed = settings.current.worlds.admitsCreative(world.name)
         val survivalRequest = pluginRequest && event.newGameMode == GameMode.SURVIVAL
         val forceSurvival = survivalRequest && forcedSurvival.remove(player)
         val admission =
@@ -339,4 +339,4 @@ private fun PlayerGameModeChangeEvent.isInitialModeAssignment(): Boolean =
     cause == PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE && !player.isOnline
 
 internal fun PluginSettings.restrictsCreative(player: Player): Boolean =
-    player.gameMode == GameMode.CREATIVE && !current.admitsCreative(player.world.name)
+    player.gameMode == GameMode.CREATIVE && !current.worlds.admitsCreative(player.world.name)

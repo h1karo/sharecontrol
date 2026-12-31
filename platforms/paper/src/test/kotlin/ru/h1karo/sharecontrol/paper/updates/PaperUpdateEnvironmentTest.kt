@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper
+package ru.h1karo.sharecontrol.paper.updates
 
 import io.papermc.paper.ServerBuildInfo
 import net.kyori.adventure.key.Key
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.paper.selectionInputFor
 import ru.h1karo.sharecontrol.updates.PlatformVersion
 import ru.h1karo.sharecontrol.updates.SelectionInput
 import java.lang.reflect.Proxy

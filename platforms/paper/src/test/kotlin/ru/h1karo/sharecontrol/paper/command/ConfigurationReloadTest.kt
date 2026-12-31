@@ -11,7 +11,9 @@ import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -24,8 +26,10 @@ import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.MessagesModule
-import ru.h1karo.sharecontrol.paper.config.ConfigurationReloadListener
-import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
+import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationReloadListener
+import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
+import ru.h1karo.sharecontrol.paper.config.runtime.ReloadConfiguration
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
@@ -67,8 +71,9 @@ internal class ConfigurationReloadTest {
         assertTrue(root.execute(allowed, listOf("reload")))
         assertTrue(allowed.replies.last().startsWith("Avisos "))
         assertEquals(1, reloadNotifications)
-        assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, active.current.resolve("world").markedBlockBreak)
-        assertFalse(active.current.admitsCreative("world"))
+        val rules = active.current.worlds.resolve("world")
+        assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, rules.markedBlockBreak)
+        assertFalse(active.current.worlds.admitsCreative("world"))
         assertTrue(root.execute(allowed, listOf("version")))
         assertEquals("Versión test-build.", allowed.replies.last())
 
@@ -82,7 +87,7 @@ internal class ConfigurationReloadTest {
         assertTrue(allowed.replies.last().contains("locale.mode"))
         assertSame(previousSettings, active.current)
         assertSame(previousMessages, active.snapshot())
-        assertFalse(active.current.admitsCreative("world"))
+        assertFalse(active.current.worlds.admitsCreative("world"))
         assertTrue(root.execute(allowed, listOf("version")))
         assertEquals("Versión test-build.", allowed.replies.last())
 
@@ -107,7 +112,7 @@ internal class ConfigurationReloadTest {
         lateinit var active: PaperConfiguration
         val injector =
             createInjector(dataDirectory) {
-                notifications += active.current.admitsCreative("world") to activeInterval
+                notifications += active.current.worlds.admitsCreative("world") to activeInterval
             }
         active = injector.getInstance(PaperConfiguration::class.java)
         active.initialize()
@@ -130,6 +135,61 @@ internal class ConfigurationReloadTest {
             assertSame(retainedSettings, active.current)
             assertEquals(5, activeInterval)
             assertEquals(listOf(true to 5), notifications)
+
+            Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect", updateInterval = 10))
+            val direct = injector.getInstance(ReloadConfiguration::class.java)
+            assertEquals(0, direct.reload())
+            assertEquals(listOf(true to 5, true to 10), notifications)
+        }
+    }
+
+    @Test
+    fun eachSubscriberSeesThePublishedPairOnceAfterActivation(
+        @TempDir dataDirectory: Path,
+    ) {
+        val file = dataDirectory.resolve("config.yml")
+        Files.writeString(file, settings(mode = "auto", breakPolicy = "protect"))
+        val active = createInjector(dataDirectory) {}.getInstance(PaperConfiguration::class.java)
+        active.initialize()
+        val original = active.snapshot()
+        val events = mutableListOf<String>()
+
+        fun subscriber(name: String) =
+            ConfigurationReloadListener {
+                assertEquals(5, active.current.updates.intervalMinutes)
+                assertNotSame(original, active.snapshot())
+                events += name
+            }
+
+        val reload = ReloadConfiguration(active, linkedSetOf(subscriber("first"), subscriber("second")))
+        active.onUpdates { updates -> Runnable { events += updates.intervalMinutes.toString() } }.use {
+            Files.writeString(file, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
+            assertEquals(0, reload.reload())
+            assertEquals(listOf("360", "5", "first", "second"), events)
+        }
+    }
+
+    @Test
+    fun subscriberFailureAfterActivationIsNotReportedAsCommandRejection(
+        @TempDir directory: Path,
+    ) {
+        val file = directory.resolve("config.yml")
+        Files.writeString(file, settings(mode = "auto", breakPolicy = "protect"))
+        val failure = IOException("subscriber unavailable")
+        val injector = createInjector(directory) { throw failure }
+        val active = injector.getInstance(PaperConfiguration::class.java)
+        active.initialize()
+        val root = injector.getInstance(RootCommand::class.java)
+        val allowed = RecordingContext(injector.getInstance(MessageService::class.java), RELOAD_PERMISSION)
+        var interval = 0
+
+        active.onUpdates { updates -> Runnable { interval = updates.intervalMinutes } }.use {
+            Files.writeString(file, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
+            val thrown = assertThrows(IOException::class.java) { root.execute(allowed, listOf("reload")) }
+            assertSame(failure, thrown)
+            assertEquals(5, interval)
+            assertEquals(5, active.current.updates.intervalMinutes)
+            assertTrue(allowed.replies.isEmpty())
         }
     }
 

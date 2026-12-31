@@ -1,22 +1,25 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.config
+package ru.h1karo.sharecontrol.paper.config.runtime
 
 import com.google.inject.AbstractModule
 import com.google.inject.Provides
 import com.google.inject.Singleton
+import com.google.inject.multibindings.Multibinder
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.messages.LocaleMaintenance
 import ru.h1karo.sharecontrol.messages.LocaleStartupCompletion
 import ru.h1karo.sharecontrol.messages.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.runtime.StartupCompletion
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 
 internal class ConfigurationModule : AbstractModule() {
     override fun configure() {
+        Multibinder.newSetBinder(binder(), ConfigurationReloadListener::class.java)
         bind(PluginSettings::class.java).to(PaperConfiguration::class.java)
         bind(MessageSnapshotProvider::class.java).to(PaperConfiguration::class.java)
         binder().bindLifecycle(StartupStage.LOAD, ConfigurationLifecycle::class.java)

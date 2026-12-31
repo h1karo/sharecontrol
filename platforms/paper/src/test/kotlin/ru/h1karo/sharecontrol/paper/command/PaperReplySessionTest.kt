@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper
+package ru.h1karo.sharecontrol.paper.command
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.messages.Message
+import ru.h1karo.sharecontrol.paper.PaperReplySession
+import ru.h1karo.sharecontrol.paper.deferredReply
 
 class PaperReplySessionTest {
     @Test

@@ -68,7 +68,7 @@ internal class ProductionGuard
             val actor = producer(player) ?: return ProductionDecision.UNAVAILABLE
             val permission = access.checkAndReportFailure(player, action.permission)
             return if (producer(player) == actor) {
-                directProduction(actor.mode, settings.current.admitsCreative(player.world.name), permission)
+                directProduction(actor.mode, settings.current.worlds.admitsCreative(player.world.name), permission)
             } else {
                 ProductionDecision.UNAVAILABLE
             }
@@ -78,7 +78,7 @@ internal class ProductionGuard
             val state = profiles.state(player.uniqueId)
             val world = player.world
             val actor = Producer(player.gameMode.playerMode(), WorldId(world.uid))
-            return actor.takeIf { it.ready(state, settings.current.admitsCreative(world.name)) }
+            return actor.takeIf { it.ready(state, settings.current.worlds.admitsCreative(world.name)) }
         }
 
         private fun notify(

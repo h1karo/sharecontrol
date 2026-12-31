@@ -14,13 +14,11 @@ import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.paper.config.ConfigurationReloadListener
-import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
-import ru.h1karo.sharecontrol.paper.config.ReloadResult
+import ru.h1karo.sharecontrol.paper.config.runtime.ReloadConfiguration
+import ru.h1karo.sharecontrol.paper.config.runtime.ReloadConfiguration.RejectedException
 
 internal class ConfigCommandsModule : AbstractModule() {
     override fun configure() {
-        Multibinder.newSetBinder(binder(), ConfigurationReloadListener::class.java)
         Multibinder
             .newSetBinder(binder(), ActionPermission::class.java)
             .addBinding()
@@ -34,9 +32,8 @@ internal class ConfigCommandsModule : AbstractModule() {
     @ProvidesIntoMap
     @StringMapKey("reload")
     fun reload(
-        configuration: PaperConfiguration,
+        configuration: ReloadConfiguration,
         authorizer: CommandAuthorizer,
-        listeners: Set<@JvmSuppressWildcards ConfigurationReloadListener>,
     ): CommandBranch =
         CommandBranch { context, arguments ->
             if (arguments.isNotEmpty()) {
@@ -44,30 +41,25 @@ internal class ConfigCommandsModule : AbstractModule() {
             }
 
             authorizer.authorize(context, RELOAD.node, BaseMessages.denied()) {
-                val result = configuration.reload()
-                if (result is ReloadResult.Applied) {
-                    listeners.forEach(ConfigurationReloadListener::onConfigurationReload)
-                }
-
-                context.reply(reloadReply(result))
+                context.reply(reloadReply(configuration))
             }
             true
         }
 
-    private fun reloadReply(result: ReloadResult): Message =
-        when (result) {
-            is ReloadResult.Applied -> {
-                if (result.warnings == 0) {
-                    Message("config", "reloaded")
-                } else {
-                    Message("config", "reloaded-with-warnings", mapOf("warnings" to result.warnings.toString()))
-                }
+    private fun reloadReply(configuration: ReloadConfiguration): Message {
+        val warnings =
+            try {
+                configuration.reload()
+            } catch (failure: RejectedException) {
+                return Message("config", "reload-rejected", mapOf("reason" to failure.detail))
             }
 
-            is ReloadResult.Rejected -> {
-                Message("config", "reload-rejected", mapOf("reason" to result.detail))
-            }
+        return if (warnings == 0) {
+            Message("config", "reloaded")
+        } else {
+            Message("config", "reloaded-with-warnings", mapOf("warnings" to warnings.toString()))
         }
+    }
 
     private companion object {
         val RELOAD =

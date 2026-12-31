@@ -111,7 +111,7 @@ internal class BlockMiningListener(
         event: BlockBreakEvent,
         mark: BlockMarkReadResult,
     ): BlockBreakResult {
-        val snapshot = settings.current
+        val snapshot = settings.current.worlds
         val rules = snapshot.resolve(event.block.world.name)
         val mode = event.player.gameMode.playerMode()
         val protectedMark = snapshot.creativeAdmissionEnabled && mark is BlockMarkReadResult.Marked

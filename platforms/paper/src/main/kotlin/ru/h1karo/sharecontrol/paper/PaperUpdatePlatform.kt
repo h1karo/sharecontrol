@@ -14,8 +14,8 @@ import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
-import ru.h1karo.sharecontrol.paper.config.PaperConfiguration
-import ru.h1karo.sharecontrol.paper.config.UpdateScheduleException
+import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
+import ru.h1karo.sharecontrol.paper.config.runtime.UpdateScheduleException
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup

@@ -18,8 +18,8 @@ import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferDecision
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferGrant
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
+import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
-import ru.h1karo.sharecontrol.paper.config.WorldPolicyConfigReader
 import java.lang.reflect.Proxy
 import java.util.UUID
 
@@ -72,7 +72,7 @@ internal class TransferAccessTest {
         val settings =
             object : PluginSettings {
                 override val current =
-                    WorldPolicyConfigReader().read(
+                    PluginConfigurationReader().read(
                         """
                         config-version: 1
                         defaults:

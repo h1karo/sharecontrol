@@ -5,5 +5,5 @@ package ru.h1karo.sharecontrol.paper.config
 
 /** Provides one complete settings snapshot to server and connection threads. */
 internal interface PluginSettings {
-    val current: WorldPolicySnapshot
+    val current: PluginSettingsSnapshot
 }
