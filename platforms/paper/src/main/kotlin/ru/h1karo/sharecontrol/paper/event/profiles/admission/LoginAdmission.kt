@@ -52,14 +52,14 @@ internal class LoginAdmission(
             return
         }
 
-        val fallback = findFallback(player, current)
+        val fallback = findFallbackAndReportFailures(player, current)
         val result = fallback?.let { requestLoginMode(player, it) }
         if (result != ModeRequests.LoginResult.APPLIED) {
             refuse(player)
         }
     }
 
-    private fun findFallback(
+    private fun findFallbackAndReportFailures(
         player: Player,
         current: GameMode,
     ): GameMode? {

@@ -21,8 +21,8 @@ final class ControlledUpdatePlatform implements UpdatePlatform {
         this.initial = initial;
     }
 
-    @Override public java.util.concurrent.Executor getDelivery() {
-        return deliveries::add;
+    @Override public void enqueueDelivery(Runnable task) {
+        deliveries.add(task);
     }
 
     @Override public AutoCloseable observeSettings(Function1<? super UpdateSettings, ? extends Runnable> prepare) {

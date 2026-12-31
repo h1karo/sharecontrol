@@ -18,28 +18,31 @@ internal class Listing(
     // Defer validation for older releases when a newer compatible release has already been selected.
     private val assets by lazy { elements.parseAssets() }
 
-    val manifestAsset by lazy { publishedAsset(MANIFEST_ASSET) }
+    val manifestAsset by lazy { getPublishedAsset(MANIFEST_ASSET) }
 
-    /** Requires a complete uploaded asset, or throws IllegalArgumentException. */
-    fun publishedAsset(name: String): Asset {
+    /**
+     * Get the complete uploaded asset with the given name.
+     * @throws IllegalArgumentException if the asset is missing or its metadata is invalid.
+     */
+    fun getPublishedAsset(name: String): Asset {
         val asset = requireNotNull(assets[name]) { "Release $tag is missing $name" }
-        val state = asset.requiredString("state")
+        val state = asset.getString("state")
         require(state == "uploaded") { "$name in $tag is not fully uploaded" }
 
-        val size = asset.requiredLong("size")
+        val size = asset.getLong("size")
         require(size > 0) { "$name in $tag is empty" }
 
-        val id = asset.requiredLong("id")
+        val id = asset.getLong("id")
         require(id > 0) { "Invalid asset ID for $name in $tag" }
 
-        return Asset(id, asset.optionalString("digest"))
+        return Asset(id, asset.findString("digest"))
     }
 
     private fun JsonArray.parseAssets(): Map<String, JsonObject> {
         val assets = linkedMapOf<String, JsonObject>()
         forEach { assetElement ->
             val asset = assetElement.asJsonObject("release asset")
-            val name = asset.requiredString("name")
+            val name = asset.getString("name")
             require(name.isNotBlank()) { "Release asset name is empty" }
 
             require(assets.putIfAbsent(name, asset) == null) {

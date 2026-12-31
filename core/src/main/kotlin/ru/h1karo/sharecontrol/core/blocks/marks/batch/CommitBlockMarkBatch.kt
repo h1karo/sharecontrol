@@ -4,10 +4,7 @@
 package ru.h1karo.sharecontrol.core.blocks.marks.batch
 
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
-import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchRejection
-import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 
 /** Applies world eligibility to each new mark before attempting a conditional batch write. */
 class CommitBlockMarkBatch(
@@ -26,7 +23,7 @@ class CommitBlockMarkBatch(
             changes.any { (position, change) ->
                 val mark = change.mark ?: return@any false
                 val isNew = mark != snapshot.marks[position]
-                isNew && rules.evaluateCreativeMaterial(mark.materialKey) != CreativeMaterialEligibility.Allowed
+                isNew && !rules.allowsCreativePlacement(mark.materialKey)
             }
 
         return if (addsIneligibleMark) {

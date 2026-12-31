@@ -101,8 +101,10 @@ internal class ChunkTicketTest {
         failedReleaseChunk = secondChunk
         val rejected = failedReservation()
         assertSame(acquireFailure, rejected.cause)
-        assertEquals("ticket inspection", acquireFailure.suppressed.single().message)
-        assertSame(releaseFailure, rejected.suppressed.single())
+        assertTrue(acquireFailure.suppressed.isEmpty())
+        assertEquals("ticket inspection", rejected.suppressed.first().message)
+        assertSame(releaseFailure, rejected.suppressed[1])
+        assertEquals(2, rejected.suppressed.size)
         assertEquals(setOf(secondChunk), tickets)
         failedReleaseChunk = null
         pending.settle()

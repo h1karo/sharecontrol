@@ -277,7 +277,7 @@ internal class ChunkBlockMarkRecordsTest {
         val failure = assertThrows<BlockMarkUnavailableException> { fixture.setMark() }
         val cause = checkNotNull(failure.cause)
         assertEquals("Injected setter failure after mutation", cause.message)
-        assertEquals("Injected remover failure after mutation", cause.suppressed.single().message)
+        assertEquals("Injected remover failure after mutation", failure.suppressed.single().message)
         assertFalse(fixture.data.has(fixture.key))
     }
 
@@ -289,12 +289,33 @@ internal class ChunkBlockMarkRecordsTest {
 
         val write = assertThrows<BlockMarkUnavailableException> { fixture.setMark() }
         assertSame(failure, write.cause)
+        assertSame(failure, write.suppressed.single())
         assertFalse(fixture.data.has(fixture.key))
 
         fixture.data.putBytes(fixture.key, BlockMarkCodec.encode(mark))
         val remove = assertThrows<BlockMarkUnavailableException> { fixture.clear(mark) }
         assertSame(failure, remove.cause)
+        assertSame(failure, remove.suppressed.single())
+        assertTrue(failure.suppressed.isEmpty())
         assertEquals(mark, fixture.readMark())
+    }
+
+    @Test
+    fun onlyTheAttemptWithAFailedRollbackCarriesRecoveryEvidence() {
+        val fixture = RecordFixture()
+        val primary = IllegalStateException("write")
+        fixture.data.setFailure = primary
+        fixture.data.nextRemoveFailure = MutationFailure.AFTER_MUTATION
+
+        val first = assertThrows<BlockMarkUnavailableException> { fixture.setMark() }
+        assertFalse(fixture.data.has(fixture.key))
+        val next = assertThrows<BlockMarkUnavailableException> { fixture.setMark() }
+        assertFalse(fixture.data.has(fixture.key))
+        assertSame(primary, first.cause)
+        assertSame(primary, next.cause)
+        assertEquals("Injected remover failure after mutation", first.suppressed.single().message)
+        assertTrue(next.suppressed.isEmpty())
+        assertTrue(primary.suppressed.isEmpty())
     }
 
     private fun assertChanged(action: () -> Unit) {
@@ -344,6 +365,7 @@ internal class ChunkBlockMarkRecordsTest {
 
     private class FakePersistentData : InvocationHandler {
         private val values = mutableMapOf<NamespacedKey, StoredValue>()
+        var setFailure: RuntimeException? = null
         var repeatedFailure: RuntimeException? = null
         var nextSetFailure = MutationFailure.NONE
         var nextRemoveFailure = MutationFailure.NONE
@@ -425,6 +447,7 @@ internal class ChunkBlockMarkRecordsTest {
                     arguments[1] as PersistentDataType<*, *>,
                     arguments[2]!!,
                 )
+            setFailure?.let { throw it }
             repeatedFailure?.let { throw it }
             if (failure == MutationFailure.AFTER_MUTATION) {
                 error("Injected setter failure after mutation")

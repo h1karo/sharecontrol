@@ -4,15 +4,20 @@
 package ru.h1karo.sharecontrol.paper.command.registration
 
 import com.google.inject.AbstractModule
+import com.google.inject.Provides
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.multibindings.ProvidesIntoMap
 import com.google.inject.multibindings.StringMapKey
 import ru.h1karo.sharecontrol.core.access.ActionPermission
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.ClearBlockMark
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.SetBlockMark
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.paper.command.PaperBranch
 import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkCommand
 import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkCommands
 import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkMessages
+import ru.h1karo.sharecontrol.paper.command.blocks.EditTargetMark
 
 internal class BlockMarkCommandsModule : AbstractModule() {
     override fun configure() {
@@ -26,6 +31,9 @@ internal class BlockMarkCommandsModule : AbstractModule() {
             .addBinding()
             .toInstance(BlockMarkMessages.domain)
     }
+
+    @Provides
+    fun provideEdit(marks: BlockMarks): EditTargetMark = EditTargetMark(SetBlockMark(marks), ClearBlockMark(marks))
 
     @ProvidesIntoMap
     @StringMapKey("inspect")

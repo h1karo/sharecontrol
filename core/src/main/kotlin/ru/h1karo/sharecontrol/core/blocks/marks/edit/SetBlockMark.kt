@@ -16,7 +16,6 @@ import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 /** Applies world eligibility before requesting a conditional persistence write. */
 class SetBlockMark(
     private val marks: BlockMarks,
-    private val rules: BlockRules,
 ) {
     /**
      * Return a policy denial or the completed edit, including a verified no-op.
@@ -30,10 +29,11 @@ class SetBlockMark(
         observedMaterialKey: String,
         attribution: BlockAttribution,
         expectedMark: BlockMarks.Expected,
+        rules: BlockRules,
     ): BlockMarkEditResult =
         when (val eligibility = rules.evaluateCreativeMaterial(observedMaterialKey)) {
-            CreativeMaterialEligibility.Allowed -> {
-                if (expectedMark.requiresBatch(observedMaterialKey)) {
+            is CreativeMaterialEligibility.Allowed -> {
+                if (expectedMark.requiresBatch(eligibility.material.multipart)) {
                     BlockMarkEditResult.MultiPosition
                 } else {
                     marks.editBlockMark(position, observedMaterialKey, expectedMark, BlockMarkEdit.Mark(attribution))

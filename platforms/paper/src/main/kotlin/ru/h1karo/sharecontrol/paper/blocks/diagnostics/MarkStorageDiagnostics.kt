@@ -3,6 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.blocks.diagnostics
 
+import ru.h1karo.sharecontrol.paper.diagnostics.failureFingerprint
 import java.util.concurrent.TimeUnit
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -46,15 +47,7 @@ internal class MarkStorageDiagnostics(
             return
         }
 
-        val cause = failure?.cause ?: failure
-        val incident =
-            Incident(
-                message,
-                cause?.javaClass,
-                cause?.stackTrace?.firstOrNull(),
-                failure?.suppressed?.firstOrNull()?.javaClass,
-                cause?.suppressed?.firstOrNull()?.javaClass,
-            )
+        val incident = Incident(message, failure?.let(::failureFingerprint))
         refreshWindow()
         if (reported.size >= MAX_REPORTS || incident in reported) {
             return
@@ -64,10 +57,8 @@ internal class MarkStorageDiagnostics(
         try {
             logger.log(level, message, failure)
             reported += incident
-        } catch (diagnostic: RuntimeException) {
-            if (failure != null && failure !== diagnostic && failure.suppressed.isEmpty()) {
-                failure.addSuppressed(diagnostic)
-            }
+        } catch (_: RuntimeException) {
+            // Leave this incident eligible for retry without changing a provider-owned exception.
         } finally {
             reporting = false
         }
@@ -86,10 +77,7 @@ internal class MarkStorageDiagnostics(
 
     private data class Incident(
         val operation: String,
-        val type: Class<out Throwable>?,
-        val source: StackTraceElement?,
-        val suppressed: Class<out Throwable>?,
-        val suppressedOnCause: Class<out Throwable>?,
+        val failure: String?,
     )
 
     private companion object {

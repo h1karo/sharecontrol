@@ -8,6 +8,7 @@ import org.bukkit.event.Listener
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
@@ -48,6 +49,7 @@ internal class BlockOriginLifecycle
         private val settings: PluginSettings,
         private val access: PaperAccess,
         private val marks: BlockMarks,
+        private val inspect: InspectBlockMark,
         private val batches: BlockMarkBatches,
         private val journal: MovementJournal,
         private val pending: PendingBlockChanges,
@@ -78,7 +80,7 @@ internal class BlockOriginLifecycle
             val itemUses = PlacementItemUses(refunds, actions, inventoryUses, checks)
             this.itemUses = itemUses
 
-            val single = SingleBlockPlacement(plugin.logger, marks, pending, markCleanup)
+            val single = SingleBlockPlacement(plugin.logger, marks, inspect, pending, markCleanup)
             val multipart = MultipartBlockPlacement(batches, pending, restore, itemUses, eventMessages, logger)
 
             val cleanup = BedMarkCleanup({ plugin }, batches, pending)
@@ -101,7 +103,7 @@ internal class BlockOriginLifecycle
                 BlockMiningListener(
                     settings,
                     access,
-                    marks,
+                    inspect,
                     pending,
                     beds,
                     mining,
@@ -114,7 +116,7 @@ internal class BlockOriginLifecycle
 
             journal.start()
             val movement = PistonMovement(batches, pending, journal, settings, plugin.logger)
-            val origins = BlockEffectOriginReader(marks, pending, beds)
+            val origins = BlockEffectOriginReader(inspect, pending, beds)
             return listOf(
                 cleanup,
                 placement,
@@ -124,7 +126,7 @@ internal class BlockOriginLifecycle
                 PistonListener(pending, movement, origins),
                 ExplosionListener(origins),
                 journal,
-                BlockTransformationGuard(marks, pending),
+                BlockTransformationGuard(inspect, pending),
             )
         }
 

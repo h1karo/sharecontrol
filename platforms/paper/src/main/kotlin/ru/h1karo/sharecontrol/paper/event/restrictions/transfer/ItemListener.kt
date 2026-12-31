@@ -108,35 +108,40 @@ internal class ItemListener
                 }
             val space = inventory.storageContents.count { it == null || it.isEmpty }
             if (slots > space) {
-                val retained = retainClosingView(player, view, inputs, personal)
-                if (retained && schedule) {
-                    temporary.schedule(player)
-                }
+                handleClosingInputs(player, view, inputs, personal, schedule)
             }
         }
 
-        private fun retainClosingView(
+        private fun handleClosingInputs(
             player: Player,
             view: InventoryView,
             inputs: TemporaryProfileInventory,
             personal: Transfer,
-        ): Boolean {
-            val retained = temporary.retain(player, ProfileMode.CREATIVE, view)
-            if (player.openInventory !== view || !inputs.hasLiveInputs()) {
-                return retained
+            schedule: Boolean,
+        ) {
+            var retained = false
+
+            fun settleBatch() {
+                try {
+                    temporary.retain(player, ProfileMode.CREATIVE, view)
+                    retained = true
+                } catch (_: ProfileTemporaryItems.SettlementFailure) {
+                    // Close cannot be cancelled. A prior successful batch still needs its restore.
+                }
             }
 
-            // Close cannot be cancelled. A crafting callback may have replaced an input during clearing.
-            // Retry once from the remaining live slots, excluding anything already archived.
-            val creative = player.gameMode == GameMode.CREATIVE
-            val usable = creative && access.decideAndReportFailure(player, personal) == Decision.ALLOW
-            val retry =
-                if (usable && player.openInventory === view) {
-                    temporary.retain(player, ProfileMode.CREATIVE, view)
-                } else {
-                    false
+            settleBatch()
+            // Retry once from live slots after a crafting callback, excluding already archived inputs.
+            if (player.openInventory === view && inputs.hasLiveInputs() && player.gameMode == GameMode.CREATIVE) {
+                val decision = access.decideAndReportFailure(player, personal)
+                if (decision == Decision.ALLOW && player.openInventory === view) {
+                    settleBatch()
                 }
-            return retained || retry
+            }
+
+            if (retained && schedule) {
+                temporary.schedule(player)
+            }
         }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -148,18 +153,20 @@ internal class ItemListener
                 event.setShouldDropExperience(false)
                 event.droppedExp = 0
 
-                val settled = settleInputs(event)
-                if (!settled) {
+                try {
+                    settleInputs(event)
+                } catch (_: ProfileTemporaryItems.SettlementFailure) {
                     event.isCancelled = true
                 }
             }
         }
 
         // Paper can close the menu after dispatch and drop the cursor separately from the death drops.
-        private fun settleInputs(event: PlayerDeathEvent): Boolean =
+        private fun settleInputs(event: PlayerDeathEvent) {
             if (event.keepInventory) {
                 temporary.retain(event.entity, ProfileMode.CREATIVE)
             } else {
                 temporary.discard(event.entity)
             }
+        }
     }

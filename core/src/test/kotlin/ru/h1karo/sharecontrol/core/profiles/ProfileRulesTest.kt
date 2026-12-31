@@ -90,7 +90,15 @@ internal class ProfileRulesTest {
 
     @Test
     fun storesFirstSpectatorResourcesAndEffectsInQuarantine() {
-        val effect = EffectSnapshot("minecraft:speed", 60, 2, ambient = false, particles = true, icon = true)
+        val effect =
+            EffectSnapshot(
+                "minecraft:speed",
+                duration = 60,
+                amplifier = 2,
+                ambient = false,
+                particles = true,
+                icon = true,
+            )
         val fromEffects = ProfileRules.bootstrap(ProfileMode.SPECTATOR, empty, listOf(effect))
         val fromInventory = ProfileRules.bootstrap(ProfileMode.SPECTATOR, full, emptyList())
         val emptySpectator = ProfileRules.bootstrap(ProfileMode.SPECTATOR, empty, emptyList())

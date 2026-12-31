@@ -37,67 +37,75 @@ internal class ProfileTemporaryItems(
     private val retaining = IdentityHashMap<InventoryView, TemporaryProfileInventory>()
     private val diagnostics = PlayerStorageDiagnostics { plugin.logger }
 
+    class SettlementFailure(
+        cause: RuntimeException? = null,
+    ) : RuntimeException("Temporary profile inputs could not be settled", cause)
+
+    /**
+     * Queue the captured inputs or archive them for manual recovery when no owner is available.
+     * A nested close only drains the remaining slots. The outer operation owns persistence and rollback.
+     * @throws SettlementFailure if the outer operation fails after capture.
+     */
     fun retain(
         player: Player,
         owner: ProfileMode?,
         view: InventoryView = player.openInventory,
-    ): Boolean {
+    ) {
         val active = retaining[view]
         if (active != null) {
             active.clearRemaining()
-            return true
+            return
         }
 
         val temporary = TemporaryProfileInventory.capture(view)
-        return if (temporary.items.isEmpty()) {
-            true
-        } else {
+        if (temporary.items.isNotEmpty()) {
             retainNew(player, owner, view, temporary)
         }
     }
 
-    /** Consume personal inputs only on a confirmed Creative death without inventory retention. */
-    fun discard(player: Player): Boolean {
+    /**
+     * Consume personal inputs only on a confirmed Creative death without inventory retention.
+     * @throws SettlementFailure if a retention owns the view or clearing fails after capture.
+     */
+    fun discard(player: Player) {
         val view = player.openInventory
         if (view in retaining) {
-            return false
+            throw SettlementFailure()
         }
 
         val temporary = TemporaryProfileInventory.capture(view)
-        return if (temporary.items.isEmpty()) {
-            true
-        } else {
+        if (temporary.items.isNotEmpty()) {
             retainNew(player, ProfileMode.CREATIVE, view, temporary, discard = true)
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun retainNew(
         player: Player,
         owner: ProfileMode?,
         view: InventoryView,
         temporary: TemporaryProfileInventory,
         discard: Boolean = false,
-    ): Boolean {
+    ) {
         retaining[view] = temporary
         try {
-            return guardRecovery(player, false) {
-                val inputs = store.capture(temporary.items)
-                // Clearing the view can synchronously close it. Append after any nested retention.
-                temporary.clearAnd(
-                    canRestore = { player.openInventory === view },
-                    preserve = { removed -> store.archive(player, owner, removed) },
-                ) {
-                    if (discard) {
-                        // A newly populated slot would otherwise survive death via the close queue.
-                        check(!temporary.hasLiveInputs()) { "A temporary input was added during Creative death" }
-                        return@clearAnd
-                    }
-
-                    store.append(player, owner, temporary.items, inputs)
+            val inputs = store.capture(temporary.items)
+            // Clearing the view can synchronously close it. Append after any nested retention.
+            temporary.clearAnd(
+                canRestore = { player.openInventory === view },
+                preserve = { removed -> store.archive(player, owner, removed) },
+            ) {
+                if (discard) {
+                    // A newly populated slot would otherwise survive death via the close queue.
+                    check(!temporary.hasLiveInputs()) { "A temporary input was added during Creative death" }
+                    return@clearAnd
                 }
 
-                true
+                store.append(player, owner, temporary.items, inputs)
             }
+        } catch (failure: RuntimeException) {
+            reportRecoveryFailure(player, failure)
+            throw SettlementFailure(failure)
         } finally {
             retaining.remove(view)
         }
@@ -106,28 +114,37 @@ internal class ProfileTemporaryItems(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onClose(event: InventoryCloseEvent) {
         val player = event.player as? Player ?: return
-        if (retainBlocked(player, event.view)) {
-            schedule(player)
-        }
+        retainBlocked(player, event.view, scheduleRecovery = true)
     }
 
     private fun retainBlocked(
         player: Player,
-        view: InventoryView = player.openInventory,
-    ): Boolean {
+        view: InventoryView,
+        scheduleRecovery: Boolean = false,
+    ) {
         if (view !in retaining && !actions.blocks(player)) {
-            return false
+            return
         }
 
-        return retainOwned(player, view)
+        retainOwned(player, view, scheduleRecovery)
     }
 
     private fun retainOwned(
         player: Player,
         view: InventoryView,
-    ): Boolean {
+        scheduleRecovery: Boolean = false,
+    ) {
         val state = profiles.state(player.uniqueId)
-        return retain(player, state.activeMode.takeIf { state.usableProfile }, view)
+        try {
+            retain(player, state.activeMode.takeIf { state.usableProfile }, view)
+        } catch (_: SettlementFailure) {
+            // Close and quit cannot be cancelled. Failed retention must not start a restore.
+            return
+        }
+
+        if (scheduleRecovery) {
+            schedule(player)
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -221,6 +238,7 @@ internal class ProfileTemporaryItems(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun restore(player: Player) {
         if (actions.blocks(player)) {
             return
@@ -228,11 +246,13 @@ internal class ProfileTemporaryItems(
 
         val state = profiles.state(player.uniqueId)
         val owner = state.activeMode?.takeIf { state.usableProfile } ?: return
-        guardRecovery(player, Unit) {
+        try {
             val items = store.readQueue(player, owner)
             if (items.isNotEmpty()) {
                 restoreInventory(player, owner, items)
             }
+        } catch (failure: RuntimeException) {
+            reportRecoveryFailure(player, failure)
         }
     }
 
@@ -263,18 +283,12 @@ internal class ProfileTemporaryItems(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    private inline fun <T> guardRecovery(
+    private fun reportRecoveryFailure(
         player: Player,
-        fallback: T,
-        action: () -> T,
-    ): T =
-        try {
-            action()
-        } catch (failure: RuntimeException) {
-            diagnostics.reportTemporaryItems(player.uniqueId, failure)
-            fallback
-        }
+        failure: RuntimeException,
+    ) {
+        diagnostics.report("preserve temporary profile items", player.uniqueId, failure)
+    }
 }
 
 private fun InventoryView.isDefaultCraftingMenu(): Boolean =

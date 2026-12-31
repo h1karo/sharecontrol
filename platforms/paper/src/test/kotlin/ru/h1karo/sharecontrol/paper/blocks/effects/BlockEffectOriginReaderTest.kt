@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult.Unavailable
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
@@ -38,7 +39,8 @@ internal class BlockEffectOriginReaderTest {
     fun onlyInRangeFreePositionsMayCheckTheChunkAndUnloadedBlocksStayUnread() {
         val pending = PendingBlockLookup { it.y == -64 }
         val beds = BedOriginReader(blockProxy(BlockMarkBatches::class.java), pending)
-        val reader = BlockEffectOriginReader(blockProxy(BlockMarks::class.java), pending, beds)
+        val inspect = InspectBlockMark(blockProxy(BlockMarks::class.java))
+        val reader = BlockEffectOriginReader(inspect, pending, beds)
         val candidates = listOf(-65, -64, 319, 320).map(::block)
         assertEquals(listOf(Unavailable, Unavailable), reader.readWithinHeight(candidates))
         assertEquals(1, chunkChecks)

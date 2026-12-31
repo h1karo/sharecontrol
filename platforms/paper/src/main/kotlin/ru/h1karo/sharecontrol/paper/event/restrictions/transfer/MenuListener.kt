@@ -29,6 +29,7 @@ import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
+import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
@@ -43,6 +44,8 @@ internal class MenuListener
         private val menus: ActiveMenus,
         private val messages: MessageService,
     ) : Listener {
+        private val transferDenied = Message("transfers", "denied", emptyMap(), Message.Cause.STANDALONE_NOTICE)
+
         @EventHandler(priority = EventPriority.LOWEST)
         fun beginOpen(event: InventoryOpenEvent) {
             menus.beginOpen(event, event.player.world)

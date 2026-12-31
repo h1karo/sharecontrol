@@ -4,8 +4,6 @@
 package ru.h1karo.sharecontrol.core.restrictions.interaction
 
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
-import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
@@ -60,6 +58,3 @@ fun directProduction(
 
 private fun unavailable(permission: ActionAccessResult): Producer.Decision.Refusal.Unavailable =
     Producer.Decision.Refusal.Unavailable(permission as? ActionAccessResult.Denied)
-
-/** Only a reviewed placement may proceed to the block feature for its final permission, mark and settlement. */
-fun BlockRules.reviewedPlacement(key: String) = evaluateCreativeMaterial(key) == CreativeMaterialEligibility.Allowed

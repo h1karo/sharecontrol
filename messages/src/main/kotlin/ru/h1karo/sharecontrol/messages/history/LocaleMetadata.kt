@@ -6,14 +6,50 @@ package ru.h1karo.sharecontrol.messages.history
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import ru.h1karo.sharecontrol.messages.argumentNames
 import ru.h1karo.sharecontrol.messages.catalog.properties.catalogProperty
+import java.util.Collections
 
-internal data class LocaleMetadata(
+internal class LocaleMetadata(
     val current: ReferenceSnapshot,
     val previous: ReferenceSnapshot? = null,
-    val reviewFrom: Map<String, ReferenceTemplate> = emptyMap(),
-    val removed: Map<String, ReferenceTemplate> = emptyMap(),
-    val approvals: Map<String, String> = emptyMap(),
+    reviewFrom: Map<String, ReferenceTemplate> = emptyMap(),
+    removed: Map<String, ReferenceTemplate> = emptyMap(),
+    approvals: Map<String, String> = emptyMap(),
 ) {
+    val reviewFrom: Map<String, ReferenceTemplate> = Collections.unmodifiableMap(LinkedHashMap(reviewFrom))
+    val removed: Map<String, ReferenceTemplate> = Collections.unmodifiableMap(LinkedHashMap(removed))
+    val approvals: Map<String, String> = Collections.unmodifiableMap(LinkedHashMap(approvals))
+
+    fun copy(
+        current: ReferenceSnapshot = this.current,
+        previous: ReferenceSnapshot? = this.previous,
+        reviewFrom: Map<String, ReferenceTemplate> = this.reviewFrom,
+        removed: Map<String, ReferenceTemplate> = this.removed,
+        approvals: Map<String, String> = this.approvals,
+    ): LocaleMetadata =
+        LocaleMetadata(
+            current = current,
+            previous = previous,
+            reviewFrom = reviewFrom,
+            removed = removed,
+            approvals = approvals,
+        )
+
+    override fun equals(other: Any?): Boolean {
+        if (other !is LocaleMetadata || current != other.current || previous != other.previous) {
+            return false
+        }
+
+        return reviewFrom == other.reviewFrom && removed == other.removed && approvals == other.approvals
+    }
+
+    override fun hashCode(): Int {
+        var result = current.hashCode()
+        result = 31 * result + previous.hashCode()
+        result = 31 * result + reviewFrom.hashCode()
+        result = 31 * result + removed.hashCode()
+        return 31 * result + approvals.hashCode()
+    }
+
     fun reviewKeys(locale: String): Set<String> {
         val prefix = "$locale."
         return approvals.keys

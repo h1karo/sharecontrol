@@ -4,11 +4,12 @@
 package ru.h1karo.sharecontrol.messages.history
 
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
+import java.util.Collections
 
 internal class ReferenceSnapshot(
     templates: Map<String, ReferenceTemplate>,
 ) {
-    val templates = templates.toMap()
+    val templates: Map<String, ReferenceTemplate> = Collections.unmodifiableMap(LinkedHashMap(templates))
     val identity: String =
         localeFingerprint(
             this.templates

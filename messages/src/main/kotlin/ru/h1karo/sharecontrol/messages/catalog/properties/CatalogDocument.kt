@@ -90,8 +90,6 @@ private fun parseInstalledCatalog(
 
 private fun MatchResult.propertyContent(): String = value.trimEnd('\r', '\n').trimStart(' ', '\t', '\u000c')
 
-internal fun String.continuesProperty(): Boolean = takeLastWhile { it == '\\' }.length % 2 == 1
-
 private fun parseEntry(
     source: String,
     start: Int,

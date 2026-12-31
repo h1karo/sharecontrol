@@ -20,9 +20,13 @@ internal fun Player.retainProtectedProfileExperience() {
     )
 }
 
-internal fun Player.restoreProtectedProfileExperience(): Boolean {
+/**
+ * Restore all three experience fields when a marker exists, leaving removal to the caller.
+ * @throws InvalidProtectedExperienceException for a malformed marker before any player field is changed.
+ */
+internal fun Player.restoreProtectedProfileExperience() {
     if (!hasProtectedProfileDeath()) {
-        return true
+        return
     }
 
     val experience =
@@ -30,33 +34,29 @@ internal fun Player.restoreProtectedProfileExperience(): Boolean {
             .takeIf { it.has(protectedProfileDeath, PersistentDataType.INTEGER_ARRAY) }
             ?.get(protectedProfileDeath, PersistentDataType.INTEGER_ARRAY)
             ?.takeIf { it.size == PROTECTED_EXPERIENCE_FIELDS }
-    return experience != null && applyProtectedExperience(experience)
-}
-
-private fun Player.applyProtectedExperience(experience: IntArray): Boolean {
+            ?: throw InvalidProtectedExperienceException()
     val (savedLevel, progressBits, savedTotal) = experience
     val progress = Float.fromBits(progressBits)
-    val valid = savedLevel >= 0 && progress in 0f..1f && savedTotal >= 0
-    if (valid) {
-        level = savedLevel
-        exp = progress
-        totalExperience = savedTotal
+    if (savedLevel < 0 || progress !in 0f..1f || savedTotal < 0) {
+        throw InvalidProtectedExperienceException()
     }
 
-    return valid
+    level = savedLevel
+    exp = progress
+    totalExperience = savedTotal
 }
 
-internal fun Player.recoverInterruptedProfileRespawn(): Boolean {
+/**
+ * For a living player with an interrupted respawn, remove the marker only after restoring experience.
+ * @throws InvalidProtectedExperienceException when the saved marker cannot be applied.
+ */
+internal fun Player.recoverInterruptedProfileRespawn() {
     if (isDead || !hasProtectedProfileDeath()) {
-        return true
+        return
     }
 
-    val restored = restoreProtectedProfileExperience()
-    if (restored) {
-        clearProtectedProfileDeath()
-    }
-
-    return restored
+    restoreProtectedProfileExperience()
+    clearProtectedProfileDeath()
 }
 
 internal fun Player.clearProtectedProfileDeath() {

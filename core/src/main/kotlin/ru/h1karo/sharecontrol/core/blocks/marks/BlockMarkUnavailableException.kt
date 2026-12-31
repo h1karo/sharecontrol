@@ -3,7 +3,7 @@
 
 package ru.h1karo.sharecontrol.core.blocks.marks
 
-/** Storage could not establish or persist a mark. Recovery failures stay on the original cause. */
+/** Storage could not establish or persist a mark. Each attempt owns its suppressed recovery failures. */
 class BlockMarkUnavailableException(
     cause: Throwable? = null,
 ) : RuntimeException("Block mark storage unavailable", cause)

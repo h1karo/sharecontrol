@@ -13,10 +13,9 @@ import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 
 internal class EditTargetMark(
-    private val marks: BlockMarks,
+    private val setBlockMark: SetBlockMark,
+    private val clearBlockMark: ClearBlockMark,
 ) {
-    private val clearBlockMark = ClearBlockMark(marks)
-
     /**
      * Compares the complete inspected record before changing a single position.
      * An unreadable record has no safe expectation and returns [Outcome.Unavailable] without a write.
@@ -41,7 +40,7 @@ internal class EditTargetMark(
         val result =
             when (edit) {
                 is BlockMarkEdit.Mark -> {
-                    SetBlockMark(marks, rules)(target.position, target.materialKey, edit.attribution, expected)
+                    setBlockMark(target.position, target.materialKey, edit.attribution, expected, rules)
                 }
 
                 BlockMarkEdit.Clear -> {

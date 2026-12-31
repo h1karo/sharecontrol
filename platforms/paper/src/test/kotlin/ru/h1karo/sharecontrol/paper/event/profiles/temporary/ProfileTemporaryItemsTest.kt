@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
@@ -105,17 +106,24 @@ internal class ProfileTemporaryItemsTest {
     private fun verifyFailedArchive(fixture: Recovery) {
         fixture.failWrite = true
         fixture.cursor = fixture.stack
-        assertFalse(fixture.items.retain(fixture.player, ProfileMode.SURVIVAL))
+        assertThrows<ProfileTemporaryItems.SettlementFailure> {
+            fixture.items.retain(fixture.player, ProfileMode.SURVIVAL)
+        }
+
         assertSame(fixture.stack, fixture.cursor)
         val first = fixture.failures.single()
         assertSame(fixture.writeFailure, first)
 
         fixture.onClear = {
-            assertTrue(fixture.items.retain(fixture.player, ProfileMode.SURVIVAL))
+            assertThrows<ProfileTemporaryItems.SettlementFailure> { fixture.items.discard(fixture.player) }
+            fixture.items.retain(fixture.player, ProfileMode.SURVIVAL)
             fixture.viewOpen = false
         }
 
-        assertFalse(fixture.items.retain(fixture.player, ProfileMode.SURVIVAL))
+        assertThrows<ProfileTemporaryItems.SettlementFailure> {
+            fixture.items.retain(fixture.player, ProfileMode.SURVIVAL)
+        }
+
         assertTrue(fixture.queued)
         assertEquals(2, fixture.failures.size)
         val diagnostic = fixture.failures.last()
@@ -154,12 +162,27 @@ internal class ProfileTemporaryItemsTest {
     }
 
     @Test
+    fun creativeDeathDiscardsTheCursorWithoutArchivingOrSchedulingRecovery() {
+        val fixture = Recovery()
+        fixture.queued = false
+        fixture.cursor = fixture.stack
+
+        fixture.items.discard(fixture.player)
+
+        assertNull(fixture.cursor)
+        assertFalse(fixture.queued)
+        assertFalse(fixture.archived)
+        assertTrue(fixture.tasks.isEmpty())
+        assertTrue(fixture.failures.isEmpty())
+    }
+
+    @Test
     fun brokenWarningHandlerCannotRestoreCommittedManualItems() {
         val fixture = Recovery()
         fixture.cursor = fixture.stack
         fixture.failWarning = true
 
-        assertTrue(fixture.items.retain(fixture.player, null))
+        fixture.items.retain(fixture.player, null)
         assertTrue(fixture.archived)
         assertNull(fixture.cursor)
         assertTrue(fixture.queued)

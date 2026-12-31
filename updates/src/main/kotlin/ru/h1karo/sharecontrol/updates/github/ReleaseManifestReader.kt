@@ -26,7 +26,7 @@ internal object ReleaseManifestReader {
         checkIdentity(listing, json)
         val root = parseReleaseJson(json).asJsonObject("release manifest")
         val version = readVersion(root, listing.tag)
-        val channel = root.requiredString("channel")
+        val channel = root.getString("channel")
         require(channel == "stable") { "Release manifest channel is unsupported" }
 
         return Release(version = version, channel = channel, artifacts = readArtifacts(root, listing))
@@ -50,11 +50,11 @@ internal object ReleaseManifestReader {
         root: JsonObject,
         tag: String,
     ): String {
-        require(root.requiredInt("schemaVersion") == SCHEMA_VERSION) {
+        require(root.getInt("schemaVersion") == SCHEMA_VERSION) {
             "Release manifest schema is unsupported"
         }
 
-        val version = root.requiredString("version")
+        val version = root.getString("version")
         require(version.isNotBlank()) { "Release manifest version is empty" }
         require(tag.startsWith("v") && version == tag.removePrefix("v")) {
             "Manifest version does not match release tag '$tag'"
@@ -68,7 +68,7 @@ internal object ReleaseManifestReader {
         root: JsonObject,
         listing: Listing,
     ): List<Artifact> {
-        val artifactEntries = root.requiredArray("artifacts")
+        val artifactEntries = root.getArray("artifacts")
         require(artifactEntries.size() > 0) { "Release manifest has no artifacts" }
         val artifacts =
             artifactEntries.map { element ->
@@ -84,22 +84,22 @@ internal object ReleaseManifestReader {
 }
 
 private fun JsonObject.parseArtifact(listing: Listing): Artifact {
-    val file = requiredString("file")
+    val file = getString("file")
     require(ARTIFACT_FILENAME_PATTERN.matches(file)) { "Artifact filename is invalid" }
 
-    val sha256 = requiredString("sha256")
+    val sha256 = getString("sha256")
     require(SHA_256_PATTERN.matches(sha256)) { "Artifact SHA-256 digest is invalid" }
 
-    val minimumJava = requiredInt("minimumJava")
+    val minimumJava = getInt("minimumJava")
     require(minimumJava > 0) { "Artifact minimum Java feature version is invalid" }
 
     val environments =
-        requiredArray("testedEnvironments").map { element ->
+        getArray("testedEnvironments").map { element ->
             element.asJsonObject("tested environment").parseTestedEnvironment()
         }
     require(environments.isNotEmpty()) { "Artifact has no tested environments" }
 
-    listing.publishedAsset(file).digest?.let { digest ->
+    listing.getPublishedAsset(file).digest?.let { digest ->
         require(digestMatches(digest, sha256)) { "Manifest and release asset digests conflict" }
     }
 
@@ -112,19 +112,19 @@ private fun JsonObject.parseArtifact(listing: Listing): Artifact {
 }
 
 private fun JsonObject.parseTestedEnvironment(): TestedEnvironment {
-    val minecraftVersion = requiredString("minecraftVersion")
+    val minecraftVersion = getString("minecraftVersion")
     require(minecraftVersion.isNotBlank()) { "Tested Minecraft version is empty" }
 
     val platform =
         get("platform")?.asJsonObject("tested platform")
             ?: throw IllegalArgumentException("Required tested platform is missing")
-    val type = platform.requiredString("type")
+    val type = platform.getString("type")
     require(PLATFORM_TYPE_PATTERN.matches(type)) { "Tested platform type is invalid" }
 
-    val version = platform.requiredString("version")
+    val version = platform.getString("version")
     require(version.isNotBlank()) { "Tested platform version is empty" }
 
-    val javaRuntime = requiredString("javaRuntime")
+    val javaRuntime = getString("javaRuntime")
     Runtime.Version.parse(javaRuntime)
 
     return TestedEnvironment(minecraftVersion, PlatformVersion(type = type, version = version), javaRuntime)

@@ -4,12 +4,11 @@
 package ru.h1karo.sharecontrol.updates
 
 import ru.h1karo.sharecontrol.messages.Message
-import java.util.concurrent.Executor
 
 /** Server-thread registrations. Closing a handle removes only its own registration. */
 interface UpdatePlatform {
-    /** Run queued replies on the same thread that applies settings. */
-    val delivery: Executor
+    /** Queue a reply on the settings thread while the platform accepts tasks. */
+    fun enqueueDelivery(task: Runnable)
 
     /** Prepare before publishing a snapshot, then run the activation with the new catalogs in place. */
     fun observeSettings(prepare: (UpdateSettings) -> Runnable): AutoCloseable

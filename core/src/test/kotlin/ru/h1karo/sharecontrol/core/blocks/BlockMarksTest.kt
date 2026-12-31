@@ -21,10 +21,10 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchRejection
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
-import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchRejection
-import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.CommitBlockMarkBatch
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.ClearBlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.SetBlockMark
@@ -91,18 +91,18 @@ internal class BlockMarksTest {
     @Test
     fun markWritesCheckEligibilityBeforeCallingStorage() {
         val marks = RecordingBlockMarks()
-        val setBlockMark = SetBlockMark(marks, stoneOnlyRules)
+        val setBlockMark = SetBlockMark(marks)
 
         assertEquals(
             BlockMarkEditResult.IneligibleMaterial(
                 CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.NOT_CONFIGURED),
             ),
-            setBlockMark(position, "diamond_ore", attribution, BlockMarks.Expected.Absent),
+            setBlockMark(position, "diamond_ore", attribution, BlockMarks.Expected.Absent, stoneOnlyRules),
         )
         assertEquals(0, marks.editCalls)
         assertEquals(
             BlockMarkEditResult.Changed(null, BlockMark("stone", attribution)),
-            setBlockMark(position, "stone", attribution, BlockMarks.Expected.Absent),
+            setBlockMark(position, "stone", attribution, BlockMarks.Expected.Absent, stoneOnlyRules),
         )
         assertEquals(1, marks.editCalls)
     }
@@ -112,10 +112,11 @@ internal class BlockMarksTest {
         val marks = RecordingBlockMarks()
         val rules = BlockRules.of(MarkedBlockBreakPolicy.PROTECT, setOf(CreativeBlockMaterial.WHITE_BED))
 
-        assertEquals(CreativeMaterialEligibility.Allowed, rules.evaluateCreativeMaterial("white_bed"))
-        val setMark = SetBlockMark(marks, rules)
+        val allowed = CreativeMaterialEligibility.Allowed(CreativeBlockMaterial.WHITE_BED)
+        assertEquals(allowed, rules.evaluateCreativeMaterial("white_bed"))
+        val setMark = SetBlockMark(marks)
         val absent = BlockMarks.Expected.Absent
-        assertEquals(BlockMarkEditResult.MultiPosition, setMark(position, "white_bed", attribution, absent))
+        assertEquals(BlockMarkEditResult.MultiPosition, setMark(position, "white_bed", attribution, absent, rules))
         assertEquals(BlockMarkEditResult.MultiPosition, ClearBlockMark(marks)(position, "white_bed", absent))
         assertEquals(0, marks.editCalls)
         val bed = BlockMarks.Expected.Present(BlockMark("white_bed", attribution))
@@ -126,13 +127,13 @@ internal class BlockMarksTest {
     @Test
     fun singlePositionMarkRejectsStorageAndFallingBlockMaterials() {
         val marks = RecordingBlockMarks()
-        val setBlockMark = SetBlockMark(marks, stoneOnlyRules)
+        val setBlockMark = SetBlockMark(marks)
 
         for (material in listOf("chest", "sand")) {
             val denied = CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.UNVERIFIED_MATERIAL)
             assertEquals(
                 BlockMarkEditResult.IneligibleMaterial(denied),
-                setBlockMark(position, material, attribution, BlockMarks.Expected.Absent),
+                setBlockMark(position, material, attribution, BlockMarks.Expected.Absent, stoneOnlyRules),
             )
         }
 
@@ -166,25 +167,25 @@ internal class BlockMarksTest {
     @Test
     fun conditionalMarkEditsUseTheSameEligibilityAsPlacement() {
         val marks = RecordingBlockMarks()
-        val setBlockMark = SetBlockMark(marks, stoneOnlyRules)
+        val setBlockMark = SetBlockMark(marks)
         val old = BlockMarks.Expected.Present(BlockMark("glass", attribution))
 
         assertEquals(
             BlockMarkEditResult.IneligibleMaterial(
                 CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.UNVERIFIED_MATERIAL),
             ),
-            setBlockMark(position, "chest", attribution, old),
+            setBlockMark(position, "chest", attribution, old, stoneOnlyRules),
         )
         assertEquals(
             BlockMarkEditResult.IneligibleMaterial(
                 CreativeMaterialEligibility.Denied(CreativeMaterialDenialReason.NOT_CONFIGURED),
             ),
-            setBlockMark(position, "diamond_ore", attribution, old),
+            setBlockMark(position, "diamond_ore", attribution, old, stoneOnlyRules),
         )
         assertEquals(0, marks.editCalls)
 
         val expected = BlockMarkEditResult.Changed(old.mark, BlockMark("stone", attribution))
-        assertEquals(expected, setBlockMark(position, "stone", attribution, old))
+        assertEquals(expected, setBlockMark(position, "stone", attribution, old, stoneOnlyRules))
         assertEquals(1, marks.editCalls)
     }
 

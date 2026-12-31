@@ -78,9 +78,9 @@ internal class ProductionTest {
         val mark = BlockMark("stone", BlockAttribution(UUID(1, 2)))
         for (policy in MarkedBlockBreakPolicy.entries) {
             val rules = BlockRules.of(policy, setOf(CreativeBlockMaterial.STONE))
-            assertTrue(rules.reviewedPlacement("stone"))
-            assertFalse(rules.reviewedPlacement("white_bed"))
-            assertFalse(rules.reviewedPlacement("dispenser"))
+            assertTrue(rules.allowsCreativePlacement("stone"))
+            assertFalse(rules.allowsCreativePlacement("white_bed"))
+            assertFalse(rules.allowsCreativePlacement("dispenser"))
             assertEquals(MachineProduction.ALLOW, rules.machineProduction(BlockMarkReadResult.Unmarked))
             assertEquals(MachineProduction.UNAVAILABLE, rules.machineProduction(BlockMarkReadResult.Unavailable))
 

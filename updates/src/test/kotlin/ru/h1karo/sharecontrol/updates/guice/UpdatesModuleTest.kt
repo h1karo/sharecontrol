@@ -291,7 +291,7 @@ internal class UpdatesModuleTest {
         val handler = RecordingHandler()
         val logger = testLogger(handler)
         var selection: SelectionResult = SelectionResult.Current("4.0.0")
-        val service = UpdateCheckService(logger, delivery = platform.delivery) { selection }
+        val service = UpdateCheckService(logger, delivery = platform::enqueueDelivery) { selection }
         val runtime =
             createInjector(UpdateEnvironment { INPUT }, service, logger, platform = platform)
                 .getInstance(PluginRuntime::class.java)

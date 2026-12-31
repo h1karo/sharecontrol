@@ -33,7 +33,7 @@ internal class ProfileReconciliation(
         if (record.quarantine != null) {
             session.quarantine("first login in Spectator has live resources or effects")
         } else {
-            session.ready(mode)
+            session.markReady(mode)
         }
     }
 
@@ -53,14 +53,14 @@ internal class ProfileReconciliation(
 
         val transition = record.transition
         when {
-            transition == null -> verifyCompleted(record, actual)
+            transition == null -> markReadyOrQuarantine(record, actual)
             actual == transition.source -> restoreSource(record, transition, currentAttempt)
             actual == transition.target -> confirmTarget(record, transition)
             else -> session.quarantine("mode conflicts with transition ${transition.description()}")
         }
     }
 
-    private fun verifyCompleted(
+    private fun markReadyOrQuarantine(
         record: ProfileRecord,
         actual: ProfileMode,
     ) {
@@ -69,7 +69,7 @@ internal class ProfileReconciliation(
         when {
             record.activeMode != actual -> session.quarantine("mode conflicts with the completed profile")
             nonemptySpectator -> session.quarantine("completed Spectator has live resources or effects")
-            else -> session.ready(actual)
+            else -> session.markReady(actual)
         }
     }
 
@@ -86,7 +86,7 @@ internal class ProfileReconciliation(
         }
 
         if (session.saveIfAttached(record.copy(transition = null))) {
-            session.ready(transition.source)
+            session.markReady(transition.source)
         }
     }
 
@@ -118,7 +118,7 @@ internal class ProfileReconciliation(
         if (applied) {
             val completed = ProfileRules.complete(record, transition)
             if (session.saveIfAttached(completed)) {
-                session.ready(transition.target)
+                session.markReady(transition.target)
             }
         }
     }
@@ -137,20 +137,19 @@ internal class ProfileReconciliation(
 
         val target = transition.targetSnapshot
         val confirmed = live.matches(target, live.decode(target)) && session.actualMode == transition.target
-        return when {
-            !confirmed -> {
+        val effectsCleared =
+            if (confirmed) {
+                verifyEffectsOrQuarantine(transition)
+            } else {
                 session.quarantine("effect removal changed data during transition ${transition.description()}")
                 false
             }
 
-            verifyEffectsOrQuarantine(transition) -> {
-                val applied = transition.copy(phase = ProfileTransition.Phase.APPLIED)
-                session.saveIfAttached(record.copy(transition = applied))
-            }
-
-            else -> {
-                false
-            }
+        return if (effectsCleared) {
+            val applied = transition.copy(phase = ProfileTransition.Phase.APPLIED)
+            session.saveIfAttached(record.copy(transition = applied))
+        } else {
+            false
         }
     }
 

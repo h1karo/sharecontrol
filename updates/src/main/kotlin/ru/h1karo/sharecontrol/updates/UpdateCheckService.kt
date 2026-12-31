@@ -13,10 +13,13 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.logging.Logger
 
-/** Shares pending lookups for the same environment for one plugin enablement. */
+/**
+ * Shares pending lookups for the same environment for one plugin enablement.
+ * Owns a supplied executor immediately or creates one on the first request.
+ */
 internal class UpdateCheckService(
     private val logger: Logger,
-    private val executor: ExecutorService = newExecutor(),
+    executor: ExecutorService? = null,
     private val delivery: Executor = Executor(Runnable::run),
     private val lookup: (SelectionInput) -> SelectionResult,
 ) : AutoCloseable {
@@ -24,6 +27,7 @@ internal class UpdateCheckService(
     private val inFlight = mutableMapOf<SelectionInput, CompletableFuture<SelectionResult>>()
     private val completed = mutableMapOf<SelectionInput, SelectionResult>()
 
+    private var executor = executor
     private var closed = false
 
     @Volatile
@@ -78,27 +82,28 @@ internal class UpdateCheckService(
     }
 
     override fun close() {
-        val pending =
+        val (worker, pending) =
             synchronized(lock) {
                 if (closed) {
                     return
                 }
 
                 closed = true
-                discardResults()
+                executor to discardResults()
             }
 
-        executor.shutdownNow()
+        worker?.shutdownNow()
         pending.forEach { it.cancel(false) }
         // Paper can close the plugin class loader as soon as disable returns.
-        executor.close()
+        worker?.close()
     }
 
     private fun startCheck(input: SelectionInput): CompletableFuture<SelectionResult> {
+        val worker = executor ?: newExecutor().also { executor = it }
         val result = CompletableFuture<SelectionResult>()
         inFlight[input] = result
         val requested = generation
-        executor.execute { runCheck(input, result, requested) }
+        worker.execute { runCheck(input, result, requested) }
         return result
     }
 

@@ -112,6 +112,15 @@ internal class PlayerProfileCodecTest {
 
     @Test
     fun preservesFirstSpectatorQuarantineAndEffects() {
+        val effect =
+            EffectSnapshot(
+                "minecraft:speed",
+                duration = -1,
+                amplifier = 1,
+                ambient = false,
+                particles = true,
+                icon = true,
+            )
         val record =
             ProfileRecord(
                 activeMode = ProfileMode.SPECTATOR,
@@ -123,7 +132,7 @@ internal class PlayerProfileCodecTest {
                         ProfileMode.ADVENTURE to InventorySnapshot.empty(43),
                     ),
                 quarantine = snapshot(itemAt = 0, experience = 12),
-                quarantineEffects = listOf(EffectSnapshot("minecraft:speed", -1, 1, false, true, true)),
+                quarantineEffects = listOf(effect),
             )
 
         val encoded = PlayerProfileCodec.encode(record)
@@ -252,6 +261,6 @@ internal class PlayerProfileCodecTest {
         val slots = MutableList<ItemData?>(43) { null }
         slots[itemAt] = ItemData(itemBytes)
 
-        return InventorySnapshot(slots, 4, 17, 0.75f, experience)
+        return InventorySnapshot(slots, selectedSlot = 4, level = 17, progress = 0.75f, totalExperience = experience)
     }
 }

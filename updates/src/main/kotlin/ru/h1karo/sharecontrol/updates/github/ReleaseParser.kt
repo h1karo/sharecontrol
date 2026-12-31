@@ -15,14 +15,14 @@ internal object ReleaseParser {
         val listings =
             releases.mapNotNull { element ->
                 val release = element.asJsonObject("release")
-                if (release.requiredBoolean("draft") || release.requiredBoolean("prerelease")) {
+                if (release.getBoolean("draft") || release.getBoolean("prerelease")) {
                     return@mapNotNull null
                 }
 
-                val tag = release.requiredString("tag_name")
-                val body = release.optionalString("body")
+                val tag = release.getString("tag_name")
+                val body = release.findString("body")
                 val marker = body?.let(::findMarker)
-                val assetElements = release.requiredArray("assets")
+                val assetElements = release.getArray("assets")
                 val containsManifest = assetElements.any(::isManifestAsset)
                 if (marker == null && !containsManifest) {
                     return@mapNotNull null

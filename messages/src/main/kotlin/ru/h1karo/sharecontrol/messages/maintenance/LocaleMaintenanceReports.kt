@@ -4,13 +4,6 @@
 package ru.h1karo.sharecontrol.messages.maintenance
 
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
-import ru.h1karo.sharecontrol.messages.history.localeFingerprint
-
-internal fun approvalFingerprint(
-    id: String,
-    template: ReferenceTemplate,
-    translation: String,
-): String = localeFingerprint(listOf(id, template.text, template.parameters.sorted().joinToString(","), translation))
 
 internal fun reviewLine(
     target: LocaleTarget,

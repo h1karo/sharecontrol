@@ -18,7 +18,6 @@ import org.bukkit.event.block.BlockSpreadEvent
 import org.bukkit.event.entity.EntityChangeBlockEvent
 import org.bukkit.event.world.StructureGrowEvent
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
@@ -26,11 +25,9 @@ import ru.h1karo.sharecontrol.paper.blocks.position.position
 
 /** Paper consumes mutable growth lists after dispatch. Check the final list before any update. */
 internal class BlockTransformationGuard(
-    marks: BlockMarks,
+    private val inspect: InspectBlockMark,
     private val pending: PendingBlockLookup,
 ) : Listener {
-    private val inspect = InspectBlockMark(marks)
-
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onFlow(event: BlockFromToEvent) = guard(event, sequenceOf(event.block, event.toBlock))
 

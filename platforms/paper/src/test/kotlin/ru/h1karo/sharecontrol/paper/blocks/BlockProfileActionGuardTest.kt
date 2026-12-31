@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
@@ -231,7 +232,7 @@ internal class BlockProfileActionGuardTest {
         actions: ProfileActionGuard,
         itemUses: PlacementItemUses = PlacementItemUses(NoRefunds, actions, ProfileInventoryUses(), ItemChecks()),
     ): BlockPlacementListener {
-        val single = SingleBlockPlacement(logger, marks, pending, cleanup)
+        val single = SingleBlockPlacement(logger, marks, InspectBlockMark(marks), pending, cleanup)
         val multipart = MultipartBlockPlacement(batches, pending, restore, itemUses, messages, logger)
         return BlockPlacementListener(settings, access, pending, single, multipart, messages, actions, itemUses, logger)
     }
@@ -247,7 +248,7 @@ internal class BlockProfileActionGuardTest {
         return BlockMiningListener(
             settings,
             access,
-            blockMarks,
+            InspectBlockMark(blockMarks),
             pending,
             beds,
             mining,

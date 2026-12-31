@@ -13,7 +13,6 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.messages.Message
@@ -26,15 +25,14 @@ import java.util.logging.Logger
 internal class BlockMarkCommands
     @Inject
     constructor(
-        marks: BlockMarks,
+        private val inspectBlockMark: InspectBlockMark,
+        private val editTargetMark: EditTargetMark,
         private val settings: PluginSettings,
         private val pendingBlocks: PendingBlockLookup,
         private val authorizer: CommandAuthorizer,
         @Named("sharecontrol.commands") private val logger: Logger,
     ) {
         private val failures = MarkStorageDiagnostics()
-        private val inspectBlockMark = InspectBlockMark(marks)
-        private val editTargetMark = EditTargetMark(marks)
 
         fun execute(
             command: BlockMarkCommand,
