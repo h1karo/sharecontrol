@@ -17,7 +17,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.core.context.PlayerMode;
 import ru.h1karo.sharecontrol.core.profiles.*;
 import ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot;
-import ru.h1karo.sharecontrol.paper.event.profiles.LiveProfile;
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.LiveProfile;
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileActionGuard;
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileItemGuard;
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerProfileCodec;
@@ -151,63 +151,14 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
     private void verify(Player p) {
         check(p.isConnected(), "connected");
         switch (phase) {
-            case "first" -> {
-                check(p.getGameMode() == GameMode.SURVIVAL, "personal denial falls back to Survival");
-                checkEnchant(p, false, Bukkit.getPluginManager()::callEvent, "live ready Survival");
-                checkEnchantGuard(p, PlayerMode.SURVIVAL, true);
-                empty(p);
-                p.addAttachment(this, "sharecontrol.mode.creative", true);
-                prepare(p, false);
-            }
-            case "source" -> {
-                check(p.getGameMode() == GameMode.SURVIVAL, "prepared source mode restored");
-                empty(p);
-                check(record(p).getTransition() == null, "source journal cleared");
-                p.setGameMode(GameMode.CREATIVE);
-                later(5, () -> {
-                    check(p.getGameMode() == GameMode.CREATIVE, "Creative permitted");
-                    original(p);
-                    p.setGameMode(GameMode.SURVIVAL);
-                    later(5, () -> {
-                        empty(p);
-                        p.getInventory().setItem(0, ItemStack.of(Material.EMERALD, 3));
-                        p.saveData();
-                        prepare(p, true);
-                    });
-                });
-            }
-            case "target" -> {
-                check(p.getGameMode() == GameMode.CREATIVE, "prepared target mode restored");
-                checkEnchantGuard(p, PlayerMode.CREATIVE, false);
-                original(p);
-                check(record(p).getTransition() == null, "target journal cleared");
-                p.setGameMode(GameMode.SURVIVAL);
-                later(5, () -> {
-                    check(p.getInventory().contains(Material.EMERALD, 3) &&
-                        !p.getInventory().contains(Material.DIAMOND), "Survival independent");
-                    finish(p);
-                });
-            }
+            case "first" -> verifyFirstAdmission(p);
+            case "source" -> recoverPreparedSource(p);
+            case "target" -> recoverPreparedTarget(p);
             case "rejoin" -> {
                 original(p);
                 finish(p);
             }
-            case "dual" -> {
-                check(changedDuringAdmission && p.getWorld() == admissionWorld, "nested world change confirmed");
-                check(p.getGameMode() == GameMode.ADVENTURE, "Adventure follows denied Survival");
-                empty(p);
-                check(!p.hasPermission("sharecontrol.mode.survival"), "Survival remains denied");
-                p.setGameMode(GameMode.SURVIVAL);
-                check(p.getGameMode() == GameMode.ADVENTURE, "denied Survival request rejected");
-                p.addAttachment(this, "sharecontrol.mode.survival", true);
-                check(p.hasPermission("sharecontrol.mode.survival"), "Survival grant applied");
-                p.setGameMode(GameMode.SURVIVAL);
-                later(5, () -> {
-                    check(p.getGameMode() == GameMode.SURVIVAL, "granted Survival request accepted");
-                    empty(p);
-                    finish(p);
-                });
-            }
+            case "dual" -> verifyNestedAdmission(p);
             case "spectator" -> {
                 check(p.getGameMode() == GameMode.SPECTATOR, "Spectator follows denied Adventure");
                 empty(p);
@@ -218,20 +169,79 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
                 empty(p);
                 finish(p);
             }
-            case "cancelkick" -> {
-                check(cancelledKick && p.getGameMode() == GameMode.CREATIVE, "cancelled kick keeps source");
-                original(p);
-                deniedBreak(p);
-                World other = new WorldCreator("qualification-other").type(WorldType.FLAT).generateStructures(false).createWorld();
-                check(other != null && p.teleport(other.getSpawnLocation()), "changed world");
-                later(5, () -> {
-                    original(p);
-                    deniedBreak(p);
-                    finalBlockVeto(p);
-                });
-            }
+            case "cancelkick" -> verifyCancelledKick(p);
             default -> throw new AssertionError(phase);
         }
+    }
+
+    private void verifyFirstAdmission(Player p) {
+        check(p.getGameMode() == GameMode.SURVIVAL, "personal denial falls back to Survival");
+        checkEnchant(p, false, Bukkit.getPluginManager()::callEvent, "live ready Survival");
+        checkEnchantGuard(p, PlayerMode.SURVIVAL, true);
+        empty(p);
+        p.addAttachment(this, "sharecontrol.mode.creative", true);
+        prepare(p, false);
+    }
+
+    private void recoverPreparedSource(Player p) {
+        check(p.getGameMode() == GameMode.SURVIVAL, "prepared source mode restored");
+        empty(p);
+        check(record(p).getTransition() == null, "source journal cleared");
+        p.setGameMode(GameMode.CREATIVE);
+        later(5, () -> {
+            check(p.getGameMode() == GameMode.CREATIVE, "Creative permitted");
+            original(p);
+            p.setGameMode(GameMode.SURVIVAL);
+            later(5, () -> {
+                empty(p);
+                p.getInventory().setItem(0, ItemStack.of(Material.EMERALD, 3));
+                p.saveData();
+                prepare(p, true);
+            });
+        });
+    }
+
+    private void recoverPreparedTarget(Player p) {
+        check(p.getGameMode() == GameMode.CREATIVE, "prepared target mode restored");
+        checkEnchantGuard(p, PlayerMode.CREATIVE, false);
+        original(p);
+        check(record(p).getTransition() == null, "target journal cleared");
+        p.setGameMode(GameMode.SURVIVAL);
+        later(5, () -> {
+            check(p.getInventory().contains(Material.EMERALD, 3) &&
+                !p.getInventory().contains(Material.DIAMOND), "Survival independent");
+            finish(p);
+        });
+    }
+
+    private void verifyNestedAdmission(Player p) {
+        check(changedDuringAdmission && p.getWorld() == admissionWorld, "nested world change confirmed");
+        check(p.getGameMode() == GameMode.ADVENTURE, "Adventure follows denied Survival");
+        empty(p);
+        check(!p.hasPermission("sharecontrol.mode.survival"), "Survival remains denied");
+        p.setGameMode(GameMode.SURVIVAL);
+        check(p.getGameMode() == GameMode.ADVENTURE, "denied Survival request rejected");
+        p.addAttachment(this, "sharecontrol.mode.survival", true);
+        check(p.hasPermission("sharecontrol.mode.survival"), "Survival grant applied");
+        p.setGameMode(GameMode.SURVIVAL);
+        later(5, () -> {
+            check(p.getGameMode() == GameMode.SURVIVAL, "granted Survival request accepted");
+            empty(p);
+            finish(p);
+        });
+    }
+
+    private void verifyCancelledKick(Player p) {
+        check(cancelledKick && p.getGameMode() == GameMode.CREATIVE, "cancelled kick keeps source");
+        original(p);
+        deniedBreak(p);
+        World other = new WorldCreator("qualification-other").type(WorldType.FLAT).generateStructures(false).createWorld();
+        check(other != null && p.teleport(other.getSpawnLocation()), "changed world");
+        later(5, () -> {
+            original(p);
+            deniedBreak(p);
+            finalBlockVeto(p);
+        });
     }
 
     // Save deliberate checkpoints using the production codec and the actual player save.

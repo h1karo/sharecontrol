@@ -43,12 +43,12 @@ internal class InitialPlayerModeTest {
 
         assertThrows(IOException::class.java) { server.readInitialPlayerMode() }
     }
-}
 
-internal interface DedicatedServerAccess {
-    fun getServer(): DedicatedServerStub
-}
+    interface DedicatedServerAccess {
+        fun getServer(): DedicatedServerStub
+    }
 
-internal class DedicatedServerStub {
-    fun getDefaultGameType(): GameMode = GameMode.CREATIVE
+    class DedicatedServerStub {
+        fun getDefaultGameType(): GameMode = GameMode.CREATIVE
+    }
 }

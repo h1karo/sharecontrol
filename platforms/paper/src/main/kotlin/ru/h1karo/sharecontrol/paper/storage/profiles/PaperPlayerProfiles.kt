@@ -3,7 +3,6 @@
 
 package ru.h1karo.sharecontrol.paper.storage.profiles
 
-import com.google.inject.Inject
 import org.bukkit.NamespacedKey
 import org.bukkit.Server
 import org.bukkit.entity.Player
@@ -30,17 +29,6 @@ internal class PaperPlayerProfiles
     ) : PlayerProfiles {
         private val profileKey = keys.profile
         private val quarantineKey = keys.quarantine
-
-        @Inject
-        constructor(
-            plugin: JavaPlugin,
-            server: Server,
-        ) : this(
-            server,
-            PlayerFiles { server.levelDirectory },
-            Keys(NamespacedKey(plugin, "player_profiles"), NamespacedKey(plugin, "profiles_quarantine")),
-            PlayerStorageDiagnostics { plugin.logger },
-        )
 
         internal constructor(
             server: Server,
@@ -72,52 +60,30 @@ internal class PaperPlayerProfiles
         override fun write(
             playerId: UUID,
             record: ProfileRecord,
-        ): PlayerProfiles.Write =
-            try {
-                val player = server.getPlayer(playerId)
-                if (player == null) {
-                    PlayerProfiles.Write.UNAVAILABLE
-                } else {
-                    val container = player.persistentDataContainer
-                    when (readQuarantineMarker(container)) {
-                        MarkerRead.Quarantined,
-                        MarkerRead.Corrupt,
-                        -> {
-                            PlayerProfiles.Write.CORRUPT
-                        }
-
-                        MarkerRead.Unsupported -> {
-                            PlayerProfiles.Write.UNSUPPORTED
-                        }
-
-                        MarkerRead.Missing -> {
-                            when (readProfileRecord(container)) {
-                                PlayerProfiles.Read.Missing,
-                                is PlayerProfiles.Read.Valid,
-                                -> {
-                                    encodeAndWrite(player, container, record)
-                                }
-
-                                PlayerProfiles.Read.Unavailable -> {
-                                    PlayerProfiles.Write.UNAVAILABLE
-                                }
-
-                                PlayerProfiles.Read.Corrupt,
-                                PlayerProfiles.Read.Quarantined,
-                                -> {
-                                    PlayerProfiles.Write.CORRUPT
-                                }
-
-                                PlayerProfiles.Read.Unsupported -> {
-                                    PlayerProfiles.Write.UNSUPPORTED
-                                }
-                            }
-                        }
-                    }
-                }
+        ): PlayerProfiles.Write {
+            return try {
+                val player = server.getPlayer(playerId) ?: return PlayerProfiles.Write.UNAVAILABLE
+                val container = player.persistentDataContainer
+                findWriteRefusal(container) ?: encodeAndWrite(player, container, record)
             } catch (failure: RuntimeException) {
                 diagnostics.report("write player profiles", playerId, failure)
                 PlayerProfiles.Write.UNAVAILABLE
+            }
+        }
+
+        private fun findWriteRefusal(container: PersistentDataContainer): PlayerProfiles.Write? =
+            when (readQuarantineMarker(container)) {
+                MarkerRead.Quarantined, MarkerRead.Corrupt -> PlayerProfiles.Write.CORRUPT
+                MarkerRead.Unsupported -> PlayerProfiles.Write.UNSUPPORTED
+                MarkerRead.Missing -> findRecordRefusal(readProfileRecord(container))
+            }
+
+        private fun findRecordRefusal(current: PlayerProfiles.Read): PlayerProfiles.Write? =
+            when (current) {
+                PlayerProfiles.Read.Missing, is PlayerProfiles.Read.Valid -> null
+                PlayerProfiles.Read.Unavailable -> PlayerProfiles.Write.UNAVAILABLE
+                PlayerProfiles.Read.Corrupt, PlayerProfiles.Read.Quarantined -> PlayerProfiles.Write.CORRUPT
+                PlayerProfiles.Read.Unsupported -> PlayerProfiles.Write.UNSUPPORTED
             }
 
         @Suppress("TooGenericExceptionCaught")
@@ -379,13 +345,25 @@ internal class PaperPlayerProfiles
                 }
             }
 
-        private companion object {
-            const val QUARANTINE_MAGIC = 0x53435152
-            const val QUARANTINE_VERSION = 1
-            const val MARKER_BYTES = Int.SIZE_BYTES * 2
-            val QUARANTINE_MARKER = encodeQuarantineMarker()
+        companion object {
+            @JvmStatic
+            fun create(
+                plugin: JavaPlugin,
+                server: Server,
+            ): PaperPlayerProfiles =
+                PaperPlayerProfiles(
+                    server,
+                    PlayerFiles { server.levelDirectory },
+                    Keys(NamespacedKey(plugin, "player_profiles"), NamespacedKey(plugin, "profiles_quarantine")),
+                    PlayerStorageDiagnostics { plugin.logger },
+                )
 
-            fun encodeQuarantineMarker(): ByteArray {
+            private const val QUARANTINE_MAGIC = 0x53435152
+            private const val QUARANTINE_VERSION = 1
+            private const val MARKER_BYTES = Int.SIZE_BYTES * 2
+            private val QUARANTINE_MARKER = encodeQuarantineMarker()
+
+            private fun encodeQuarantineMarker(): ByteArray {
                 val output = ByteArrayOutputStream()
                 DataOutputStream(output).use { data ->
                     data.writeInt(QUARANTINE_MAGIC)

@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles
+package ru.h1karo.sharecontrol.paper.event.profiles.transition
 
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import ru.h1karo.sharecontrol.core.profiles.inventory.EffectSnapshot
 import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.hasTemporaryProfileSlots
 
 internal class LiveProfile(
     private val player: Player,

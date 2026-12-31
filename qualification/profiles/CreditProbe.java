@@ -21,6 +21,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileState;
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData;
 import ru.h1karo.sharecontrol.paper.blocks.*;
 import ru.h1karo.sharecontrol.paper.event.profiles.*;
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 
 public final class CreditProbe extends JavaPlugin {
@@ -298,7 +299,7 @@ public final class CreditProbe extends JavaPlugin {
                 case "getLevelDirectory" -> Bukkit.getServer().getLevelDirectory();
                 default -> throw new AssertionError(m);
             });
-        var coordinator = new ProfileCoordinator(new PaperPlayerProfiles(sc,server),getLogger());
+        var coordinator = new ProfileCoordinator(PaperPlayerProfiles.create(sc,server),getLogger());
         coordinator.join(player);
         check(coordinator.state(owner).getPendingOrQuarantined() && data.has(marker),"Spectator quarantined");
         byte[] bytes=data.get(key,PersistentDataType.BYTE_ARRAY);
