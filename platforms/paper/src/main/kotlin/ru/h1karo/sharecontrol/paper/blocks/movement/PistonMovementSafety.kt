@@ -20,57 +20,89 @@ internal class PistonMovementSafety(
     private val batches: BlockMarkBatches,
     private val pending: PendingBlockLookup,
 ) {
-    fun safeMovement(
+    enum class Decision {
+        ALLOW,
+        DENY,
+    }
+
+    fun evaluateMovement(
         blocks: List<Block>,
         affected: Set<Block>,
         base: Block,
         marked: Boolean,
-    ): Boolean {
-        if (marked && blocks.any { !verifiedPayload(it) }) {
-            return false
-        }
-
-        // A disappearing support can drop a torch and a new solid neighbor can break a cactus.
-        // Neither the attachment nor the cactus needs to appear in the event list.
-        return affected.all { it == base || safeNeighbors(it, affected, marked) }
+    ): Decision {
+        val unsupported = marked && blocks.any { !verifiedPayload(it) }
+        return if (unsupported) Decision.DENY else evaluateSupports(affected, base, marked)
     }
 
-    fun safeNeighbors(
+    private fun evaluateSupports(
+        affected: Set<Block>,
+        base: Block,
+        marked: Boolean,
+    ): Decision {
+        // A disappearing support can drop a torch and a new solid neighbor can break a cactus.
+        // Neither the attachment nor the cactus needs to appear in the event list.
+        for (source in affected) {
+            if (source == base) {
+                continue
+            }
+
+            val decision = evaluateNeighbors(source, affected, marked)
+            if (decision == Decision.DENY) {
+                return decision
+            }
+        }
+
+        return Decision.ALLOW
+    }
+
+    fun evaluateNeighbors(
         source: Block,
         affected: Set<Block>,
         marked: Boolean,
-    ): Boolean {
+    ): Decision {
         val world = source.world
-        return faces.all { face ->
+        for (face in faces) {
             val x = source.x + face.modX
             val y = source.y + face.modY
             val z = source.z + face.modZ
-            when {
-                y !in world.minHeight until world.maxHeight -> true
-                !world.isBlockChunkLoaded(x, z) -> false
-                else -> safeNeighbor(world.getBlockAt(x, y, z), face, affected, marked)
+            if (y !in world.minHeight until world.maxHeight) {
+                continue
+            }
+
+            val decision =
+                if (world.isBlockChunkLoaded(x, z)) {
+                    evaluateNeighbor(world.getBlockAt(x, y, z), face, affected, marked)
+                } else {
+                    Decision.DENY
+                }
+            if (decision == Decision.DENY) {
+                return decision
             }
         }
+
+        return Decision.ALLOW
     }
 
-    private fun safeNeighbor(
+    private fun evaluateNeighbor(
         neighbor: Block,
         face: BlockFace,
         affected: Set<Block>,
         marked: Boolean,
-    ): Boolean =
+    ): Decision =
         when {
-            neighbor in affected || neighbor.type.isAir || neighbor.type in actuators -> true
-            stableNeighbor(neighbor) || supportedElsewhere(neighbor, face) -> true
-            marked || pending.contains(neighbor.position()) || neighbor.blockData.hasMultiplePositions() -> false
-            else -> unmarked(neighbor)
+            neighbor in affected || neighbor.type.isAir || neighbor.type in actuators -> Decision.ALLOW
+            stableNeighbor(neighbor) || supportedElsewhere(neighbor, face) -> Decision.ALLOW
+            marked || pending.contains(neighbor.position()) -> Decision.DENY
+            neighbor.blockData.hasMultiplePositions() -> Decision.DENY
+            else -> readAttachment(neighbor)
         }
 
     // Even an ordinary support must not break a protected or unreadable attachment.
-    private fun unmarked(neighbor: Block): Boolean {
+    private fun readAttachment(neighbor: Block): Decision {
         val position = neighbor.position()
-        val read = batches.readBatch(listOf(position)) as? BlockMarkBatchReadResult.Available ?: return false
-        return read.snapshot.marks.getValue(position) == null
+        val read = batches.readBatch(listOf(position)) as? BlockMarkBatchReadResult.Available ?: return Decision.DENY
+        return if (read.snapshot.marks.getValue(position) == null) Decision.ALLOW else Decision.DENY
     }
 
     private fun supportedElsewhere(

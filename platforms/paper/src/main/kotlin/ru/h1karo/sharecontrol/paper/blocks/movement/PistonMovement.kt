@@ -14,6 +14,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.marks.hasMultiplePositions
+import ru.h1karo.sharecontrol.paper.blocks.movement.PistonMovementSafety.Decision
 import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementIntent
 import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementJournal
 import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
@@ -67,7 +68,8 @@ internal class PistonMovement(
             return
         }
 
-        if (intent == null || plan(event, blocks) != intent) {
+        val current = if (intent == null) null else plan(event, blocks)
+        if (intent == null || current != intent) {
             event.isCancelled = true
             return
         }
@@ -117,7 +119,8 @@ internal class PistonMovement(
             // The server can recompute connections, remove water or start a fall during animation.
             val marks = read.snapshot.marks
             val marked = marks.values.any { it != null }
-            if (!supports.safeMovement(blocks, affected, base, marked)) {
+            val decision = supports.evaluateMovement(blocks, affected, base, marked)
+            if (decision == Decision.DENY) {
                 return null
             }
 
@@ -130,10 +133,10 @@ internal class PistonMovement(
         }
 
     // A sticky head can disappear without a retract event. Check its supports before physics.
-    fun safeHead(
+    fun evaluateHead(
         base: Block,
         head: Block,
-    ): Boolean = supports.safeNeighbors(head, setOf(base, head), marked = false)
+    ): Decision = supports.evaluateNeighbors(head, setOf(base, head), marked = false)
 
     private fun collectTransfers(
         event: BlockPistonEvent,

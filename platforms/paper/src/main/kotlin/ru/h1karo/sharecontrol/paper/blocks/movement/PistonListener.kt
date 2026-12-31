@@ -21,6 +21,7 @@ import ru.h1karo.sharecontrol.paper.blocks.changes.BlockActionDeniedException
 import ru.h1karo.sharecontrol.paper.blocks.changes.BlockEventVeto
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.effects.BlockEffectOriginReader
+import ru.h1karo.sharecontrol.paper.blocks.movement.PistonMovementSafety.Decision
 import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
 import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
 import ru.h1karo.sharecontrol.paper.blocks.position.position
@@ -38,7 +39,8 @@ internal class PistonListener(
     fun onPistonPhysics(event: BlockPhysicsEvent) {
         val piston = extendedStickyPiston(event) ?: return
         veto.apply(event) {
-            if (!permitsPistonPhysics(event.block, piston)) {
+            val decision = evaluatePistonPhysics(event.block, piston)
+            if (decision == Decision.DENY) {
                 throw BlockActionDeniedException()
             }
         }
@@ -48,14 +50,14 @@ internal class PistonListener(
     fun finishPistonPhysicsDispatch(event: BlockPhysicsEvent) {
         val piston = extendedStickyPiston(event) ?: return
         // A later listener can attach a protected block after the initial physics decision.
-        val allowed = !event.isCancelled && permitsPistonPhysics(event.block, piston)
+        val decision = if (event.isCancelled) Decision.DENY else evaluatePistonPhysics(event.block, piston)
         val accepted =
             veto.finish(event) {
-                if (!allowed) {
+                if (decision == Decision.DENY) {
                     throw BlockActionDeniedException()
                 }
             }
-        if (accepted && !allowed) {
+        if (accepted && decision == Decision.DENY) {
             event.isCancelled = true
         }
     }
@@ -68,20 +70,31 @@ internal class PistonListener(
         return (event.changedBlockData as? Piston)?.takeIf { piston -> piston.isExtended }
     }
 
-    private fun permitsPistonPhysics(
+    private fun evaluatePistonPhysics(
         block: Block,
         piston: Piston,
-    ): Boolean {
+    ): Decision {
         // Paper can retract a sticky base and head without a retract event if it cannot pull.
         // The neighbor update runs before that choice and can guard both of those positions.
         val head = block.getRelative(piston.facing)
-        if (movement.extending(base = block, head = head) && head.type == Material.MOVING_PISTON) {
-            return true
-        }
+        return when {
+            movement.extending(base = block, head = head) && head.type == Material.MOVING_PISTON -> {
+                Decision.ALLOW
+            }
 
-        val sameChunk = chunkPosition(block.position()) == chunkPosition(head.position())
-        val allowed = sameChunk && !BlockEffectGuard.shouldCancel(origins.readWithinHeight(listOf(block, head)))
-        return allowed && movement.safeHead(base = block, head = head)
+            chunkPosition(block.position()) != chunkPosition(head.position()) -> {
+                Decision.DENY
+            }
+
+            else -> {
+                val marks = origins.readWithinHeight(listOf(block, head))
+                if (BlockEffectGuard.shouldCancel(marks)) {
+                    Decision.DENY
+                } else {
+                    movement.evaluateHead(base = block, head = head)
+                }
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.LOWEST)

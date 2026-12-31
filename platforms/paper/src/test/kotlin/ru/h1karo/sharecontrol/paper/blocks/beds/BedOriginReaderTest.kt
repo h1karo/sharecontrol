@@ -9,8 +9,6 @@ import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.type.Bed
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
@@ -43,14 +41,36 @@ internal class BedOriginReaderTest {
             occupied = part.position()
             assertEquals(BedOriginReader.Result.Unmarked, reader.inspect(foot))
             val before = reads
-            assertFalse(reader.mayAffectUnmarkedBed(foot))
-            assertFalse(reader.mayAffectUnmarkedBed(head))
+            assertEquals(BedOriginReader.Access.DENIED, reader.evaluateUnmarkedAccess(foot))
+            assertEquals(BedOriginReader.Access.DENIED, reader.evaluateUnmarkedAccess(head))
             assertEquals(before, reads)
         }
 
         occupied = null
-        assertTrue(reader.mayAffectUnmarkedBed(foot))
-        assertTrue(reader.mayAffectUnmarkedBed(head))
+        assertEquals(BedOriginReader.Access.ALLOWED, reader.evaluateUnmarkedAccess(foot))
+        assertEquals(BedOriginReader.Access.ALLOWED, reader.evaluateUnmarkedAccess(head))
+    }
+
+    @Test
+    fun accessChecksTheClickedHalfFirstAndReadsOnlyAfterBothAreFree() {
+        var occupied: BlockPosition? = head.position()
+        val checked = mutableListOf<BlockPosition>()
+        val pending =
+            PendingBlockLookup {
+                assertEquals(0, reads)
+                checked += it
+                it == occupied
+            }
+        val reader = BedOriginReader(batches, pending)
+
+        assertEquals(BedOriginReader.Access.DENIED, reader.evaluateUnmarkedAccess(head))
+        assertEquals(listOf(head.position()), checked)
+        assertEquals(0, reads)
+
+        occupied = null
+        assertEquals(BedOriginReader.Access.ALLOWED, reader.evaluateUnmarkedAccess(foot))
+        assertEquals(listOf(head.position(), foot.position(), head.position()), checked)
+        assertEquals(1, reads)
     }
 
     private fun half(
