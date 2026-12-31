@@ -19,10 +19,9 @@ import ru.h1karo.sharecontrol.core.blocks.marks.*;
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.*;
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.*;
 import ru.h1karo.sharecontrol.paper.blocks.BlockOriginLifecycle;
-import ru.h1karo.sharecontrol.paper.blocks.MovementCodec;
-import ru.h1karo.sharecontrol.paper.blocks.MovementIntent;
-import ru.h1karo.sharecontrol.paper.blocks.MovementJournal;
-import ru.h1karo.sharecontrol.paper.blocks.MovementState;
+import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementCodec;
+import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementIntent;
+import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementJournal;
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges;
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup;
 import ru.h1karo.sharecontrol.paper.blocks.changes.ReservationException;
@@ -35,7 +34,7 @@ final class BlockStorageProbe {
         var modules = plugin.getClass().getDeclaredMethod("pluginModules");
         modules.setAccessible(true);
         var injector = Guice.createInjector((List<com.google.inject.Module>) modules.invoke(plugin));
-        injector.getInstance(ru.h1karo.sharecontrol.command.RootCommand.class);
+        injector.getInstance(ru.h1karo.sharecontrol.paper.command.PaperCommands.class);
         return injector;
     }
 
@@ -54,8 +53,11 @@ final class BlockStorageProbe {
         byte[] damaged = {0, 3, 5};
         require(!data.has(key) && left.isEmpty() && right.isEmpty(), "unused probe positions");
         var first = assemble(plugin);
+        InspectProbe.checkCommands(plugin, first);
         exerciseMarks(first, left, right);
         exerciseJournal(plugin, left);
+        failedConfirmation(plugin, left, false);
+        failedConfirmation(plugin, left, true);
         data.set(key, PersistentDataType.BYTE_ARRAY, damaged);
         try {
             for (int attempt = 0; attempt < 3; attempt++) {
@@ -150,10 +152,10 @@ final class BlockStorageProbe {
         var data = block.getChunk().getPersistentDataContainer();
         var position = BlockPositionsKt.position(block);
         var neighbor = BlockPositionsKt.position(block.getRelative(0, -1, 0));
-        var before = new MovementState("minecraft:stone", null);
+        var before = new MovementIntent.State("minecraft:stone", null);
         var owner = new BlockAttribution(UUID.randomUUID());
         var mark = new BlockMark("air", owner, UUID.randomUUID());
-        var after = new MovementState("minecraft:air", mark);
+        var after = new MovementIntent.State("minecraft:air", mark);
         var intent = new MovementIntent(Map.of(position, before), Map.of(position, after));
         var key = new NamespacedKey(plugin, "movement_changed_probe");
         var type = PersistentDataType.BYTE_ARRAY;
@@ -166,7 +168,12 @@ final class BlockStorageProbe {
             var journal = activeJournal(plugin, position);
             require(!pending.contains(neighbor), "journal does not cover neighbor");
             expectConflict(pending, block);
-            require(!journal.begin(block.getChunk(), intent), "journal sees its own reservation");
+            try {
+                journal.begin(block.getChunk(), intent);
+                throw new AssertionError("journal accepted an overlapping reservation");
+            } catch (MovementJournal.BeginFailure.Conflict expected) {
+                require(!pending.contains(neighbor), "conflict does not quarantine the chunk");
+            }
             data.set(key, type, changed);
             journal.retry(new com.destroystokyo.paper.event.server.ServerTickEndEvent(20, 1, 1));
             require(Arrays.equals(changed, data.get(key, type)) && pending.contains(neighbor) &&
@@ -185,6 +192,104 @@ final class BlockStorageProbe {
         } finally {
             lifecycle.stop();
             data.remove(key);
+        }
+    }
+
+    // Forward to the real chunk store. Fail after set or return different bytes on the confirming read.
+    private static void failedConfirmation(JavaPlugin plugin, Block block, boolean throwAfterSet) throws Exception {
+        var injector = assemble(plugin);
+        var journal = injector.getInstance(MovementJournal.class);
+        var chunk = block.getChunk();
+        var data = chunk.getPersistentDataContainer();
+        var position = BlockPositionsKt.position(block);
+        var neighbor = BlockPositionsKt.position(block.getRelative(0, -1, 0));
+        var state = new MovementIntent.State("minecraft:air", null);
+        var intent = new MovementIntent(Map.of(position, state), Map.of(position, state));
+        var injected = new IllegalStateException("probe after movement write");
+        var key = new java.util.concurrent.atomic.AtomicReference<NamespacedKey>();
+        var store = org.bukkit.persistence.PersistentDataContainer.class;
+        var fault = java.lang.reflect.Proxy.newProxyInstance(store.getClassLoader(), new Class<?>[]{store},
+            (proxy, method, args) -> {
+                if (method.getName().equals("get")) return new byte[]{1};
+                var result = method.invoke(data, args);
+                if (method.getName().equals("set")) {
+                    key.set((NamespacedKey) args[0]);
+                    if (throwAfterSet) throw injected;
+                }
+                return result;
+            });
+        var type = org.bukkit.Chunk.class;
+        var input = (org.bukkit.Chunk) java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(),
+            new Class<?>[]{type}, (proxy, method, args) ->
+                method.getName().equals("getPersistentDataContainer") ? fault : method.invoke(chunk, args));
+        journal.start();
+        try {
+            try {
+                journal.begin(input, intent);
+                throw new AssertionError("unconfirmed write authorized movement");
+            } catch (MovementJournal.BeginFailure.Unconfirmed expected) {
+                require(!throwAfterSet, "unexpected readback failure");
+            } catch (MovementJournal.BeginFailure.Storage failure) {
+                require(throwAfterSet && failure.getCause() == injected, "storage cause survives");
+            }
+            require(journal.contains(position) && journal.contains(neighbor) == throwAfterSet,
+                "unconfirmed entry guards its positions, storage exception guards chunk");
+            require(Arrays.equals(MovementCodec.INSTANCE.encode(intent), data.get(key.get(), PersistentDataType.BYTE_ARRAY)),
+                "failed confirmation retains the actual bytes");
+            journal.stop();
+            require(!journal.contains(position), "stop releases live guard");
+            journal.start();
+            require(journal.contains(position) && !journal.contains(neighbor), "reload reads the retained entry");
+            journal.retry(new com.destroystokyo.paper.event.server.ServerTickEndEvent(60, 1, 1));
+            require(!data.has(key.get()) && !journal.contains(position), "confirmed cancellation retires after restart");
+            key.set(null);
+            checkPistonCancellation(plugin, injector, block, input, key);
+            plugin.getLogger().info("BLOCK PASS journal confirmation throwAfterSet=" + throwAfterSet);
+        } finally {
+            journal.stop();
+            if (key.get() != null) data.remove(key.get());
+        }
+    }
+
+    // Drive both piston phases against the same faulty store without moving a real actuator.
+    private static void checkPistonCancellation(JavaPlugin plugin, Injector injector, Block corner,
+            org.bukkit.Chunk input, java.util.concurrent.atomic.AtomicReference<NamespacedKey> key) throws Exception {
+        var policy = new ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader().read(
+            java.nio.file.Files.readString(plugin.getDataFolder().toPath().resolve("config.yml")));
+        var movement = new ru.h1karo.sharecontrol.paper.blocks.movement.PistonMovement(
+            injector.getInstance(BlockMarkBatches.class), injector.getInstance(PendingBlockChanges.class),
+            injector.getInstance(MovementJournal.class), () -> policy, plugin.getLogger());
+        var base = corner.getRelative(-10, -1, 6);
+        var east = org.bukkit.block.BlockFace.EAST;
+        var source = base.getRelative(east);
+        var target = source.getRelative(east);
+        require(base.isEmpty() && source.isEmpty() && target.isEmpty(), "unused piston lane");
+        var data = (org.bukkit.block.data.type.Piston) org.bukkit.Material.PISTON.createBlockData();
+        data.setFacing(east);
+        var block = (Block) java.lang.reflect.Proxy.newProxyInstance(Block.class.getClassLoader(),
+            new Class<?>[]{Block.class}, (proxy, method, args) -> {
+                if (method.getName().equals("getChunk")) return input;
+                if (method.getName().equals("equals") && args[0] == proxy) return true;
+                return method.invoke(base, args);
+            });
+        var marks = injector.getInstance(BlockMarks.class);
+        var position = BlockPositionsKt.position(source);
+        base.setBlockData(data, false);
+        source.setType(org.bukkit.Material.STONE, false);
+        try {
+            marks.recordPlacement(position, "stone", new BlockAttribution(UUID.randomUUID()), BlockMarks.Expected.Absent.INSTANCE);
+            var prior = (BlockMarkReadResult.Marked) marks.read(position, "stone");
+            var event = new org.bukkit.event.block.BlockPistonExtendEvent(block, List.of(source), east);
+            movement.capture(event, event.getBlocks());
+            require(!event.isCancelled() && key.get() == null, "capture admits marked piston without writing");
+            movement.finish(event, event.getBlocks());
+            require(event.isCancelled() && key.get() != null && prior.equals(marks.read(position, "stone"))
+                && target.isEmpty(), "failed final write vetoes piston without moving the mark");
+            injector.getInstance(MovementJournal.class).stop();
+            marks.clearBlockMark(position, prior.getMark());
+        } finally {
+            source.setType(org.bukkit.Material.AIR, false);
+            base.setType(org.bukkit.Material.AIR, false);
         }
     }
 

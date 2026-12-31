@@ -192,7 +192,8 @@ internal class BlockMiningListener(
             }
         }
 
-        if (!beds.mayAffectUnmarkedBed(block)) {
+        val access = beds.evaluateUnmarkedAccess(block)
+        if (access == BedOriginReader.Access.DENIED) {
             event.isCancelled = true
         }
     }

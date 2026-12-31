@@ -11,8 +11,9 @@ import com.google.inject.multibindings.MapBinder
 import com.google.inject.name.Named
 import org.bukkit.Server
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.paper.command.CommandAssemblyLifecycle
-import ru.h1karo.sharecontrol.paper.command.PaperCommandRegistrationLifecycle
+import ru.h1karo.sharecontrol.paper.command.PaperBranch
+import ru.h1karo.sharecontrol.paper.command.registration.CommandAssemblyLifecycle
+import ru.h1karo.sharecontrol.paper.command.registration.PaperCommandRegistrationLifecycle
 import ru.h1karo.sharecontrol.paper.updates.PaperBuildCompatibility
 import ru.h1karo.sharecontrol.paper.updates.PaperUpdateEnvironment
 import ru.h1karo.sharecontrol.paper.updates.PaperUpdatePlatform
@@ -28,6 +29,7 @@ internal class PaperModule(
 ) : AbstractModule() {
     override fun configure() {
         bind(JavaPlugin::class.java).toProvider(plugin)
+        MapBinder.newMapBinder(binder(), String::class.java, PaperBranch::class.java)
         binder().bindLifecycle(StartupStage.ASSEMBLE, CommandAssemblyLifecycle::class.java)
         binder().bindLifecycle(StartupStage.EXPOSE, PaperCommandRegistrationLifecycle::class.java)
         bind(UpdatePlatform::class.java).to(PaperUpdatePlatform::class.java)
@@ -42,6 +44,10 @@ internal class PaperModule(
 
     @Provides
     fun provideServer(plugin: JavaPlugin): Server = plugin.server
+
+    @Provides
+    @Named("sharecontrol.commands")
+    fun provideCommandLogger(plugin: JavaPlugin): Logger = plugin.logger
 
     @Provides
     @Named("sharecontrol.updates")
