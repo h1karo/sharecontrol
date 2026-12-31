@@ -258,7 +258,11 @@ public final class TransferProbe extends JavaPlugin implements Listener {
     private void nested() {
         fill();
         builder.addAttachment(this, "sharecontrol.creative.drop", !phase.equals("nestedclose"));
-        world.setGameRule(GameRule.KEEP_INVENTORY, false);
+        if (!world.setGameRule(GameRules.KEEP_INVENTORY, false)
+            || !Boolean.FALSE.equals(world.getGameRuleValue(GameRules.KEEP_INVENTORY))) {
+            throw new IllegalStateException("Could not disable inventory retention");
+        }
+
         work = MenuType.CRAFTING.builder().location(location).checkReachable(false).build(builder);
         work.open();
         check(builder.getOpenInventory() == work, "workbench opened");

@@ -3,39 +3,18 @@ set -Eeuo pipefail
 umask 077
 
 fail() { printf 'BLOCK RUN FAIL %s\n' "$*" >&2; exit 1; }
-verify() {
-    local file="$1" digest="$2" actual
-    [[ -f "$file" && ! -L "$file" ]] || fail "missing regular file $file"
-    actual=$(sha256sum -- "$file" | awk '{print $1}')
-    [[ "$actual" == "$digest" ]] || fail "SHA-256 mismatch for $file"
-}
-
-: "${CANDIDATE:?absolute candidate JAR required}"
-: "${ACTOR:?approved local test actor executable required}"
-: "${EULA:?accepted test EULA file required}"
-[[ "$CANDIDATE" == /* && -x "$ACTOR" ]] || fail "invalid candidate or actor"
-[[ -f "$EULA" ]] && grep -Fxq 'eula=true' < <(tr -d '\r' <"$EULA") || fail "accepted test EULA missing"
 source "$(dirname "$0")/../environment.sh"
+require_actor
 readonly paper_sha=$PAPER_SHA256
-readonly candidate_sha=$(sha256sum -- "$CANDIDATE" | awk '{print $1}')
-verify /paper-dist/paper.jar "$paper_sha"
-version=$(timeout 10s java --version 2>&1)
+version=$(timeout --signal=KILL 10s java --version 2>&1)
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 root="/work/blocks/run-$(date +%s%N)-$$"
 [[ ! -e "$root" && ! -L "$root" ]] || fail "run directory already exists"
 mkdir -p -- /work/blocks
 mkdir -- "$root" "$root/server" "$root/classes" "$root/logs"
 server="$root/server"
-cp -R --no-preserve=ownership /paper-dist/. "$server/"
-chmod -R u+rwX "$server"
-verify "$server/paper.jar" "$paper_sha"
-for path in plugins world server.properties eula.txt; do
-    [[ ! -e "$server/$path" ]] || fail "unexpected state in distribution: $path"
-done
-mkdir -- "$server/plugins" "$server/plugins/ShareControl"
-cp -- "$CANDIDATE" "$server/plugins/ShareControl.jar"
-verify "$server/plugins/ShareControl.jar" "$candidate_sha"
-tr -d '\r' <"$EULA" >"$server/eula.txt"
+prepare_server "$server" full
+mkdir -- "$server/plugins/ShareControl"
 cat >"$server/server.properties" <<'EOF'
 server-ip=127.0.0.1
 server-port=31141
@@ -62,42 +41,18 @@ offline_uuid() {
 }
 printf '[{"uuid":"%s","name":"PlanEight"},{"uuid":"%s","name":"ObserverNine"}]\n' \
     "$(offline_uuid PlanEight)" "$(offline_uuid ObserverNine)" >"$server/whitelist.json"
-shopt -s globstar nullglob
-classpath=
-for lib in "$server"/libraries/**/*.jar; do
-    [[ -f "$lib" ]] || continue
-    classpath="${classpath:+$classpath:}$lib"
-done
-[[ -n "$classpath" ]] || fail "Paper libraries missing"
+classpath=$(paper_libraries "$server")
 javac -proc:none -classpath "$CANDIDATE:$classpath" -d "$root/classes" \
-    "$script_dir/QualificationBlocks.java" "$script_dir/InspectProbe.java" "$script_dir/BlockStorageProbe.java"
+    "$script_dir/QualificationBlocks.java" "$script_dir/BlockFixture.java" \
+    "$script_dir/MiningScenario.java" "$script_dir/PistonScenario.java" \
+    "$script_dir/ExplosionScenario.java" "$script_dir/BlockMeasurements.java" \
+    "$script_dir/InspectProbe.java" "$script_dir/BlockStorageProbe.java"
 jar --create --file "$server/plugins/QualificationBlocks.jar" \
     -C "$root/classes" . -C "$script_dir" plugin.yml
 printf 'Candidate SHA-256 %s\nPaper SHA-256 %s\n%s\n' "$candidate_sha" "$paper_sha" "$version" \
     >"$root/logs/environment.txt"
 
-server_pid=
-actor_one=
-actor_two=
-stop_owned() {
-    local pid="$1"
-    if [[ -n "$pid" ]]; then
-        kill "$pid" 2>/dev/null || true
-        wait "$pid" 2>/dev/null || true
-    fi
-}
-cleanup() {
-    local status=$?
-    trap - EXIT INT TERM
-    stop_owned "$actor_one"
-    stop_owned "$actor_two"
-    stop_owned "$server_pid"
-    printf 'Block qualification workspace %s\n' "$root"
-    exit "$status"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+workspace_label="Block qualification workspace $root"
 
 config() {
     local policy="$1"
@@ -119,34 +74,18 @@ EOF
 }
 
 stage() {
-    local phase="$1" log="$root/logs/$1.log" ready=0 status=0
+    local phase="$1" log="$root/logs/$1.log" status=0
     printf '%s\n' "$phase" >"$server/phase"
     verify "$CANDIDATE" "$candidate_sha"
     if [[ "$phase" != baseline ]]; then
         verify "$server/plugins/ShareControl.jar" "$candidate_sha"
     fi
-    (
-        cd "$server"
-        exec timeout --signal=TERM --kill-after=10s 420s java -XX:ActiveProcessorCount=2 -Xmx1G \
-            -Dterminal.jline=false -jar paper.jar --nogui
-    ) </dev/null >"$log" 2>&1 &
-    server_pid=$!
-    for ((attempt=0;attempt<180;attempt++)); do
-        if grep -Fq 'Done (' "$log"; then ready=1; break; fi
-        if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
-        sleep 1
-    done
-    (( ready == 1 )) || fail "$phase did not start, see $log"
-    timeout --signal=TERM --kill-after=5s 330s "$ACTOR" 31141 PlanEight \
-        </dev/null >"$root/logs/$phase-actor-one.log" 2>&1 &
-    actor_one=$!
-    timeout --signal=TERM --kill-after=5s 330s "$ACTOR" 31141 ObserverNine \
-        </dev/null >"$root/logs/$phase-actor-two.log" 2>&1 &
-    actor_two=$!
-    wait "$server_pid" || status=$?
-    server_pid=
-    stop_owned "$actor_one"; actor_one=
-    stop_owned "$actor_two"; actor_two=
+    start_server "$server" "$log" 420s 10s -XX:ActiveProcessorCount=2 -Xmx1G -Dterminal.jline=false </dev/null
+    await_marker "$log" 'Done (' 180
+    start_actor 31141 PlanEight 330s "$root/logs/$phase-actor-one.log"
+    start_actor 31141 ObserverNine 330s "$root/logs/$phase-actor-two.log"
+    wait_server || status=$?
+    stop_actors
     (( status == 0 )) || fail "$phase exited with $status, see $log"
     ! grep -Fq 'BLOCK QUALIFICATION FAIL' "$log" || fail "$phase assertion failed, see $log"
     grep -Fq "BLOCK COMPLETE $phase" "$log" || fail "$phase completion marker missing, see $log"

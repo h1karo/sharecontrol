@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { paperSignals, supervisePaper } from './paper-process.mjs';
 import { getPaperJar } from './paper-server.mjs';
 import { javaRuntimeFeature } from './java-runtime-version.mjs';
 
@@ -36,7 +40,7 @@ test('Java runtime validation matches Runtime.Version.parse', async t => {
         '25.2147483648', '25+2147483648', '25+', '25+00', '25-ea+-LTS',
         '25-a.b', '25\n',
     ];
-    const javaVersion = spawnSync('java', ['-version'], { encoding: 'utf8', windowsHide: true });
+    const javaVersion = spawnSync('java', ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 10_000, killSignal: 'SIGKILL' });
     const output = `${javaVersion.stdout ?? ''}${javaVersion.stderr ?? ''}`;
     const feature = Number(output.match(/version "(\d+)/i)?.[1]);
     if (javaVersion.error || javaVersion.status !== 0 || !Number.isInteger(feature) || feature < 11) {
@@ -216,4 +220,74 @@ test('a caller-provided Paper JAR must match the stable build digest', async t =
 
     await writeFile(cachedJar, 'server-build-16');
     await assert.rejects(getPaperJar(minecraft, destination, { cachedJar, request }), /SHA-256 mismatch/);
+});
+
+function fixtureServer(script, timeoutMs = 5000) {
+    const child = spawn(process.execPath, ['-e', script], { windowsHide: true });
+    const signals = paperSignals('3.0.0', { minecraft: '26.3', id: 273 }, '25.0.5.1+2-LTS');
+    return { child, result: supervisePaper(child, signals, timeoutMs) };
+}
+
+test('requests stop after startup and waits for disable and a clean exit', async () => {
+    const { child, result } = fixtureServer(`
+        console.log('[bootstrap] Running Java 25 (Temurin 25.0.5.1+2-LTS; test)');
+        console.log('[bootstrap] Loading Paper 26.3-273-stable (test) for Minecraft 26.3');
+        console.log('[ShareControl] Enabling ShareControl v3.0.0');
+        console.log('Done (1s)');
+        process.stdin.once('data', data => {
+            if (String(data) !== 'stop\\n') process.exit(2);
+            console.log('[ShareControl] Disabling ShareControl v3.0.0');
+            process.stdin.destroy();
+        });
+    `);
+    await result;
+    assert.equal(child.exitCode, 0);
+});
+
+test('rejects early exit and preserves the first server error', async () => {
+    const { child, result } = fixtureServer("console.error('ERROR enabling ShareControl'); process.exitCode = 7");
+    await assert.rejects(result, /ERROR enabling ShareControl/);
+    assert.equal(child.exitCode, 7);
+    await assert.rejects(fixtureServer('process.exit(0)').result, /incomplete/);
+});
+
+test('a stalled server is reaped before timeout is reported', async () => {
+    const { child, result } = fixtureServer('setInterval(() => {}, 1000)', 250);
+    await assert.rejects(result, /within 250 ms/);
+    assert.ok(child.signalCode !== null || child.exitCode !== null);
+});
+
+test('reports the first failure across server output, stdin and timeout, after close', async t => {
+    for (const first of ['server', 'stdin', 'timeout']) {
+        await t.test(first, async () => {
+            const child = new EventEmitter();
+            child.stdin = new PassThrough();
+            child.stdout = new PassThrough();
+            child.stderr = new PassThrough();
+            const killed = Promise.withResolvers();
+            child.kill = killed.resolve;
+            const signals = paperSignals('3.0.0', { minecraft: '26.3', id: 273 }, '25.0.5.1+2-LTS');
+            const result = supervisePaper(child, signals, 20);
+            const settled = result.then(() => 'resolved', () => 'rejected');
+            const serverFailure = () => child.stderr.write('ERROR enabling ShareControl\n');
+            const writeFailure = () => child.stdin.emit('error', new Error('stop write failed'));
+            if (first === 'stdin') {
+                writeFailure();
+            }
+
+            if (first !== 'timeout') {
+                serverFailure();
+                writeFailure();
+            }
+
+            assert.equal(await killed.promise, 'SIGKILL');
+            serverFailure();
+            child.stdout.end();
+            child.stderr.end();
+            assert.equal(await Promise.race([settled, setImmediate('pending')]), 'pending');
+            child.emit('close', null, 'SIGKILL');
+            const errors = { server: /ERROR enabling ShareControl/, stdin: /stop write failed/, timeout: /within 20 ms/ };
+            await assert.rejects(result, errors[first]);
+        });
+    }
 });
