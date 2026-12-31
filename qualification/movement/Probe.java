@@ -55,7 +55,10 @@ public final class Probe extends JavaPlugin implements Listener {
     private boolean pendingBlastSeen;
     private boolean rewardActive;
     private boolean rewardCancel;
+    private TNTPrimed rewardTnt;
+    private EntityExplodeEvent rewardEvent;
     private boolean rewardSeen;
+    private Block growthAddition;
     private int rewardX;
     private final Map<Integer,Integer> torchSpawns = new HashMap<>();
     private final Map<Integer,Integer> torchXp = new HashMap<>();
@@ -81,21 +84,7 @@ public final class Probe extends JavaPlugin implements Listener {
             try {
                 String phase = java.nio.file.Files.readString(java.nio.file.Path.of("phase")).trim();
                 if (phase.equals("first")) first();
-                else if (phase.equals("crash")) {
-                    piston(180,252,true);
-                    chain(180,252);
-                    power(180,252,true);
-                    later(15,() -> {
-                        check(journalCount(180,252)==1 && lane(182,252).getType()==Material.OBSIDIAN &&
-                            marked(lane(181,252),"stone"),"new interrupted movement before abrupt stop");
-                        check(Bukkit.dispatchCommand(Bukkit.getConsoleSender(),"minecraft:save-all flush"),"flush accepted");
-                        getLogger().info("PROBE COMPLETE crash " + checks);
-                        later(10,() -> {
-                            verifyDisposable();
-                            Runtime.getRuntime().halt(73);
-                        });
-                    });
-                }
+                else if (phase.equals("crash")) interruptMovement();
                 else if (phase.equals("restart")) { load(132,139); power(132,139,false); restart(); }
                 else throw new IllegalStateException("unknown phase " + phase);
             } catch (Exception ex) { throw new RuntimeException(ex); }
@@ -211,10 +200,51 @@ public final class Probe extends JavaPlugin implements Listener {
         lane(x+3,z).setType(Material.DIRT,false);
         mark(lane(x+1,z));
     }
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void addGrowthTarget(org.bukkit.event.world.StructureGrowEvent event) {
+        if (growthAddition != null) event.getBlocks().add(growthAddition.getState());
+    }
+
+    private void checkEffectBoundaries(Player player) {
+        load(708, 120);
+        Block ordinary = lane(708, 120), protectedBlock = lane(709, 120);
+        ordinary.setType(Material.DIRT, false);
+        protectedBlock.setType(Material.STONE, false);
+        mark(protectedBlock);
+        for (boolean late : new boolean[]{false, true}) {
+            var targets = new java.util.ArrayList<>(java.util.List.of(ordinary.getState()));
+            var growth = new org.bukkit.event.world.StructureGrowEvent(
+                ordinary.getLocation(), org.bukkit.TreeType.TREE, false, null, targets);
+            growthAddition = late ? protectedBlock : null;
+            Bukkit.getPluginManager().callEvent(growth);
+            growthAddition = null;
+            check(growth.isCancelled() == late && growth.getBlocks().size() == (late ? 2 : 1)
+                && marked(protectedBlock, "stone") && empty(ordinary), "growth final list late=" + late);
+        }
+
+        Creeper creeper = world.spawn(ordinary.getLocation(), Creeper.class, c -> c.setAI(false));
+        try {
+            for (int y : new int[]{world.getMinHeight() - 1, world.getMaxHeight()}) {
+                Block outside = at(ordinary.getX(), y, ordinary.getZ());
+                for (var source : java.util.List.<org.bukkit.entity.Entity>of(player, creeper)) {
+                    var blocks = new java.util.ArrayList<>(java.util.List.of(ordinary, outside));
+                    var event = new EntityExplodeEvent(source, ordinary.getLocation(), blocks, 1.0f,
+                        org.bukkit.ExplosionResult.DESTROY);
+                    Bukkit.getPluginManager().callEvent(event);
+                    check(event.isCancelled() == (source == creeper) && blocks.size() == 2,
+                        "height y=" + y + " selective=" + (source == creeper));
+                }
+            }
+        } finally {
+            creeper.remove();
+        }
+    }
+
     private void first() {
         // Require an actual nearby player with the bypass permission in one control.
         if (Bukkit.getOnlinePlayers().isEmpty()) { later(10,this::first); return; }
         var player = nearby(130);
+        checkEffectBoundaries(player);
         check(player.hasPermission("sharecontrol.bypass.protected-break"),"nearby bypass granted");
         piston(132,130,true); chain(132,130); power(132,130,true);
         later(20, () -> {
@@ -636,9 +666,11 @@ public final class Probe extends JavaPlugin implements Listener {
         observeBlast(e.blockList(),2);
     }
     @EventHandler(priority=EventPriority.LOWEST) public void blastEntities(EntityExplodeEvent e) {
-        if (rewardActive && e.getEntity() instanceof TNTPrimed &&
-            e.blockList().contains(at(rewardX-1,240,300)) && e.blockList().contains(at(rewardX+1,240,300))) {
-            rewardSeen=true;
+        if (isRewardExplosion(e)) {
+            rewardEvent = e;
+            rewardSeen = e.blockList().contains(at(rewardX-1,240,300)) && e.blockList().contains(at(rewardX+1,240,300));
+            getLogger().info("Reward LOWEST id=" + rewardTnt.getUniqueId() + " tick=" + Bukkit.getCurrentTick()
+                + " both=" + rewardSeen);
         }
         int source=e.getEntity() instanceof TNTPrimed ? 0 : e.getEntity() instanceof Creeper ? 1 : -1;
         observeBlast(e.blockList(),source);
@@ -654,13 +686,28 @@ public final class Probe extends JavaPlugin implements Listener {
         if (bedBlastActive) bedBlastCancelled=e.isCancelled() && !e.blockList().contains(at(bedBlastX,240,321));
     }
     @EventHandler(priority=EventPriority.HIGHEST) public void cancelEntities(EntityExplodeEvent e) {
-        if (rewardActive && e.getEntity() instanceof TNTPrimed) {
+        if (isRewardExplosion(e)) {
             e.setYield(1.0f);
             if (rewardCancel) e.setCancelled(true);
         }
         if(blast>=0) {
             addedLate=e.blockList().add(at(200+blast*24,240,210));
             if(cancelBlast) e.setCancelled(true);
+        }
+    }
+
+    private boolean isRewardExplosion(EntityExplodeEvent event) {
+        return rewardActive && rewardTnt != null && rewardTnt.getUniqueId().equals(event.getEntity().getUniqueId());
+    }
+
+    private void awaitReward(int elapsed, Runnable verify) {
+        if (rewardEvent != null) {
+            verify.run();
+        } else if (elapsed < 100) {
+            later(1, () -> awaitReward(elapsed + 1, verify));
+        } else {
+            throw new AssertionError("Missing LOWEST reward explosion after " + elapsed + " ticks, id="
+                + rewardTnt.getUniqueId() + " age=" + rewardTnt.getTicksLived() + " fuse=" + rewardTnt.getFuseTicks());
         }
     }
 
@@ -677,9 +724,12 @@ public final class Probe extends JavaPlugin implements Listener {
         Location center=new Location(world,x+0.5,y+0.5,z+0.5);
         rewardActive=true; rewardCancel=index==1; rewardSeen=false;
         rewardSpawns.clear(); rewardXp=0;
-        world.spawn(center,TNTPrimed.class,t -> { t.setGravity(false); t.setFuseTicks(1); t.setYield(4); });
-        later(5, () -> {
+        rewardEvent = null;
+        rewardTnt = world.spawn(center,TNTPrimed.class,t -> { t.setGravity(false); t.setFuseTicks(1); t.setYield(4); });
+        getLogger().info("Reward spawn id=" + rewardTnt.getUniqueId() + " tick=" + Bukkit.getCurrentTick());
+        later(5, () -> awaitReward(5, () -> {
             rewardActive=false;
+            check(rewardEvent.isCancelled() == rewardCancel, "TNT final cancellation=" + rewardCancel);
             check(rewardSeen,"TNT reward event includes both blocks cancel=" + rewardCancel);
             check(protectedBlock.getType()==Material.OAK_PLANKS && marked(protectedBlock,"oak_planks"),
                 "TNT preserves marked oak cancel=" + rewardCancel);
@@ -693,7 +743,7 @@ public final class Probe extends JavaPlugin implements Listener {
                 "TNT dirt drops, no protected items or XP cancel=" + rewardCancel +
                 " spawned=" + rewardSpawns + " xp=" + rewardXp + " live=" + liveDirt + "/" + liveOak + "/" + liveXp);
             doRewards(index+1);
-        });
+        }));
     }
     private void bedBlast() {
         int x=520+(restarting ? 32 : 0);
@@ -754,6 +804,22 @@ public final class Probe extends JavaPlugin implements Listener {
         }
     }
 
+    private void interruptMovement() {
+        piston(180,252,true);
+        chain(180,252);
+        power(180,252,true);
+        later(15,() -> {
+            check(journalCount(180,252)==1 && lane(182,252).getType()==Material.OBSIDIAN &&
+                marked(lane(181,252),"stone"),"new interrupted movement before abrupt stop");
+            check(Bukkit.dispatchCommand(Bukkit.getConsoleSender(),"minecraft:save-all flush"),"flush accepted");
+            getLogger().info("PROBE COMPLETE crash " + checks);
+            later(10,() -> {
+                verifyDisposable();
+                Runtime.getRuntime().halt(73);
+            });
+        });
+    }
+
     private void restart() {
         if (Bukkit.getOnlinePlayers().isEmpty()) { later(10,this::restart); return; }
         restarting=true;
@@ -765,49 +831,49 @@ public final class Probe extends JavaPlugin implements Listener {
         Player player=nearby(141);
         check(player.hasPermission("sharecontrol.bypass.protected-break"),"dismantle nearby bypass granted");
         load(132,139); load(132,140);
-        later(8, () -> {
-                check(journalCount(139)==2,"both incomplete journals survive saved restart");
-            check(lane(133,130).getType()==Material.STONE && marked(lane(133,130),"stone") &&
-                empty(lane(134,130)),"successful mark survives saved restart");
-            check(lane(132,139).getBlockData() instanceof Piston p && p.isExtended() &&
-                lane(133,139).getType()==Material.PISTON_HEAD && lane(134,139).getType()==Material.OBSIDIAN,
-                "power loss after reload cannot retract unresolved actuator");
-            power(132,139,true);
-            lane(134,139).setType(Material.STONE,false);
-            put(lane(133,140),record("stone"));
-            later(30, () -> {
-                check(journalCount(180,252)==0 && marked(lane(182,252),"stone") && empty(lane(181,252)),
-                    "repair after abrupt stop settles once");
-                check(lane(134,139).getType()==Material.STONE && marked(lane(134,139),"stone") &&
-                    empty(lane(133,139)) && !journal(139),"destination repair completes journal");
-                check(lane(134,140).getType()==Material.STONE && marked(lane(134,140),"stone") &&
-                    empty(lane(133,140)) && !journal(140),"record repair completes journal");
-                piston(132,141,true); chain(132,141); power(132,141,true);
-                later(20, () -> {
-                    check(lane(134,141).getType()==Material.STONE && marked(lane(134,141),"stone"),
-                        "dismantle policy permits same chain");
-                    power(132,141,false);
-                    later(20, () -> {
-                        check(lane(133,141).getType()==Material.STONE && marked(lane(133,141),"stone"),
-                            "dismantle policy sticky pull");
-                        bypass.setPermission("sharecontrol.bypass.protected-break",false);
-                        check(!player.hasPermission("sharecontrol.bypass.protected-break"),"dismantle nearby bypass denied");
-                        piston(132,143,true); chain(132,143); power(132,143,true);
-                        later(20, () -> {
-                            check(lane(134,143).getType()==Material.STONE && marked(lane(134,143),"stone"),
-                                "dismantle without bypass permits chain");
-                            power(132,143,false);
-                            later(20, () -> {
-                                check(lane(133,143).getType()==Material.STONE && marked(lane(133,143),"stone"),
-                                    "dismantle without bypass permits pull");
-                                dismantleTorch();
-                            });
-                        });
-                    });
-                });
+        later(8, () -> repairSavedMovements(player));
+    }
+
+    private void repairSavedMovements(Player player) {
+        check(journalCount(139)==2,"both incomplete journals survive saved restart");
+        check(lane(133,130).getType()==Material.STONE && marked(lane(133,130),"stone") &&
+            empty(lane(134,130)),"successful mark survives saved restart");
+        check(lane(132,139).getBlockData() instanceof Piston p && p.isExtended() &&
+            lane(133,139).getType()==Material.PISTON_HEAD && lane(134,139).getType()==Material.OBSIDIAN,
+            "power loss after reload cannot retract unresolved actuator");
+        power(132,139,true);
+        lane(134,139).setType(Material.STONE,false);
+        put(lane(133,140),record("stone"));
+        later(30, () -> verifyRepairs(player));
+    }
+
+    private void verifyRepairs(Player player) {
+        check(journalCount(180,252)==0 && marked(lane(182,252),"stone") && empty(lane(181,252)),
+            "repair after abrupt stop settles once");
+        check(lane(134,139).getType()==Material.STONE && marked(lane(134,139),"stone") &&
+            empty(lane(133,139)) && !journal(139),"destination repair completes journal");
+        check(lane(134,140).getType()==Material.STONE && marked(lane(134,140),"stone") &&
+            empty(lane(133,140)) && !journal(140),"record repair completes journal");
+        dismantleChain(141, "dismantle policy permits same chain", "dismantle policy sticky pull", () -> {
+            bypass.setPermission("sharecontrol.bypass.protected-break",false);
+            check(!player.hasPermission("sharecontrol.bypass.protected-break"),"dismantle nearby bypass denied");
+            dismantleChain(143, "dismantle without bypass permits chain", "dismantle without bypass permits pull",
+                this::dismantleTorch);
+        });
+    }
+
+    private void dismantleChain(int z, String push, String pull, Runnable next) {
+        piston(132,z,true); chain(132,z); power(132,z,true);
+        later(20, () -> {
+            check(lane(134,z).getType()==Material.STONE && marked(lane(134,z),"stone"), push);
+            power(132,z,false);
+            later(20, () -> {
+                check(lane(133,z).getType()==Material.STONE && marked(lane(133,z),"stone"), pull);
+                next.run();
             });
         });
     }
+
     private void dismantleTorch() {
         piston(164,180,true); lane(165,180).setType(Material.STONE,false);
         at(166,199,180).setType(Material.STONE,false); lane(166,180).setType(Material.TORCH,false);

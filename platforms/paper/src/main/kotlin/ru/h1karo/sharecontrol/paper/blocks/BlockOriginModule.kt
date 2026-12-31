@@ -16,6 +16,7 @@ import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.changes.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarkBatches
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarks
+import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementJournal
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 

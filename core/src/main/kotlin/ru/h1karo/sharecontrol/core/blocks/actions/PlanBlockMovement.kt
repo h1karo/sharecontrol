@@ -52,14 +52,7 @@ object PlanBlockMovement {
             return null
         }
 
-        val moving = transfers.filter { it.target != null }.mapTo(mutableSetOf()) { it.source }
-        val invalidMark =
-            marks.any { (position, mark) ->
-                mark ?: return@any false
-                val stationaryOrStale = position !in moving || materials[position] != mark.materialKey
-                stationaryOrStale || !rules.allowsSinglePositionMark(mark.materialKey)
-            }
-
+        val invalidMark = hasIneligibleMark(marks, materials, transfers, rules)
         val result = marks.keys.associateWith<BlockPosition, BlockMark?> { null }.toMutableMap()
         for ((source, target) in transfers) {
             if (target != null) {
@@ -68,6 +61,20 @@ object PlanBlockMovement {
         }
 
         return if (invalidMark) null else BlockMovement(snapshot, result)
+    }
+
+    private fun hasIneligibleMark(
+        marks: Map<BlockPosition, BlockMark?>,
+        materials: Map<BlockPosition, String>,
+        transfers: List<BlockTransfer>,
+        rules: BlockRules,
+    ): Boolean {
+        val moving = transfers.filter { it.target != null }.mapTo(mutableSetOf()) { it.source }
+        return marks.any { (position, mark) ->
+            mark ?: return@any false
+            val stationaryOrStale = position !in moving || materials[position] != mark.materialKey
+            stationaryOrStale || !rules.allowsSinglePositionMark(mark.materialKey)
+        }
     }
 
     private fun validMapping(

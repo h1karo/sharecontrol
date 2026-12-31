@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.blocks
+package ru.h1karo.sharecontrol.paper.blocks.movement.journal
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent
 import com.google.inject.Inject
@@ -21,6 +21,7 @@ import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.blocks.position.ChunkPosition
 import ru.h1karo.sharecontrol.paper.blocks.position.chunkPosition
 import ru.h1karo.sharecontrol.paper.blocks.position.isLoaded
+import java.io.IOException
 import java.util.UUID
 
 /** Loaded intents guard all normal block consumers without pinning a damaged chunk in memory. */
@@ -28,9 +29,10 @@ internal class MovementJournal
     @Inject
     constructor(
         private val plugin: JavaPlugin,
-        private val batches: BlockMarkBatches,
+        batches: BlockMarkBatches,
     ) : Listener,
         PendingBlockLookup {
+        private val settlement = SettleBlockMovement(batches)
         private lateinit var prefix: NamespacedKey
         private val failures = MarkStorageDiagnostics()
         private val active = mutableMapOf<ChunkPosition, MutableMap<NamespacedKey, Entry>>()
@@ -61,33 +63,87 @@ internal class MovementJournal
             val chunk = chunkPosition(base)
             val entries = active[chunk]?.values ?: return false
             // Reloaded intents may describe partial or conflicting worlds, never a new animation.
-            val push = entries.firstOrNull { it.intent.extends(base, head) }
+            val push = entries.firstOrNull { it.intent.extends(base = base, head = head) }
             return chunk !in unreadable && push?.animating == true && push.intent.after[base]?.data == baseData
         }
 
+        sealed class BeginFailure(
+            message: String,
+            cause: Throwable? = null,
+        ) : RuntimeException(message, cause) {
+            class Conflict : BeginFailure("Movement overlaps another reservation.")
+
+            class InvalidIntent : BeginFailure("Movement cannot be recovered in this chunk.")
+
+            class Unconfirmed : BeginFailure("Stored movement differs from the intended bytes.")
+
+            class Storage(
+                cause: Throwable,
+            ) : BeginFailure("Cannot store movement.", cause)
+        }
+
+        /**
+         * On return the chunk PDC has confirmed the exact bytes and the positions are reserved.
+         * This does not flush the chunk to disk.
+         * @throws BeginFailure.Conflict if a position is already reserved.
+         * @throws BeginFailure.InvalidIntent if the snapshots cannot be recovered here.
+         * @throws BeginFailure.Unconfirmed if readback differs. The active entry remains for revalidation.
+         * @throws BeginFailure.Storage on a storage failure. The chunk stays guarded until reload.
+         */
         @Suppress("TooGenericExceptionCaught")
+        @Throws(
+            BeginFailure.Conflict::class,
+            BeginFailure.InvalidIntent::class,
+            BeginFailure.Unconfirmed::class,
+            BeginFailure.Storage::class,
+        )
         fun begin(
             chunk: Chunk,
             intent: MovementIntent,
-        ): Boolean {
+        ) {
             val position = chunk.chunkPosition()
             val key = NamespacedKey(plugin, "${prefix.key}${UUID.randomUUID()}")
-            return try {
-                val encoded = MovementCodec.encode(intent)
-                val decoded = MovementCodec.decode(encoded, position, chunk.world.minHeight until chunk.world.maxHeight)
-                if (decoded != intent || intent.before.keys.any(::contains)) {
-                    return false
+            val failure =
+                try {
+                    val encoded = MovementCodec.encode(intent)
+                    val heights = chunk.world.minHeight until chunk.world.maxHeight
+                    val decoded = MovementCodec.decode(encoded, position, heights)
+                    when {
+                        decoded != intent -> {
+                            BeginFailure.InvalidIntent()
+                        }
+
+                        intent.before.keys.any(::contains) -> {
+                            BeginFailure.Conflict()
+                        }
+
+                        else -> {
+                            val storage = chunk.persistentDataContainer
+                            storage.set(key, PersistentDataType.BYTE_ARRAY, encoded)
+                            val entries = active.getOrPut(position) { mutableMapOf() }
+                            entries[key] = Entry(intent, encoded, fresh = true)
+                            val stored = storage.get(key, PersistentDataType.BYTE_ARRAY)
+                            if (stored.contentEquals(encoded)) null else BeginFailure.Unconfirmed()
+                        }
+                    }
+                } catch (cause: RuntimeException) {
+                    quarantineAndReport(position, cause)
+                } catch (cause: IOException) {
+                    quarantineAndReport(position, cause)
                 }
 
-                val storage = chunk.persistentDataContainer
-                storage.set(key, PersistentDataType.BYTE_ARRAY, encoded)
-                active.getOrPut(position) { mutableMapOf() }[key] = Entry(intent, encoded, fresh = true)
-                storage.get(key, PersistentDataType.BYTE_ARRAY).contentEquals(encoded)
-            } catch (failure: RuntimeException) {
-                unreadable += position
-                failures.report(plugin.logger, "journal block movement in $position", failure)
-                false
+            if (failure != null) {
+                throw failure
             }
+        }
+
+        private fun quarantineAndReport(
+            position: ChunkPosition,
+            failure: Exception,
+        ): BeginFailure.Storage {
+            unreadable += position
+            failures.report(plugin.logger, "journal block movement in $position", failure)
+            return BeginFailure.Storage(failure)
         }
 
         @EventHandler(priority = EventPriority.LOWEST)
@@ -156,7 +212,10 @@ internal class MovementJournal
                         }
 
                         Outcome.RETRY -> {
-                            recordRetry(key, entry)
+                            entry.recordRetry {
+                                val warning = "Unresolved movement $key at ${entry.intent.before.keys}. Retrying."
+                                failures.warnRetry(plugin.logger, warning)
+                            }
                         }
 
                         Outcome.CHANGED -> {
@@ -174,17 +233,6 @@ internal class MovementJournal
             } catch (failure: RuntimeException) {
                 unreadable += position
                 failures.report(plugin.logger, "settle movement in $position", failure)
-            }
-        }
-
-        private fun recordRetry(
-            key: NamespacedKey,
-            entry: Entry,
-        ) {
-            entry.attempts++
-            if (entry.attempts == RETRY_INTERVAL) {
-                val warning = "Unresolved movement $key at ${entry.intent.before.keys}. Retrying."
-                failures.warnRetry(plugin.logger, warning)
             }
         }
 
@@ -210,15 +258,29 @@ internal class MovementJournal
                     val block = chunk.world.getBlockAt(it.x, it.y, it.z)
                     block.blockData.asString
                 }
-            return if (entry.intent.settle(batches, live)) Outcome.SETTLED else Outcome.RETRY
+            return try {
+                when (settlement.reconcile(entry.intent, live)) {
+                    SettleBlockMovement.Outcome.SETTLED -> Outcome.SETTLED
+                    SettleBlockMovement.Outcome.PENDING -> Outcome.RETRY
+                }
+            } catch (_: SettleBlockMovement.WriteRejected) {
+                Outcome.RETRY
+            }
         }
 
         private class Entry(
             val intent: MovementIntent,
             val encoded: ByteArray,
             val fresh: Boolean,
-            var attempts: Int = 0,
+            private var attempts: Int = 0,
         ) {
+            fun recordRetry(warn: () -> Unit) {
+                attempts++
+                if (attempts == RETRY_INTERVAL) {
+                    warn()
+                }
+            }
+
             fun due(tick: Int): Boolean = attempts < RETRY_INTERVAL || tick % RETRY_INTERVAL == 0
 
             val animating: Boolean get() = fresh && attempts < ANIMATION_TICKS
