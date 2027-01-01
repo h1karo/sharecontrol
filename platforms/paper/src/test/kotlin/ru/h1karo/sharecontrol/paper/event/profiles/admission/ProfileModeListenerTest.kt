@@ -213,7 +213,7 @@ internal class ProfileModeListenerTest {
     fun recordsTheSourceOnlyAfterSynchronousInventoryUseCompletes() {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val saved = fixture.records.saved
-            fixture.inventoryUses.beginPlacement(fixture.player)
+            fixture.inventoryUses.reservePlacementUntilTickEnd(fixture.player)
 
             assertFalse(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))
             assertEquals(saved, fixture.records.saved)
@@ -224,7 +224,7 @@ internal class ProfileModeListenerTest {
             assertFalse(fixture.hasScheduledTransition())
 
             assertTrue(fixture.inventoryUses.placementConflicted(fixture.player))
-            fixture.inventoryUses.beginPlacement(fixture.player)
+            fixture.inventoryUses.reservePlacementUntilTickEnd(fixture.player)
             assertFalse(fixture.inventoryUses.placementConflicted(fixture.player))
             fixture.inventoryUses.clear()
             assertTrue(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))

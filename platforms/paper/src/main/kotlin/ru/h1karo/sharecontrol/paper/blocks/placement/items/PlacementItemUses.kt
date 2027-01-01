@@ -71,9 +71,9 @@ internal class PlacementItemUses(
             return
         }
 
-        val owner = actions.readyMode(player)
+        val owner = actions.findReadyMode(player)
         if (owner != null) {
-            inventoryUses.beginPlacement(player)
+            inventoryUses.reservePlacementUntilTickEnd(player)
         }
 
         if (receiver?.type == Material.WHITE_BED) {
@@ -97,7 +97,7 @@ internal class PlacementItemUses(
                     player,
                     intent.receiver,
                     null,
-                    actions.readyMode(player),
+                    actions.findReadyMode(player),
                     checks,
                 )
         }
@@ -105,7 +105,7 @@ internal class PlacementItemUses(
 
     fun beforeConsumption(player: Player) {
         // Paper 273 dispatches BLOCK_PLACE and then each vibration receiver before consuming the item.
-        interactions[player.uniqueId]?.beforeConsumption(player, actions.readyMode(player))
+        interactions[player.uniqueId]?.beforeConsumption(player, actions.findReadyMode(player))
     }
 
     fun captureItem(event: BlockMultiPlaceEvent) {
@@ -135,7 +135,7 @@ internal class PlacementItemUses(
         logger: Logger,
     ) {
         if (!event.isCancelled && event.canBuild()) {
-            inventoryUses.begin(event.player)
+            inventoryUses.reserveUntilTickEnd(event.player)
         }
 
         val placement = event as? BlockMultiPlaceEvent ?: return
@@ -149,7 +149,7 @@ internal class PlacementItemUses(
         } else {
             val player = event.player
             if (refund != null && refund.expectsDebit(placement)) {
-                refund.bindStagedProfile(actions.readyMode(player))
+                refund.bindStagedProfile(actions.findReadyMode(player))
                 itemUses[player.uniqueId] = refund
             }
         }

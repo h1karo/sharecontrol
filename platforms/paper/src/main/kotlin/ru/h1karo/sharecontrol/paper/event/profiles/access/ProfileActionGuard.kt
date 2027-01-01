@@ -22,7 +22,7 @@ internal class ProfileActionGuard
             return state.pendingOrQuarantined || settings.restrictsCreative(player)
         }
 
-        fun readyMode(player: Player): ProfileMode? {
+        fun findReadyMode(player: Player): ProfileMode? {
             val state = profiles.state(player.uniqueId)
             val actual = player.gameMode.playerMode()
             if (!state.readyFor(actual)) {

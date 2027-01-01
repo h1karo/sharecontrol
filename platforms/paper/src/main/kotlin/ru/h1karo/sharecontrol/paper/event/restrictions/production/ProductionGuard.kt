@@ -8,11 +8,11 @@ import org.bukkit.entity.Player
 import org.bukkit.event.Cancellable
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
+import ru.h1karo.sharecontrol.core.restrictions.interaction.DirectProduction
+import ru.h1karo.sharecontrol.core.restrictions.interaction.DirectProduction.Decision
+import ru.h1karo.sharecontrol.core.restrictions.interaction.DirectProduction.Decision.Refusal
 import ru.h1karo.sharecontrol.core.restrictions.interaction.Producer
-import ru.h1karo.sharecontrol.core.restrictions.interaction.Producer.Decision
-import ru.h1karo.sharecontrol.core.restrictions.interaction.Producer.Decision.Refusal
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
-import ru.h1karo.sharecontrol.core.restrictions.interaction.directProduction
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode
@@ -42,7 +42,7 @@ internal class ProductionGuard
             action: ProductionAction,
         ) {
             when (val decision = decideAndReportFailure(player, action)) {
-                Decision.Allow -> uses.begin(player)
+                Decision.Allow -> uses.reserveUntilTickEnd(player)
                 is Refusal -> throw Refused(decision)
             }
         }
@@ -98,9 +98,10 @@ internal class ProductionGuard
             val actor = findProducer(player) ?: return Refusal.Unavailable()
             val permission = access.checkAndReportFailure(player, action.permission)
             return if (findProducer(player) == actor) {
-                directProduction(actor.mode, settings.current.worlds.admitsCreative(player.world.name), permission)
+                val admitsCreative = settings.current.worlds.admitsCreative(player.world.name)
+                DirectProduction.decide(actor.mode, admitsCreative, permission)
             } else {
-                directProduction(null, admitsCreative = false, permission = permission)
+                DirectProduction.decide(null, admitsCreative = false, permission = permission)
             }
         }
 

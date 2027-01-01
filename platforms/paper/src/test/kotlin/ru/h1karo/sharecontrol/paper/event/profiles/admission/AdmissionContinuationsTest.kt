@@ -73,7 +73,7 @@ internal class AdmissionContinuationsTest {
     @Test
     fun disabledPluginCannotResumeAReservedWorldChange() {
         ModeFixture(GameMode.CREATIVE).runCase { fixture ->
-            fixture.inventoryUses.begin(fixture.player)
+            fixture.inventoryUses.reserveUntilTickEnd(fixture.player)
             fixture.actor.enterRestrictedWorld()
             fixture.inventoryUses.clear()
             fixture.enabled = false
@@ -88,7 +88,7 @@ internal class AdmissionContinuationsTest {
     @Test
     fun worldRetryChecksSessionEvenWhenTheServerReusesThePlayer() {
         ModeFixture(GameMode.CREATIVE).runCase { fixture ->
-            fixture.inventoryUses.begin(fixture.player)
+            fixture.inventoryUses.reserveUntilTickEnd(fixture.player)
             fixture.actor.enterRestrictedWorld()
             fixture.actor.disconnect()
             fixture.actor.rejoin()

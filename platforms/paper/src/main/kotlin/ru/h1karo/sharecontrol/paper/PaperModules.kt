@@ -15,7 +15,7 @@ import ru.h1karo.sharecontrol.paper.command.registration.ConfigCommandsModule
 import ru.h1karo.sharecontrol.paper.command.registration.LocaleCommandsModule
 import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationModule
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileModule
-import ru.h1karo.sharecontrol.paper.event.restrictions.ProductionModule
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.wiring.ProductionModule
 import ru.h1karo.sharecontrol.paper.event.restrictions.transfer.TransferModule
 import ru.h1karo.sharecontrol.paper.worldpolicy.WorldPolicyModule
 import ru.h1karo.sharecontrol.runtime.RuntimeModule

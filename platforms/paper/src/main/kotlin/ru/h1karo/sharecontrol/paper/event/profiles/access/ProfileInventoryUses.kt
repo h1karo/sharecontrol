@@ -21,9 +21,9 @@ internal class ProfileInventoryUses
         private val players = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
         private val conflicts = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
 
-        fun beginPlacement(player: Player) {
+        fun reservePlacementUntilTickEnd(player: Player) {
             conflicts.remove(player)
-            begin(player)
+            reserveUntilTickEnd(player)
         }
 
         fun recordSwitchConflictIfReserved(player: Player): Boolean {
@@ -37,7 +37,7 @@ internal class ProfileInventoryUses
 
         fun placementConflicted(player: Player): Boolean = player in conflicts
 
-        fun begin(player: Player) {
+        fun reserveUntilTickEnd(player: Player) {
             players += player
         }
 

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.restrictions
+package ru.h1karo.sharecontrol.paper.event.restrictions.production.wiring
 
 import com.google.inject.Inject
 import org.bukkit.plugin.java.JavaPlugin
