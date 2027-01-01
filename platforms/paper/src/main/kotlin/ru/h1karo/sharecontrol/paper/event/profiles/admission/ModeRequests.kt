@@ -28,6 +28,24 @@ internal class ModeRequests(
 ) {
     private val setters = IdentityHashMap<Player, Setter>()
 
+    var disabled = false
+        private set
+
+    fun cancelLoginsOnDisable() {
+        disabled = true
+        for ((player, current) in setters) {
+            var setter: Setter? = current
+            while (setter != null) {
+                val membership = setter.cancelLogin()
+                if (membership != null) {
+                    profiles.detachLogin(player, membership)
+                }
+
+                setter = setter.previous
+            }
+        }
+    }
+
     /** Observe even cancelled events. A later listener may reopen this very event. */
     fun observeModeChange(event: PlayerGameModeChangeEvent) {
         if (event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN) {
@@ -35,7 +53,8 @@ internal class ModeRequests(
         }
     }
 
-    fun prepareModeChange(event: PlayerGameModeChangeEvent): Decision {
+    /** No listener decision survives a disable during preparation. */
+    fun prepareModeChange(event: PlayerGameModeChangeEvent): Decision? {
         val player = event.player
         val mode = event.newGameMode
         val pluginRequest = event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN
@@ -58,7 +77,7 @@ internal class ModeRequests(
                 forceSurvival = origin.forcedSurvival,
             )
         val outcome = prepare(player, mode, request)
-        return Decision(outcome, origin, setter?.findFallbackVisit(event))
+        return if (disabled) null else Decision(outcome, origin, setter?.findFallbackVisit(event))
     }
 
     private fun prepare(
@@ -74,36 +93,45 @@ internal class ModeRequests(
         return profiles.prepare(player, request)
     }
 
-    /** Return the mode observed immediately after dispatch, before reconciliation can enter quarantine. */
+    /** Report whether dispatch applied the mode before reconciliation. A disabled login stops here. */
     fun requestLoginMode(
         player: Player,
         mode: GameMode,
-    ): LoginResult = dispatchLogin(player, mode, forcedSurvival = false)
+    ): Boolean = dispatchLogin(player, mode, forcedSurvival = false)
 
     private fun dispatchLogin(
         player: Player,
         mode: GameMode,
         forcedSurvival: Boolean,
-    ): LoginResult {
-        val login = LoginRequest()
+    ): Boolean {
+        val membership = profiles.findMembership(player) ?: return false
+        val login = LoginRequest(membership)
         dispatch(player, mode, Origin.Request(login, forcedSurvival))
 
+        // The plugin loader may already be closed when Paper returns from the setter.
+        return if (disabled) false else finishLogin(player, mode, login)
+    }
+
+    private fun finishLogin(
+        player: Player,
+        mode: GameMode,
+        login: LoginRequest,
+    ): Boolean {
         // Reconciliation can switch to quarantine Spectator after a veto.
-        val result = if (player.gameMode == mode) LoginResult.APPLIED else LoginResult.NOT_APPLIED
+        val applied = player.gameMode == mode
         // Respawn restores protected effects before reconciliation clears them for the target.
         val attempt = login.attempt
         if (!player.isDead && attempt != null) {
             profiles.finish(player, attempt)
         }
 
-        return result
+        return applied
     }
 
     fun requestSurvival(
         player: Player,
         joining: Boolean,
     ) {
-        player.clearActiveItem()
         if (joining) {
             dispatchLogin(player, GameMode.SURVIVAL, forcedSurvival = true)
         } else {
@@ -116,8 +144,14 @@ internal class ModeRequests(
         mode: GameMode,
         origin: Origin.Request,
     ) {
-        val fallbackVisit = if (origin.forcedSurvival) profiles.findMembership(player)?.visit else null
-        val previous = setters.put(player, Setter(mode, origin, fallbackVisit))
+        val fallbackVisit =
+            if (origin.forcedSurvival) {
+                (origin.login?.membership ?: profiles.findMembership(player))?.visit
+            } else {
+                null
+            }
+        val previous = setters[player]
+        setters[player] = Setter(mode, origin, fallbackVisit, previous)
         try {
             player.gameMode = mode
         } finally {
@@ -133,8 +167,15 @@ internal class ModeRequests(
         private val mode: GameMode,
         private val origin: Origin.Request,
         private val fallbackVisit: WorldVisit?,
+        val previous: Setter?,
     ) {
         private var bound: PlayerGameModeChangeEvent? = null
+
+        fun cancelLogin(): ProfileSession.Membership? {
+            val login = origin.login ?: return null
+            bound?.isCancelled = true
+            return login.membership
+        }
 
         fun bindFirstEvent(event: PlayerGameModeChangeEvent) {
             if (bound == null && event.newGameMode == mode) {
@@ -149,7 +190,9 @@ internal class ModeRequests(
             fallbackVisit?.takeIf { event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN && event.newGameMode == mode }
     }
 
-    class LoginRequest {
+    class LoginRequest(
+        val membership: ProfileSession.Membership,
+    ) {
         var attempt: ProfileSession.Attempt? = null
     }
 
@@ -191,10 +234,5 @@ internal class ModeRequests(
             val attempt: ProfileSession.Attempt,
             val fallbackVisit: WorldVisit?,
         ) : Completion
-    }
-
-    enum class LoginResult {
-        APPLIED,
-        NOT_APPLIED,
     }
 }

@@ -7,22 +7,26 @@ import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import java.util.UUID
 
-internal class ModeLedger : PlayerProfiles {
+internal class ModeLedger(
+    private val primary: UUID,
+) : PlayerProfiles {
     var beforeWrite: () -> Unit = {}
     var failWrites = false
     var failQuarantine = false
-    var saved: ProfileRecord? = null
-        private set
+    private val profiles = mutableMapOf<UUID, ProfileRecord>()
+    val saved: ProfileRecord?
+        get() = profiles[primary]
     var writes = 0
         private set
-    var quarantined = false
-        private set
+    private val markers = mutableSetOf<UUID>()
+    val quarantined: Boolean
+        get() = primary in markers
 
     override fun read(playerId: UUID): PlayerProfiles.Read =
-        if (quarantined) {
+        if (playerId in markers) {
             PlayerProfiles.Read.Quarantined
         } else {
-            saved?.let { PlayerProfiles.Read.Valid(it) } ?: PlayerProfiles.Read.Missing
+            profiles[playerId]?.let { PlayerProfiles.Read.Valid(it) } ?: PlayerProfiles.Read.Missing
         }
 
     override fun write(
@@ -34,7 +38,7 @@ internal class ModeLedger : PlayerProfiles {
             throw PlayerProfiles.SaveException(PlayerProfiles.SaveException.Reason.UNAVAILABLE)
         }
 
-        saved = record
+        profiles[playerId] = record
         writes++
     }
 
@@ -43,6 +47,6 @@ internal class ModeLedger : PlayerProfiles {
             throw PlayerProfiles.SaveException(PlayerProfiles.SaveException.Reason.UNCONFIRMED)
         }
 
-        quarantined = true
+        markers += playerId
     }
 }

@@ -202,9 +202,21 @@ internal class ProfileCoordinator(
             return TransitionOutcome.Refusal.QUARANTINED
         }
 
-        // Releasing an item already in use can spend resources without a new interaction event.
+        // The checkpoint establishes the attempt. Stopping item use can reenter Paper and disable the plugin.
+        val started = TransitionOutcome.Started(attempt)
         session.player.clearActiveItem()
-        return TransitionOutcome.Started(attempt)
+        return started
+    }
+
+    /** Retire only the session that issued the interrupted setter. Leave its checkpoint for login. */
+    fun detachLogin(
+        player: Player,
+        membership: ProfileSession.Membership,
+    ) {
+        val session = findSession(player) ?: return
+        if (session.membership === membership) {
+            session.detach()
+        }
     }
 
     fun findMembership(player: Player): ProfileSession.Membership? = findSession(player)?.membership

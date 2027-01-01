@@ -26,10 +26,11 @@ internal class ModeFixture(
     initialWorld: String = "ordinary",
     private val joinImmediately: Boolean = true,
 ) {
-    val records = ModeLedger()
+    private val playerId: UUID = UUID.randomUUID()
+    val records = ModeLedger(playerId)
     val events = TestProfileEvents()
     val logger: Logger = Logger.getAnonymousLogger()
-    private val playerId: UUID = UUID.randomUUID()
+    private val others = mutableMapOf<UUID, Player>()
     val profiles = ProfileCoordinator(records, logger)
     val inventoryUses = ProfileInventoryUses()
     private val queue = ArrayDeque<() -> Unit>()
@@ -44,10 +45,17 @@ internal class ModeFixture(
         AdmissionContinuations(
             profiles,
             nextTick = queue::addLast,
-            registered = { id -> player.takeIf { it.uniqueId == id && it.isOnline } },
+            registered = { id -> (if (id == playerId) player else others[id])?.takeIf { it.isOnline } },
             enabled = { enabled },
             scheduleRecovery = { recoveries.add(it.gameMode) },
         )
+
+    fun addPlayer(mode: GameMode): ModePlayer {
+        val id = UUID.randomUUID()
+        val other = ModePlayer(id, mode, "ordinary", events)
+        others[id] = other.player
+        return other
+    }
 
     fun replacePlayer() {
         actor = ModePlayer(playerId, actor.mode, actor.player.world.name, events)
@@ -61,6 +69,12 @@ internal class ModeFixture(
         ProfileAdmission(profiles, settings, access, modeMessages(), logger, inventoryUses, continuations, requests)
     }
     private val modes by lazy { ProfileModeListener(admission, settings, requests) }
+
+    fun disable() {
+        enabled = false
+        requests.cancelLoginsOnDisable()
+        continuations.detach()
+    }
 
     fun runCase(scenario: (ModeFixture) -> Unit) {
         events.use {

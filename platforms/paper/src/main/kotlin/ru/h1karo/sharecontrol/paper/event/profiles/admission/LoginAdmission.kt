@@ -40,7 +40,7 @@ internal class LoginAdmission(
     fun enforceLoginAccess(
         player: Player,
         isCurrent: () -> Boolean,
-        requestLoginMode: (Player, GameMode) -> ModeRequests.LoginResult,
+        requestLoginMode: (Player, GameMode) -> Boolean,
     ) {
         val current = player.gameMode
         val admission = checkAndReportAccess(player, current)
@@ -53,8 +53,8 @@ internal class LoginAdmission(
             return
         }
 
-        val result = fallback?.let { requestLoginMode(player, it) }
-        if (result != ModeRequests.LoginResult.APPLIED && isCurrent()) {
+        val applied = fallback != null && requestLoginMode(player, fallback)
+        if (!applied && isCurrent()) {
             refuse(player)
         }
     }

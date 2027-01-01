@@ -82,7 +82,7 @@ internal class ProfileAdmission(
         }
 
         // A nested setter may have left its own journal for the next tick.
-        if (player.isDead || !isCurrent()) {
+        if (requests.disabled || player.isDead || !isCurrent()) {
             return
         }
 
@@ -96,11 +96,7 @@ internal class ProfileAdmission(
         }
 
         if (isCurrent()) {
-            enforceWorld(player, joining)
-        }
-
-        if (isCurrent()) {
-            awaitingAdmission.remove(player)
+            enforceWorld(player, loginGuard = if (joining) isCurrent else null)
         }
     }
 
@@ -143,20 +139,46 @@ internal class ProfileAdmission(
 
     private fun enforceWorld(
         player: Player,
-        joining: Boolean = false,
+        loginGuard: (() -> Boolean)? = null,
     ) {
-        val restricted = settings.restrictsCreative(player) && !player.isDead
-        if (!restricted || profiles.state(player.uniqueId).pendingOrQuarantined) {
+        fun ready() = !player.isDead && !profiles.state(player.uniqueId).pendingOrQuarantined
+
+        if (settings.restrictsCreative(player) && ready()) {
+            if (player in inventoryUses) {
+                continuations.retryWorldNextTick(player) {
+                    if (loginGuard == null || player in awaitingAdmission) {
+                        enforceWorld(player, loginGuard)
+                    }
+                }
+                return
+            }
+
+            // ITEM_INTERACT_FINISH can defer the first login setter to respawn or another attempt's tick.
+            player.clearActiveItem()
+            val current = !requests.disabled && loginGuard?.invoke() != false
+            if (!current || (loginGuard != null && !ready())) {
+                return
+            }
+
+            requestSurvival(player, loginGuard)
+        }
+
+        // A veto of an actual setter consumes this login's world check.
+        if (loginGuard?.invoke() == true) {
+            awaitingAdmission.remove(player)
+        }
+    }
+
+    private fun requestSurvival(
+        player: Player,
+        loginGuard: (() -> Boolean)?,
+    ) {
+        if (loginGuard != null && !settings.restrictsCreative(player)) {
             return
         }
 
-        if (player in inventoryUses) {
-            continuations.retryWorldNextTick(player) { enforceWorld(player, joining) }
-            return
-        }
-
-        requests.requestSurvival(player, joining)
-        if (settings.restrictsCreative(player)) {
+        requests.requestSurvival(player, joining = loginGuard != null)
+        if (!requests.disabled && loginGuard?.invoke() != false && settings.restrictsCreative(player)) {
             notify(player, ProfileMessages.worldRestricted())
         }
     }
