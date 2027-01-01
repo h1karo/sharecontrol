@@ -11,9 +11,9 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules
+import ru.h1karo.sharecontrol.core.profiles.ProfileRules.Preparation
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
-import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession.Status
 import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath
 import ru.h1karo.sharecontrol.paper.storage.profiles.recoverInterruptedProfileRespawn
 import java.util.Collections
@@ -30,17 +30,7 @@ internal class ProfileCoordinator(
     private val sessions = mutableMapOf<UUID, ProfileSession>()
     private val spectatorRequests = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
 
-    override fun state(playerId: UUID): ProfileState {
-        val session =
-            sessions[playerId] ?: return ProfileState(null, usableProfile = false, pendingOrQuarantined = true)
-        val actual = session.actualMode
-        val ready = session.status == Status.READY && session.activeMode == actual && !session.restoringRespawn
-        return ProfileState(
-            activeMode = actual,
-            usableProfile = ready && actual != ProfileMode.SPECTATOR,
-            pendingOrQuarantined = !ready,
-        )
-    }
+    override fun state(playerId: UUID): ProfileState = sessions[playerId]?.state() ?: ProfileState.Unavailable(null)
 
     /** Consumes the single event emitted by this coordinator's synchronous Spectator request. */
     fun consumeQuarantineRequest(
@@ -64,7 +54,7 @@ internal class ProfileCoordinator(
                     spectatorRequests.remove(player)
                 }
             }
-        sessions.put(player.uniqueId, session)?.detached = true
+        sessions.put(player.uniqueId, session)?.detach()
         session.runOrQuarantine(Unit) {
             player.recoverInterruptedProfileRespawn()
 
@@ -91,18 +81,18 @@ internal class ProfileCoordinator(
                 finish(player)
             }
         } finally {
-            session.detached = true
+            session.detach()
             sessions.remove(player.uniqueId, session)
         }
     }
 
     fun beginRespawn(player: Player) {
-        findSession(player)?.respawning = true
+        findSession(player)?.beginRespawn()
     }
 
     fun completeRespawn(player: Player) {
         val session = findSession(player) ?: return
-        session.respawning = false
+        session.completeRespawn()
         if (player.hasProtectedProfileDeath() && !player.isDead) {
             session.quarantine("invalid protected death experience")
         } else {
@@ -116,8 +106,8 @@ internal class ProfileCoordinator(
     ): TransitionOutcome {
         val session = findSession(player) ?: return TransitionOutcome.PENDING
         return when {
-            session.status == Status.BLOCKED -> TransitionOutcome.QUARANTINED
-            session.status != Status.READY || session.restoringRespawn || player.isDead -> TransitionOutcome.PENDING
+            session.blocked -> TransitionOutcome.QUARANTINED
+            !session.canPrepare || player.isDead -> TransitionOutcome.PENDING
             player.world.uid != request.world.value || !request.allowed() -> TransitionOutcome.DENIED
             else -> session.runOrQuarantine(TransitionOutcome.QUARANTINED) { begin(session, request.requested) }
         }
@@ -126,14 +116,11 @@ internal class ProfileCoordinator(
     /** Called after Paper applies a mode change, or before the player's quit save. */
     fun finish(player: Player) {
         val session = findSession(player) ?: return
-        if (session.status != Status.PENDING || session.restoringRespawn) {
-            return
-        }
+        val pending = session.beginReconciliation() ?: return
 
-        session.status = Status.RECONCILING
         session.runOrQuarantine(Unit) {
             val read = session.read()
-            if (read is PlayerProfiles.Read.Valid && read.record.transition != null) {
+            if (read is PlayerProfiles.Read.Valid && read.record == pending) {
                 ProfileReconciliation(session, LiveProfile(player)).reconcile(read.record, currentAttempt = true)
             } else {
                 session.quarantine("could not read pending transition")
@@ -166,34 +153,44 @@ internal class ProfileCoordinator(
         requested: ProfileMode,
     ): TransitionOutcome {
         val target =
-            ProfileRules.target(record, requested, live.size)
+            ProfileRules.findTarget(record, requested, live.size)
                 ?: return session.quarantine("target profile is missing")
-        live.decode(target)
+        live.decode(target.snapshot)
         val source = live.capture()
         val spectatorHasResources =
             session.actualMode == ProfileMode.SPECTATOR && (source.hasResources() || live.hasEffects())
-        val pending = ProfileRules.prepare(record, requested, source, target)
-        return when {
-            spectatorHasResources -> {
-                session.quarantine("Spectator has live resources or effects")
-            }
-
-            pending == null -> {
-                session.quarantine("profile generation cannot advance")
-            }
-
-            else -> {
-                session.status = Status.PENDING
-                if (session.saveIfAttached(pending)) {
-                    // Releasing an item already in use can spend resources without a new interaction event.
-                    session.player.clearActiveItem()
-                    TransitionOutcome.STARTED
-                } else {
-                    TransitionOutcome.QUARANTINED
-                }
+        return if (spectatorHasResources) {
+            session.quarantine("Spectator has live resources or effects")
+        } else {
+            when (val decision = ProfileRules.prepare(record, target, source)) {
+                Preparation.Blocked -> session.quarantine("profile requires recovery")
+                Preparation.TargetChanged -> session.quarantine("target profile changed")
+                Preparation.Exhausted -> session.quarantine("profile generation cannot advance")
+                is Preparation.Prepared -> checkpointPending(session, decision.record)
             }
         }
     }
+
+    private fun checkpointPending(
+        session: ProfileSession,
+        pending: ProfileRecord,
+    ): TransitionOutcome {
+        session.markPending(pending)
+        if (!session.saveIfAttached(pending)) {
+            return TransitionOutcome.QUARANTINED
+        }
+
+        // Releasing an item already in use can spend resources without a new interaction event.
+        session.player.clearActiveItem()
+        return TransitionOutcome.STARTED
+    }
+
+    fun findPendingAttempt(player: Player): ProfileSession.Attempt? = findSession(player)?.pendingAttempt
+
+    fun ownsSession(
+        player: Player,
+        attempt: ProfileSession.Attempt,
+    ): Boolean = attempt.belongsTo(findSession(player))
 
     fun ownsSession(player: Player): Boolean = findSession(player) != null
 

@@ -43,7 +43,7 @@ internal class ActiveMenusTest {
         }
     private val profiles =
         ProfileAccess {
-            ProfileState(ProfileMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false)
+            ProfileState.admitted(ProfileMode.SURVIVAL)
         }
     private val access = TransferAccess(profiles, settings, PaperAccess({ _, _ -> error("permission") }, { null }))
     private val menus =

@@ -44,7 +44,7 @@ final class RefundScenario extends ProfileActor {
 
     void run(Path directory, String stage) throws Exception {
         prepare(directory);
-        ProfileAccess access = id -> new ProfileState(mode,!blocked,blocked);
+        ProfileAccess access = id -> blocked ? new ProfileState.Unavailable(mode) : ProfileState.admitted(mode);
         ProfileActionGuard guard = new ProfileActionGuard(access, () -> ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot.Companion.recovery());
         var files = new PlayerFiles(sc.getServer()::getLevelDirectory);
         refunds = BedRefundQueue.Companion.load(sc,access,guard,files,id -> online && id.equals(owner) ? player : null);

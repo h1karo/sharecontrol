@@ -43,6 +43,7 @@ import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot
 import ru.h1karo.sharecontrol.paper.event.profiles.ProfileDeathListener
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
@@ -86,6 +87,9 @@ internal class ModeFixture(
     var experience = INITIAL_EXPERIENCE
         private set
     private var world = world(initialWorld)
+    var onClose: () -> Unit = {}
+    var inventoryReads = 0
+        private set
     var activeItem = false
     var dead = false
     var protectedDeath = false
@@ -101,6 +105,7 @@ internal class ModeFixture(
             }
         }
 
+    var onEffectRead: () -> Unit = {}
     var reportEffectsAfterRemoval = false
     private var effectReads = 0
 
@@ -108,7 +113,7 @@ internal class ModeFixture(
         proxy(PlayerInventory::class.java) { method, args ->
             when (method) {
                 "getSize" -> items.size
-                "getContents" -> items.copyOf()
+                "getContents" -> readInventory()
                 "setContents" -> replaceInventory(args.single())
                 "getHeldItemSlot" -> slot
                 "setHeldItemSlot" -> slot = args.single() as Int
@@ -162,7 +167,7 @@ internal class ModeFixture(
             "getTotalExperience" -> experience
             "setTotalExperience" -> experience = args.single() as Int
             "getActivePotionEffects" -> readEffects()
-            "closeInventory" -> Unit
+            "closeInventory" -> onClose()
             "clearActiveItem" -> activeItem = false
             else -> error("Unexpected player call: $method")
         }
@@ -201,9 +206,25 @@ internal class ModeFixture(
         }
     }
 
+    private var replacement: PluginSettingsSnapshot? = null
+
+    fun restrictCreativeInCurrentWorld() {
+        val restricted =
+            """
+            config-version: 1
+            defaults:
+              creative-admission: false
+            worlds: {}
+            """.trimIndent()
+        replacement = PluginConfigurationReader().read(restricted)
+    }
+
     private fun createSettings(): PluginSettings =
         object : PluginSettings {
-            override val current =
+            override val current: PluginSettingsSnapshot
+                get() = replacement ?: original
+
+            private val original =
                 PluginConfigurationReader().read(
                     """
                     config-version: 1
@@ -296,8 +317,14 @@ internal class ModeFixture(
     // A server test exercises the actual removal veto. This fixture models the effect check after removal
     // without initializing Paper's potion registry. The remaining effect is only checked for presence.
     private fun readEffects(): List<Any> {
+        onEffectRead()
         effectReads++
         return if (reportEffectsAfterRemoval && effectReads > 1) listOf(Any()) else emptyList()
+    }
+
+    private fun readInventory(): Array<ItemStack?> {
+        inventoryReads++
+        return items.copyOf()
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -341,6 +368,7 @@ internal class ModeFixture(
     }
 
     class MemoryProfiles : PlayerProfiles {
+        var beforeWrite: () -> Unit = {}
         var failWrites = false
         var failQuarantine = false
         var saved: ProfileRecord? = null
@@ -361,6 +389,7 @@ internal class ModeFixture(
             playerId: UUID,
             record: ProfileRecord,
         ) {
+            beforeWrite()
             if (failWrites) {
                 throw PlayerProfiles.SaveException(PlayerProfiles.SaveException.Reason.UNAVAILABLE)
             }

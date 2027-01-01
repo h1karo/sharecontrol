@@ -3,16 +3,41 @@
 
 package ru.h1karo.sharecontrol.core.profiles
 
-data class ProfileState(
-    val activeMode: ProfileMode?,
-    val usableProfile: Boolean,
-    val pendingOrQuarantined: Boolean,
-) {
+sealed class ProfileState {
+    abstract val activeMode: ProfileMode?
+
+    data class Playable(
+        override val activeMode: ProfileMode,
+    ) : ProfileState() {
+        init {
+            require(activeMode != ProfileMode.SPECTATOR)
+        }
+    }
+
+    data object Spectator : ProfileState() {
+        override val activeMode = ProfileMode.SPECTATOR
+    }
+
+    data class Unavailable(
+        override val activeMode: ProfileMode?,
+    ) : ProfileState()
+
+    val playableMode: ProfileMode?
+        get() = (this as? Playable)?.activeMode
+
     val ready: Boolean
-        get() = usableProfile && !pendingOrQuarantined
+        get() = this is Playable
 
     val admittedSpectator: Boolean
-        get() = !pendingOrQuarantined && activeMode == ProfileMode.SPECTATOR
+        get() = this is Spectator
 
-    fun readyFor(mode: ProfileMode): Boolean = ready && activeMode == mode
+    val pendingOrQuarantined: Boolean
+        get() = this is Unavailable
+
+    fun readyFor(mode: ProfileMode): Boolean = playableMode == mode
+
+    companion object {
+        @JvmStatic
+        fun admitted(mode: ProfileMode): ProfileState = if (mode == ProfileMode.SPECTATOR) Spectator else Playable(mode)
+    }
 }

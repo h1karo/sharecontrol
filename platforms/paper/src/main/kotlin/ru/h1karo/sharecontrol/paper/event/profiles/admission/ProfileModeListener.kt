@@ -47,7 +47,7 @@ internal class ProfileModeListener
 
             val decision = decisions.remove(event) ?: handleReopened(event) ?: return
             when (decision.outcome) {
-                TransitionOutcome.STARTED -> completeStarted(event, decision.origin)
+                TransitionOutcome.STARTED -> completeStarted(event, decision)
                 TransitionOutcome.ALLOWED -> Unit
                 else -> event.isCancelled = true
             }
@@ -71,7 +71,7 @@ internal class ProfileModeListener
 
         private fun completeStarted(
             event: PlayerGameModeChangeEvent,
-            origin: ModeRequests.Origin,
+            decision: ModeRequests.Decision,
         ) {
             val world = event.player.world
             if (event.newGameMode == GameMode.CREATIVE && !settings.current.worlds.admitsCreative(world.name)) {
@@ -79,8 +79,8 @@ internal class ProfileModeListener
             }
 
             // Paper commits the mode after the event returns. Login reconciles synchronously after dispatch.
-            if (origin != ModeRequests.Origin.LOGIN) {
-                admission.finishNextTick(event.player, origin)
+            if (decision.origin != ModeRequests.Origin.LOGIN) {
+                admission.finishNextTick(event.player, decision)
             }
         }
 

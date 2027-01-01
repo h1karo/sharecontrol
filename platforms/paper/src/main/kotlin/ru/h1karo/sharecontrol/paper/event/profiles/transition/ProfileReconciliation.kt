@@ -7,7 +7,6 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
-import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession.Status
 
 internal class ProfileReconciliation(
     private val session: ProfileSession,
@@ -16,7 +15,7 @@ internal class ProfileReconciliation(
     fun join(record: ProfileRecord) {
         val restoring = session.restoringRespawn && record.quarantine == null
         if (restoring && session.actualMode == record.transition?.target) {
-            session.status = Status.PENDING
+            session.markPending(record)
         } else {
             reconcile(record, currentAttempt = false)
         }
@@ -80,12 +79,12 @@ internal class ProfileReconciliation(
     ) {
         val prepared = transition.phase == ProfileTransition.Phase.PREPARED
         val source = transition.sourceSnapshot
-        if (!prepared || (!currentAttempt && !live.matches(source, live.decode(source)))) {
+        if (!prepared || (!currentAttempt && !live.decode(source).matches(session.player))) {
             session.quarantine("source conflicts with transition ${transition.description()}")
             return
         }
 
-        if (session.saveIfAttached(record.copy(transition = null))) {
+        if (session.checkpointJournal(record, record.copy(transition = null))) {
             session.markReady(transition.source)
         }
     }
@@ -94,100 +93,105 @@ internal class ProfileReconciliation(
         record: ProfileRecord,
         transition: ProfileTransition,
     ) {
-        val target = transition.targetSnapshot
-        val targetItems = live.decode(target)
+        val target = live.decode(transition.targetSnapshot)
         val prepared = transition.phase == ProfileTransition.Phase.PREPARED
         if (prepared) {
-            if (!prepareApplication(transition)) {
+            if (!prepareApplication(record, transition, target)) {
                 return
             }
 
-            live.apply(target, targetItems)
+            target.applyTo(session.player)
         } else {
             // This snapshot becomes an inactive profile when recovery clears the journal.
             live.decode(transition.sourceSnapshot)
         }
 
-        val confirmed = live.matches(target, targetItems) && session.actualMode == transition.target
+        val confirmed = target.matches(session.player) && session.actualMode == transition.target
         if (!confirmed) {
             session.quarantine("target conflicts with transition ${transition.description()}")
             return
         }
 
-        val applied = if (prepared) persistApplied(record, transition) else verifyEffectsOrQuarantine(transition)
-        if (applied) {
-            val completed = ProfileRules.complete(record, transition)
-            if (session.saveIfAttached(completed)) {
-                session.markReady(transition.target)
+        val applied = confirmApplied(record, transition, target)
+        if (applied != null && session.checkpointJournal(applied, ProfileRules.complete(applied))) {
+            session.markReady(transition.target)
+        }
+    }
+
+    private fun confirmApplied(
+        record: ProfileRecord,
+        transition: ProfileTransition,
+        target: LiveProfile.Decoded,
+    ): ProfileRecord? {
+        val prepared = transition.phase == ProfileTransition.Phase.PREPARED
+        if (prepared) {
+            val current = session.confirmJournalOrQuarantine(record)
+            if (!current || !clearEffectsAndRecheckTarget(record, transition, target)) {
+                return null
+            }
+        }
+
+        val effectsRetained = transition.source != ProfileMode.SPECTATOR && live.hasEffects()
+        return when {
+            effectsRetained -> {
+                session.quarantine("active effects remain after transition ${transition.description()}")
+                null
+            }
+
+            !prepared -> {
+                record
+            }
+
+            else -> {
+                val applied = record.copy(transition = transition.copy(phase = ProfileTransition.Phase.APPLIED))
+                if (session.checkpointJournal(record, applied)) applied else null
             }
         }
     }
 
-    private fun persistApplied(
+    private fun clearEffectsAndRecheckTarget(
         record: ProfileRecord,
         transition: ProfileTransition,
+        target: LiveProfile.Decoded,
     ): Boolean {
         if (transition.source != ProfileMode.SPECTATOR) {
             live.clearEffects()
         }
 
-        if (session.deferUntilRespawn()) {
+        if (session.deferUntilRespawn(record)) {
             return false
         }
 
-        val target = transition.targetSnapshot
-        val confirmed = live.matches(target, live.decode(target)) && session.actualMode == transition.target
-        val effectsCleared =
-            if (confirmed) {
-                verifyEffectsOrQuarantine(transition)
-            } else {
-                session.quarantine("effect removal changed data during transition ${transition.description()}")
-                false
-            }
-
-        return if (effectsCleared) {
-            val applied = transition.copy(phase = ProfileTransition.Phase.APPLIED)
-            session.saveIfAttached(record.copy(transition = applied))
-        } else {
-            false
-        }
-    }
-
-    private fun verifyEffectsOrQuarantine(transition: ProfileTransition): Boolean {
-        val effectsRetained = transition.source != ProfileMode.SPECTATOR && live.hasEffects()
-        if (effectsRetained) {
-            session.quarantine("active effects remain after transition ${transition.description()}")
+        val confirmed = target.matches(session.player) && session.actualMode == transition.target
+        if (!confirmed) {
+            session.quarantine("effect removal changed data during transition ${transition.description()}")
         }
 
-        return !effectsRetained
+        return confirmed
     }
 
-    private fun prepareApplication(transition: ProfileTransition): Boolean {
-        if (!inventoryMatches(transition)) {
+    private fun prepareApplication(
+        record: ProfileRecord,
+        transition: ProfileTransition,
+        target: LiveProfile.Decoded,
+    ): Boolean {
+        val source = if (live.hasTemporaryItems()) null else live.decode(transition.sourceSnapshot)
+        if (source == null || (!source.matches(session.player) && !target.matches(session.player))) {
             session.quarantine("live data conflicts with transition ${transition.description()}")
             return false
         }
 
         session.player.closeInventory()
         // A close listener can disconnect this player. The next join reconciles the journal.
-        val deferred = session.deferUntilRespawn()
+        val deferred = session.deferUntilRespawn(record)
         val stillInTarget = !session.detached && session.actualMode == transition.target
-        val canApply = !deferred && stillInTarget && inventoryMatches(transition)
+        val canCheck = !deferred && stillInTarget && !live.hasTemporaryItems()
+        val canApply = canCheck && (source.matches(session.player) || target.matches(session.player))
         if (!canApply && !session.detached && !deferred) {
             session.quarantine("inventory close changed data during transition ${transition.description()}")
         }
 
-        return canApply
-    }
-
-    private fun inventoryMatches(transition: ProfileTransition): Boolean {
-        if (live.hasTemporaryItems()) {
-            return false
-        }
-
-        val source = transition.sourceSnapshot
-        val target = transition.targetSnapshot
-        return live.matches(source, live.decode(source)) || live.matches(target, live.decode(target))
+        return canApply && session.confirmJournalOrQuarantine(record)
     }
 
     private fun ProfileTransition.description(): String = "$generation $phase"

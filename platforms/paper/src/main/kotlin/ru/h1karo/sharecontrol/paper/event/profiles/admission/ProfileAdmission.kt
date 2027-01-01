@@ -15,6 +15,7 @@ import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.access.restrictsCreative
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -122,13 +123,17 @@ internal class ProfileAdmission(
 
     fun finishNextTick(
         player: Player,
-        origin: ModeRequests.Origin,
+        decision: ModeRequests.Decision,
     ) {
+        val attempt = decision.attempt ?: return
         nextTick(player) {
-            profiles.finish(player)
-            // A world change can occur while any mode request is pending. A veto of the fallback stops here.
-            if (origin != ModeRequests.Origin.WORLD) {
-                enforceWorld(player)
+            if (profiles.findPendingAttempt(player) === attempt) {
+                profiles.finish(player)
+            }
+
+            // Respawn may have settled this attempt before a policy change. Never retry a vetoed fallback.
+            if (decision.origin != ModeRequests.Origin.WORLD) {
+                enforceWorld(player, attempt = attempt)
             }
         }
     }
@@ -136,14 +141,16 @@ internal class ProfileAdmission(
     private fun enforceWorld(
         player: Player,
         joining: Boolean = false,
+        attempt: ProfileSession.Attempt? = null,
     ) {
-        val restricted = settings.restrictsCreative(player) && !player.isDead
+        val current = attempt == null || profiles.ownsSession(player, attempt)
+        val restricted = current && settings.restrictsCreative(player) && !player.isDead
         if (!restricted || profiles.state(player.uniqueId).pendingOrQuarantined) {
             return
         }
 
         if (player in inventoryUses) {
-            nextTick(player) { enforceWorld(player, joining) }
+            nextTick(player) { enforceWorld(player, joining, attempt) }
             return
         }
 

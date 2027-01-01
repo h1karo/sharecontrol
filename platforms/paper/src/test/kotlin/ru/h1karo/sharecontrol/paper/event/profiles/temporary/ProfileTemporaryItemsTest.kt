@@ -308,7 +308,7 @@ internal class ProfileTemporaryItemsTest {
                 }
             }
         private val profiles =
-            ProfileAccess { ProfileState(ProfileMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false) }
+            ProfileAccess { ProfileState.admitted(ProfileMode.SURVIVAL) }
         private val actions = ProfileActionGuard(profiles, proxy<PluginSettings> { name, _ -> error(name) })
         private val store =
             TemporaryItemStore.create(

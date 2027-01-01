@@ -218,7 +218,8 @@ internal class ItemUseTest {
         val access = PaperAccess(provider, actions::get) { _, cause -> failures += cause }
         val profiles =
             ProfileAccess {
-                ProfileState(ProfileMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = pending)
+                val active = ProfileMode.SURVIVAL
+                if (pending) ProfileState.Unavailable(active) else ProfileState.admitted(active)
             }
         return ProductionGuard(profiles, uses, access, settings) { recipient, key ->
             notices += if (recipient === player) key else "other $key"

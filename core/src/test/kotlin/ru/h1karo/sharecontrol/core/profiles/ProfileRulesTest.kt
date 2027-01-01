@@ -5,13 +5,15 @@ package ru.h1karo.sharecontrol.core.profiles
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied.AccessDenialReason
 import ru.h1karo.sharecontrol.core.context.WorldId
+import ru.h1karo.sharecontrol.core.profiles.ProfileRules.Preparation
 import ru.h1karo.sharecontrol.core.profiles.inventory.EffectSnapshot
 import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
@@ -35,8 +37,7 @@ internal class ProfileRulesTest {
             for (target in ProfileMode.entries.filter { it != source }) {
                 val snapshot = if (source == ProfileMode.SPECTATOR) empty else full
                 val initial = ProfileRules.bootstrap(source, snapshot, emptyList())
-                val targetSnapshot = requireNotNull(ProfileRules.target(initial, target, snapshot.slots.size))
-                val pending = requireNotNull(ProfileRules.prepare(initial, target, snapshot, targetSnapshot))
+                val pending = prepared(initial, target, snapshot)
                 val transition = requireNotNull(pending.transition)
 
                 assertEquals(source, pending.activeMode)
@@ -45,7 +46,8 @@ internal class ProfileRulesTest {
                 assertEquals(empty, transition.targetSnapshot)
                 assertEquals(ProfileTransition.Phase.PREPARED, transition.phase)
 
-                val complete = ProfileRules.complete(pending, transition)
+                val applied = transition.copy(phase = ProfileTransition.Phase.APPLIED)
+                val complete = ProfileRules.complete(pending.copy(transition = applied))
                 assertEquals(target, complete.activeMode)
                 assertEquals(1L, complete.generation)
                 assertNull(complete.transition)
@@ -121,11 +123,13 @@ internal class ProfileRulesTest {
                 bob to ProfileRules.bootstrap(ProfileMode.SURVIVAL, empty, emptyList()),
             )
 
-        val pending = requireNotNull(ProfileRules.prepare(profiles.getValue(alice), ProfileMode.CREATIVE, full, empty))
+        val pending = prepared(profiles.getValue(alice), ProfileMode.CREATIVE, full)
         profiles[alice] = pending
 
-        assertNull(ProfileRules.prepare(profiles.getValue(alice), ProfileMode.ADVENTURE, full, empty))
-        assertNotNull(ProfileRules.prepare(profiles.getValue(bob), ProfileMode.ADVENTURE, empty, empty))
+        val target = requireNotNull(ProfileRules.findTarget(pending, ProfileMode.ADVENTURE, full.slots.size))
+        assertEquals(Preparation.Blocked, ProfileRules.prepare(profiles.getValue(alice), target, full))
+        val other = prepared(profiles.getValue(bob), ProfileMode.ADVENTURE, empty)
+        assertEquals(ProfileMode.ADVENTURE, other.transition?.target)
         assertEquals(full, profiles.getValue(alice).transition?.sourceSnapshot)
         assertNull(profiles.getValue(bob).transition)
     }
@@ -133,9 +137,35 @@ internal class ProfileRulesTest {
     @Test
     fun rejectsUnmatchedTargetWithoutChangingTheSource() {
         val initial = ProfileRules.bootstrap(ProfileMode.SURVIVAL, full, emptyList())
-        assertNull(ProfileRules.prepare(initial, ProfileMode.CREATIVE, full, full))
+        val changed = initial.copy(inactive = initial.inactive + (ProfileMode.CREATIVE to full))
+        val target = requireNotNull(ProfileRules.findTarget(changed, ProfileMode.CREATIVE, full.slots.size))
+        assertEquals(Preparation.TargetChanged, ProfileRules.prepare(initial, target, full))
         assertEquals(ProfileMode.SURVIVAL, initial.activeMode)
         assertEquals(empty, initial.inactive[ProfileMode.CREATIVE])
         assertNull(initial.transition)
+    }
+
+    @Test
+    fun rejectsExhaustionAndCannotCompleteAnUnappliedOrForeignGeneration() {
+        val initial = ProfileRules.bootstrap(ProfileMode.SURVIVAL, full, emptyList())
+        val exhausted = initial.copy(generation = Long.MAX_VALUE)
+        val target = requireNotNull(ProfileRules.findTarget(exhausted, ProfileMode.CREATIVE, full.slots.size))
+        assertEquals(Preparation.Exhausted, ProfileRules.prepare(exhausted, target, full))
+
+        val pending = prepared(initial, ProfileMode.CREATIVE, full)
+        val applied = requireNotNull(pending.transition).copy(phase = ProfileTransition.Phase.APPLIED)
+        assertThrows(IllegalArgumentException::class.java) { ProfileRules.complete(pending) }
+        val foreign = pending.copy(generation = 1, transition = applied)
+        assertThrows(IllegalArgumentException::class.java) { ProfileRules.complete(foreign) }
+    }
+
+    private fun prepared(
+        record: ProfileRecord,
+        mode: ProfileMode,
+        source: InventorySnapshot,
+    ): ProfileRecord {
+        val target = requireNotNull(ProfileRules.findTarget(record, mode, source.slots.size))
+        val decision = ProfileRules.prepare(record, target, source)
+        return assertInstanceOf(Preparation.Prepared::class.java, decision).record
     }
 }

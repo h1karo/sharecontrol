@@ -58,7 +58,7 @@ internal class PlacementItemUsesTest {
     private val inventoryUses = ProfileInventoryUses()
     private val actions =
         ProfileActionGuard(
-            ProfileAccess { ProfileState(ProfileMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false) },
+            ProfileAccess { ProfileState.admitted(ProfileMode.SURVIVAL) },
             object : PluginSettings {
                 override val current = PluginSettingsSnapshot.recovery()
             },

@@ -14,6 +14,7 @@ import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -57,7 +58,9 @@ internal class ModeRequests(
                 else -> Origin.REQUEST
             }
 
-        return Decision(prepare(player, mode, request), origin)
+        val outcome = prepare(player, mode, request)
+        val attempt = if (outcome == TransitionOutcome.STARTED) profiles.findPendingAttempt(player) else null
+        return Decision(outcome, origin, attempt)
     }
 
     private fun prepare(
@@ -115,6 +118,7 @@ internal class ModeRequests(
     data class Decision(
         val outcome: TransitionOutcome,
         val origin: Origin,
+        val attempt: ProfileSession.Attempt? = null,
     )
 
     enum class LoginResult {

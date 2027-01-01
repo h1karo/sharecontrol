@@ -99,7 +99,8 @@ internal class ProfileItemGuardTest {
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
                 val mode = if (id == restrictedCreative.uniqueId) GameMode.CREATIVE else GameMode.SURVIVAL
-                ProfileState(mode.playerMode(), usableProfile = !blocked, pendingOrQuarantined = blocked)
+                val active = mode.playerMode()
+                if (blocked) ProfileState.Unavailable(active) else ProfileState.admitted(active)
             }
         val listener = ProfileItemGuard(ProfileActionGuard(profiles, settings))
 
@@ -264,7 +265,8 @@ internal class ProfileItemGuardTest {
         val profiles =
             ProfileAccess { id ->
                 val blocked = id == pending.uniqueId
-                ProfileState(GameMode.SURVIVAL.playerMode(), usableProfile = !blocked, pendingOrQuarantined = blocked)
+                val active = GameMode.SURVIVAL.playerMode()
+                if (blocked) ProfileState.Unavailable(active) else ProfileState.admitted(active)
             }
         val book = proxy(BookMeta::class.java) { error("Unexpected book metadata call: $it") }
 
@@ -314,7 +316,8 @@ internal class ProfileItemGuardTest {
     private fun profilesWithPending(pending: Player): ProfileAccess =
         ProfileAccess { id ->
             val blocked = id == pending.uniqueId
-            ProfileState(GameMode.SURVIVAL.playerMode(), usableProfile = !blocked, pendingOrQuarantined = blocked)
+            val active = GameMode.SURVIVAL.playerMode()
+            if (blocked) ProfileState.Unavailable(active) else ProfileState.admitted(active)
         }
 
     private fun profileSettings(): PluginSettings =

@@ -103,7 +103,7 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
     // Isolate each reason with server registry values, even when live admission would force a switch.
     private void checkEnchantGuard(Player player, PlayerMode mode, boolean pending) {
         check(player.getGameMode().name().equals(mode.name()), "enchant player mode");
-        var profile = new ProfileState(mode, !pending, pending);
+        var profile = pending ? new ProfileState.Unavailable(mode) : ProfileState.admitted(mode);
         var actions = new ProfileActionGuard(id -> profile, () -> PluginSettingsSnapshot.Companion.recovery());
         var listener = new ProfileItemGuard(actions);
         checkEnchant(player, true, listener::onEnchant, pending ? "pending Survival" : "restricted Creative");
@@ -189,9 +189,14 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         later(5, () -> {
             check(p.getGameMode() == GameMode.CREATIVE, "Creative permitted");
             original(p);
+            var speed = org.bukkit.potion.PotionEffectType.SPEED;
+            check(p.addPotionEffect(speed.createEffect(1200, 1)) && p.hasPotionEffect(speed), "effect applied");
+            InvalidTarget.verify(p, record(p), getLogger());
+            original(p);
             p.setGameMode(GameMode.SURVIVAL);
             later(5, () -> {
                 empty(p);
+                check(!p.hasPotionEffect(speed), "confirmed transition cleared effect");
                 p.getInventory().setItem(0, ItemStack.of(Material.EMERALD, 3));
                 p.saveData();
                 prepare(p, true);
@@ -247,14 +252,21 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         var record = record(p);
         var live = new LiveProfile(p);
         var source = live.capture();
-        var destination = ProfileRules.INSTANCE.target(record, PlayerMode.CREATIVE, live.getSize());
-        var pending = ProfileRules.INSTANCE.prepare(record, PlayerMode.CREATIVE, source, destination);
-        check(pending != null, "prepared transition");
+        var destination = ProfileRules.INSTANCE.findTarget(record, PlayerMode.CREATIVE, live.getSize());
+        var decision = ProfileRules.INSTANCE.prepare(record, destination, source);
+        check(decision instanceof ProfileRules.Preparation.Prepared, "prepared transition");
+        var pending = ((ProfileRules.Preparation.Prepared) decision).getRecord();
         if (target) {
             p.setGameMode(GameMode.CREATIVE);
             later(5, () -> {
                 check(p.getGameMode() == GameMode.CREATIVE, "target mode applied");
-                live.apply(source, live.decode(source));
+                var decoded = live.decode(source);
+                decoded.applyTo(p);
+                check(decoded.matches(p), "restored source before restart");
+                p.getInventory().getItem(0).setAmount(1);
+                check(!decoded.matches(p), "live edits must not change the decoded source");
+                decoded.applyTo(p);
+                check(p.getInventory().contains(Material.EMERALD, 3), "independent decoded stack");
                 write(p, pending);
                 finish(p);
             });

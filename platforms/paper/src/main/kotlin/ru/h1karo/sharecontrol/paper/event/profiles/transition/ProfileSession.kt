@@ -7,6 +7,7 @@ import org.bukkit.entity.Player
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
+import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.storage.profiles.InvalidProtectedExperienceException
@@ -14,6 +15,7 @@ import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath
 import java.util.logging.Level
 import java.util.logging.Logger
 
+@Suppress("TooManyFunctions")
 internal class ProfileSession(
     val player: Player,
     private val records: PlayerProfiles,
@@ -23,32 +25,103 @@ internal class ProfileSession(
     val actualMode: ProfileMode
         get() = player.gameMode.playerMode()
 
-    var status = Status.RECONCILING
-    var activeMode: ProfileMode? = null
-        private set
+    private var status: Status = Status.Reconciling
+    private var respawning = false
     var detached = false
-    var respawning = false
+        private set
+
     val restoringRespawn: Boolean
         get() = respawning || player.hasProtectedProfileDeath()
 
-    fun deferUntilRespawn(): Boolean {
-        if (!restoringRespawn) {
+    val blocked: Boolean
+        get() = status == Status.Blocked
+
+    val canPrepare: Boolean
+        get() = !detached && status is Status.Ready && !restoringRespawn
+
+    fun state(): ProfileState {
+        val actual = actualMode
+        val admitted = (status as? Status.Ready)?.mode == actual && !restoringRespawn
+        return if (admitted && !detached) ProfileState.admitted(actual) else ProfileState.Unavailable(actual)
+    }
+
+    fun detach() {
+        detached = true
+    }
+
+    fun beginRespawn() {
+        respawning = true
+    }
+
+    fun completeRespawn() {
+        respawning = false
+    }
+
+    /** Vetoed attempts can reuse both the generation and the exact journal contents. */
+    class Attempt(
+        private val owner: ProfileSession,
+    ) {
+        fun belongsTo(session: ProfileSession?): Boolean = owner === session && !owner.detached
+    }
+
+    val pendingAttempt: Attempt?
+        get() = (status as? Status.Pending)?.attempt
+
+    fun markPending(record: ProfileRecord) {
+        requireNotNull(record.transition)
+        status = Status.Pending(record, Attempt(this))
+    }
+
+    fun beginReconciliation(): ProfileRecord? {
+        val pending = status as? Status.Pending
+        if (pending == null || detached || restoringRespawn) {
+            return null
+        }
+
+        status = Status.Reconciling
+        return pending.record
+    }
+
+    fun deferUntilRespawn(record: ProfileRecord): Boolean {
+        if (detached || status != Status.Reconciling || !restoringRespawn) {
             return false
         }
 
-        status = Status.PENDING
+        markPending(record)
         return true
     }
 
     fun read(): PlayerProfiles.Read = records.read(player.uniqueId)
 
+    /** A close or effect listener can detach the player or replace the journal synchronously. */
+    fun confirmJournalOrQuarantine(expected: ProfileRecord): Boolean {
+        if (detached || status != Status.Reconciling) {
+            return false
+        }
+
+        val current = read()
+        val matches = current is PlayerProfiles.Read.Valid && current.record == expected
+        if (!matches) {
+            quarantine("profile journal changed during reconciliation")
+        }
+
+        return matches && !detached && status == Status.Reconciling
+    }
+
+    fun checkpointJournal(
+        expected: ProfileRecord,
+        replacement: ProfileRecord,
+    ): Boolean {
+        val confirmed = confirmJournalOrQuarantine(expected)
+        return confirmed && saveIfAttached(replacement)
+    }
+
     fun markReady(mode: ProfileMode) {
-        activeMode = mode
-        status = Status.READY
+        status = Status.Ready(mode)
     }
 
     /**
-     * Skip detached sessions. Otherwise require the complete record in the primary player save.
+     * Skip detached sessions. Report success only while the same state owns the confirmed primary save.
      * @throws CheckpointException if the player store cannot confirm the write.
      */
     fun saveIfAttached(record: ProfileRecord): Boolean {
@@ -56,6 +129,7 @@ internal class ProfileSession(
             return false
         }
 
+        val saving = status
         try {
             records.write(player.uniqueId, record)
         } catch (failure: PlayerProfiles.SaveException) {
@@ -64,7 +138,7 @@ internal class ProfileSession(
             throw CheckpointException("write failed at $generation / $phase (${failure.reason})", failure)
         }
 
-        return true
+        return !detached && status === saving
     }
 
     // Paper inventory, codec and holder operations can throw different runtime exceptions.
@@ -91,8 +165,8 @@ internal class ProfileSession(
         reason: String,
         failure: RuntimeException? = null,
     ): TransitionOutcome {
-        if (status != Status.BLOCKED && !detached) {
-            status = Status.BLOCKED
+        if (status != Status.Blocked && !detached) {
+            status = Status.Blocked
             val playerId = player.uniqueId
             warn("Player profile $playerId quarantined: $reason.", failure)
             try {
@@ -128,7 +202,7 @@ internal class ProfileSession(
 
     /** A vetoed login also blocks actions, without creating a technical quarantine marker. */
     fun restrict(markerSaved: Boolean) {
-        status = Status.BLOCKED
+        status = Status.Blocked
         player.clearActiveItem()
         if (markerSaved && actualMode != ProfileMode.SPECTATOR) {
             requestSpectator()
@@ -140,10 +214,18 @@ internal class ProfileSession(
         cause: PlayerProfiles.SaveException,
     ) : IllegalStateException(reason, cause)
 
-    enum class Status {
-        READY,
-        PENDING,
-        RECONCILING,
-        BLOCKED,
+    private sealed interface Status {
+        class Ready(
+            val mode: ProfileMode,
+        ) : Status
+
+        class Pending(
+            val record: ProfileRecord,
+            val attempt: Attempt,
+        ) : Status
+
+        data object Reconciling : Status
+
+        data object Blocked : Status
     }
 }
