@@ -18,6 +18,7 @@ import ru.h1karo.sharecontrol.paper.config.runtime.UpdateScheduleException
 import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
+import ru.h1karo.sharecontrol.updates.PreparedUpdateChange
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.UpdateSettings
 
@@ -37,7 +38,7 @@ internal class PaperUpdatePlatform
             }
         }
 
-        override fun observeSettings(prepare: (UpdateSettings) -> Runnable): AutoCloseable = config.onUpdates(prepare)
+        override fun observeSettings(prepare: (UpdateSettings) -> PreparedUpdateChange) = config.onUpdates(prepare)
 
         @Suppress("TooGenericExceptionCaught")
         override fun repeat(

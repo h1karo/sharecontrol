@@ -41,8 +41,10 @@ import ru.h1karo.sharecontrol.updates.release.SelectionResult
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Handler
@@ -268,15 +270,198 @@ internal class UpdatesModuleTest {
     }
 
     @Test
+    fun failedRetirementDisarmsBothTimersAndRetryAdoptsOnlyItsOwnTimer() {
+        val platform = TestUpdatePlatform()
+        val callbacks = mutableListOf<() -> Unit>()
+        platform.onRegister = { tick ->
+            callbacks += tick
+            tick()
+        }
+        var reads = 0
+        val environment =
+            UpdateEnvironment {
+                reads++
+                null
+            }
+        val runtime = createInjector(environment, platform = platform).getInstance(PluginRuntime::class.java)
+        val retirement = IllegalStateException("old timer")
+        val abandonment = IllegalStateException("new timer")
+        val failures = ArrayDeque(listOf(retirement, abandonment))
+        platform.onTimerClose = {
+            callbacks.forEach { it() }
+            failures.removeFirstOrNull()?.let { throw it }
+        }
+
+        try {
+            runtime.start()
+            val apply = checkNotNull(platform.configure)
+            val candidate = UpdateSettings(intervalMinutes = 5)
+            val thrown = assertThrows(IllegalStateException::class.java) { apply(candidate) }
+            assertSame(retirement, thrown)
+            assertEquals(listOf(abandonment), thrown.suppressed.toList())
+            assertTrue(platform.timers.isEmpty())
+            assertEquals(1, reads)
+
+            apply(candidate)
+            assertEquals(2, reads)
+            callbacks.forEach { it() }
+            assertEquals(3, reads)
+            assertEquals(1, platform.timers.size)
+        } finally {
+            runtime.stop()
+        }
+
+        callbacks.forEach { it() }
+        assertEquals(3, reads)
+    }
+
+    @Test
+    fun failedImmediateCheckLeavesTheNewTimerOwnedUntilStop() {
+        val platform = TestUpdatePlatform()
+        var reads = 0
+        val failure = IllegalStateException("environment")
+        val environment =
+            UpdateEnvironment {
+                reads++
+                if (reads == 2) {
+                    throw failure
+                }
+
+                null
+            }
+        val runtime = createInjector(environment, platform = platform).getInstance(PluginRuntime::class.java)
+        try {
+            runtime.start()
+            val apply = checkNotNull(platform.configure)
+            val old = platform.timers.single()
+            val candidate = UpdateSettings(intervalMinutes = 5)
+            assertSame(failure, assertThrows(IllegalStateException::class.java) { apply(candidate) })
+            old()
+            assertEquals(2, reads)
+            platform.timers.single().invoke()
+            assertEquals(3, reads)
+            apply(candidate.copy(notifyOnJoin = false))
+            assertEquals(3, reads)
+        } finally {
+            runtime.stop()
+        }
+
+        assertTrue(platform.timers.isEmpty())
+    }
+
+    @Test
+    fun adoptedTimerCanRetryTheSameInputAfterRejectedSubmission() {
+        val queue = LinkedBlockingQueue<Runnable>()
+        val platform = TestUpdatePlatform { queue.add(it) }
+        val worker = Executors.newSingleThreadExecutor()
+        val refusal = RejectedExecutionException("temporary refusal")
+        val executor =
+            object : ExecutorService by worker {
+                private var reject = true
+
+                override fun execute(command: Runnable) {
+                    if (reject) {
+                        reject = false
+                        throw refusal
+                    }
+
+                    worker.execute(command)
+                }
+            }
+        val logger = Logger.getAnonymousLogger()
+        val service =
+            UpdateCheckService(logger, executor, platform::enqueueDelivery) { SelectionResult.Current("4.0.0") }
+        var input: SelectionInput? = null
+        val injector = createInjector(UpdateEnvironment { input }, service, logger, platform = platform)
+        val runtime = injector.getInstance(PluginRuntime::class.java)
+        try {
+            runtime.start()
+            input = INPUT
+            val apply = checkNotNull(platform.configure)
+            val thrown =
+                assertThrows(RejectedExecutionException::class.java) {
+                    apply(UpdateSettings(intervalMinutes = 5))
+                }
+
+            assertSame(refusal, thrown)
+            assertNull(service.cached(INPUT))
+            platform.timers.single().invoke()
+            checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
+            assertEquals(SelectionResult.Current("4.0.0"), service.cached(INPUT))
+        } finally {
+            runtime.stop()
+        }
+    }
+
+    @Test
+    fun stopInvalidatesQueuedRepliesBeforeDetachingRegistrations() {
+        val queue = LinkedBlockingQueue<Runnable>()
+        val platform = TestUpdatePlatform { queue.add(it) }
+        val service =
+            UpdateCheckService(Logger.getAnonymousLogger(), delivery = platform::enqueueDelivery) {
+                SelectionResult.NoCompatibleBuild
+            }
+        val injector = createInjector(UpdateEnvironment { null }, service, platform = platform)
+        val runtime = injector.getInstance(PluginRuntime::class.java)
+        var replies = 0
+
+        try {
+            runtime.start()
+            service.checkAndDeliver(INPUT) { replies++ }
+            val queued = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
+            platform.onSubscriptionClose = { queued.run() }
+        } finally {
+            runtime.stop()
+        }
+
+        assertEquals(0, replies)
+    }
+
+    @Test
+    fun stopClosesPendingAndActiveTimersAndWorkersDespiteIndependentFailures() {
+        val platform = TestUpdatePlatform()
+        val executor = Executors.newSingleThreadExecutor()
+        val service = UpdateCheckService(Logger.getAnonymousLogger(), executor) { SelectionResult.NoCompatibleBuild }
+        val injector = createInjector(UpdateEnvironment { null }, service, platform = platform)
+        val runtime = injector.getInstance(PluginRuntime::class.java)
+        val observer = IllegalStateException("subscription")
+        val timer = IllegalStateException("timer")
+        val listener = IllegalStateException("join")
+        platform.onSubscriptionClose = failOnClose(observer)
+        platform.onTimerClose = failOnClose(timer)
+        platform.onJoinClose = failOnClose(listener)
+        runtime.start()
+        val pending = checkNotNull(platform.prepareChange)(UpdateSettings(intervalMinutes = 5))
+        assertEquals(2, platform.timers.size)
+
+        val thrown = assertThrows(IllegalStateException::class.java) { runtime.stop() }
+        assertSame(observer, thrown)
+        assertEquals(listOf(timer, listener), thrown.suppressed.toList())
+        assertTrue(executor.isTerminated)
+        assertNull(platform.join)
+        assertNull(platform.configure)
+        assertTrue(platform.timers.isEmpty())
+        assertThrows(IllegalStateException::class.java) { pending.activate() }
+        pending.close()
+    }
+
+    @Test
     fun attachmentFailureClosesTheUpdateService() {
         val executor = Executors.newSingleThreadExecutor()
         val service = UpdateCheckService(Logger.getAnonymousLogger(), executor) { SelectionResult.Current("4.0.0") }
         val error = IllegalStateException("environment unavailable")
-        val injector = createInjector(UpdateEnvironment { throw error }, service)
+        val platform = TestUpdatePlatform()
+        val listenerFailure = IllegalStateException("join")
+        platform.onTimerClose = failOnClose(error)
+        platform.onJoinClose = failOnClose(listenerFailure)
+        val injector = createInjector(UpdateEnvironment { throw error }, service, platform = platform)
         val runtime = injector.getInstance(PluginRuntime::class.java)
 
         try {
             assertSame(error, assertThrows(IllegalStateException::class.java) { runtime.start() })
+            assertEquals(listOf(listenerFailure), error.suppressed.toList())
+            assertNull(platform.join)
+            assertTrue(platform.timers.isEmpty())
             assertTrue(executor.isShutdown)
             runtime.stop()
         } finally {
@@ -365,6 +550,8 @@ internal class UpdatesModuleTest {
             firstService.close()
         }
     }
+
+    private fun failOnClose(failure: Throwable): () -> Unit = { throw failure }
 
     private fun createInjector(
         environment: UpdateEnvironment,

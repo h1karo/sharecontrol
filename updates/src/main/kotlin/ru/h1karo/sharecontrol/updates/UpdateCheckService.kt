@@ -92,18 +92,28 @@ internal class UpdateCheckService(
                 executor to discardResults()
             }
 
-        worker?.shutdownNow()
-        pending.forEach { it.cancel(false) }
+        val cleanup = UpdateCleanup()
+        cleanup.attempt { worker?.shutdownNow() }
+        pending.forEach { request -> cleanup.attempt { request.cancel(false) } }
         // Paper can close the plugin class loader as soon as disable returns.
-        worker?.close()
+        cleanup.attempt { worker?.close() }
+        cleanup.finish()
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun startCheck(input: SelectionInput): CompletableFuture<SelectionResult> {
         val worker = executor ?: newExecutor().also { executor = it }
         val result = CompletableFuture<SelectionResult>()
         inFlight[input] = result
         val requested = generation
-        worker.execute { runCheck(input, result, requested) }
+        try {
+            worker.execute { runCheck(input, result, requested) }
+        } catch (failure: Throwable) {
+            // Submission failed under the request lock. A retry must not join an unstarted lookup.
+            inFlight.remove(input, result)
+            throw failure
+        }
+
         return result
     }
 

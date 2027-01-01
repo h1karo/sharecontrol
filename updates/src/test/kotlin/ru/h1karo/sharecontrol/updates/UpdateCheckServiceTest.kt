@@ -18,6 +18,7 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -201,6 +202,36 @@ internal class UpdateCheckServiceTest {
 
             executor.shutdown()
             assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test
+    fun shutdownFailureStillCancelsRequestsAndClosesTheWorker() {
+        val worker = Executors.newSingleThreadExecutor()
+        val failure = IllegalStateException("shutdown failed")
+        val executor =
+            object : ExecutorService by worker {
+                override fun shutdownNow(): MutableList<Runnable> = throw failure
+            }
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val service =
+            UpdateCheckService(Logger.getAnonymousLogger(), executor) {
+                started.countDown()
+                assertTrue(finish.await(5, TimeUnit.SECONDS))
+                SelectionResult.NoCompatibleBuild
+            }
+        val request = service.check(input).toCompletableFuture()
+        request.whenComplete { _, _ -> finish.countDown() }
+
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertEquals(failure, assertThrows<IllegalStateException> { service.close() })
+            assertTrue(request.isCompletedExceptionally)
+            assertTrue(worker.isTerminated)
+        } finally {
+            finish.countDown()
+            worker.shutdownNow()
         }
     }
 
