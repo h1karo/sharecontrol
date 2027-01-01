@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import qualification.BlockMarkFixture;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
@@ -10,7 +11,6 @@ import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.ExperienceOrb;
@@ -73,13 +73,8 @@ final class BlockFixture {
         miner.setGameMode(minerMode);
     }
 
-    private NamespacedKey markKey(Block block) {
-        return new NamespacedKey("sharecontrol",
-            "block_mark_" + block.getX() + "_" + block.getY() + "_" + block.getZ());
-    }
-
     byte[] mark(Block block) {
-        return block.getChunk().getPersistentDataContainer().get(markKey(block), PersistentDataType.BYTE_ARRAY);
+        return block.getChunk().getPersistentDataContainer().get(BlockMarkFixture.key(block), PersistentDataType.BYTE_ARRAY);
     }
 
     UUID builderId(Block block) {
@@ -112,16 +107,9 @@ final class BlockFixture {
         return new UUID(data.getLong(), data.getLong());
     }
 
-    private byte[] seedRecord(String material, UUID id) {
-        byte[] key = material.getBytes(StandardCharsets.UTF_8);
-        return ByteBuffer.allocate(26 + key.length).putInt(0x5343424d).putInt(1)
-            .putShort((short) key.length).put(key)
-            .putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array();
-    }
-
     void seed(Block block) {
-        block.getChunk().getPersistentDataContainer().set(markKey(block), PersistentDataType.BYTE_ARRAY,
-            seedRecord(block.getType().getKey().getKey(), builder.getUniqueId()));
+        block.getChunk().getPersistentDataContainer().set(BlockMarkFixture.key(block), PersistentDataType.BYTE_ARRAY,
+            BlockMarkFixture.v1(block.getType().getKey().getKey(), builder.getUniqueId()));
     }
 
     int itemCount(Block block, Material type) {

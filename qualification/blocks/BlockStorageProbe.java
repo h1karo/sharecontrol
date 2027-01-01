@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import com.google.inject.Guice;
+import qualification.BlockMarkFixture;
 import com.google.inject.Injector;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,22 +30,13 @@ import ru.h1karo.sharecontrol.paper.blocks.position.BlockPositionsKt;
 
 /** Exercise the installed modules in a separate enablement, without publishing another command. */
 final class BlockStorageProbe {
-    @SuppressWarnings("unchecked")
-    private static Injector assemble(JavaPlugin plugin) throws Exception {
-        var modules = plugin.getClass().getDeclaredMethod("pluginModules");
-        modules.setAccessible(true);
-        var injector = Guice.createInjector((List<com.google.inject.Module>) modules.invoke(plugin));
-        injector.getInstance(ru.h1karo.sharecontrol.paper.command.PaperCommands.class);
-        return injector;
-    }
-
     private static void require(boolean result, String operation) {
         if (!result) {
             throw new AssertionError(operation);
         }
     }
 
-    static void check(JavaPlugin plugin, Block reference) throws Exception {
+    static void check(JavaPlugin plugin, Injector first, Block reference) throws Exception {
         var world = reference.getWorld();
         Block left = world.getBlockAt(-17, world.getMaxHeight() - 2, -16);
         Block right = left.getRelative(1, 0, 0);
@@ -52,16 +44,16 @@ final class BlockStorageProbe {
         var key = new NamespacedKey(plugin, "movement_unreadable_probe");
         byte[] damaged = {0, 3, 5};
         require(!data.has(key) && left.isEmpty() && right.isEmpty(), "unused probe positions");
-        var first = assemble(plugin);
-        InspectProbe.checkCommands(plugin, first);
         exerciseMarks(first, left, right);
+        batchFailure(plugin, reference, false);
+        batchFailure(plugin, reference, true);
         exerciseJournal(plugin, left);
         failedConfirmation(plugin, left, false);
         failedConfirmation(plugin, left, true);
         data.set(key, PersistentDataType.BYTE_ARRAY, damaged);
         try {
             for (int attempt = 0; attempt < 3; attempt++) {
-                exerciseLifecycle(plugin, attempt == 0 ? first : assemble(plugin), left, right, attempt);
+                exerciseLifecycle(plugin, attempt == 0 ? first : BlockEnablement.assemble(plugin), left, right, attempt);
                 require(Arrays.equals(damaged, data.get(key, PersistentDataType.BYTE_ARRAY)), "durable recovery bytes");
             }
         } finally {
@@ -69,6 +61,45 @@ final class BlockStorageProbe {
         }
 
         plugin.getLogger().info("BLOCK PASS Guice mark ports, tickets, failed attach, failed stop and re-enable");
+    }
+
+    private static void batchFailure(JavaPlugin fixture, Block target, boolean repeated) {
+        var data = target.getChunk().getPersistentDataContainer().getAdapterContext().newPersistentDataContainer();
+        var key = new org.bukkit.NamespacedKey(fixture, "rollback");
+        byte[] original = {3, 5, 8};
+        data.set(key, PersistentDataType.BYTE_ARRAY, original);
+        var primary = new IllegalStateException("write");
+        var recovery = repeated ? primary : new IllegalArgumentException("recovery");
+        var type = org.bukkit.persistence.PersistentDataContainer.class;
+        int[] attempts = {0};
+        var wrapper = (org.bukkit.persistence.PersistentDataContainer) java.lang.reflect.Proxy.newProxyInstance(
+            type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
+                var result = method.invoke(data, args);
+                if (method.getName().equals("readFromBytes")) {
+                    if (attempts[0]++ % 2 == 0) {
+                        require(!data.has(key), "batch mutation took effect before failure");
+                        throw primary;
+                    }
+                    if (attempts[0] == 2) throw recovery;
+                }
+                return result;
+            });
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkBatchWriteKt.writeChunkMarkBatch(
+                    wrapper, Collections.singletonMap(key, null));
+                throw new AssertionError("batch did not propagate failure");
+            } catch (BlockMarkUnavailableException failure) {
+                require(attempts[0] == 2 * attempt && failure.getCause() == primary, "retained primary cause");
+                var suppressed = failure.getSuppressed();
+                require(attempt == 1 ? suppressed.length == 1 && suppressed[0] == recovery : suppressed.length == 0,
+                    "recovery evidence belongs to this attempt");
+                require(primary.getSuppressed().length == 0, "provider exception remained reusable");
+                require(Arrays.equals(original, data.get(key, PersistentDataType.BYTE_ARRAY)),
+                    "batch restored original bytes");
+            }
+        }
+        fixture.getLogger().info("BLOCK PASS batch rollback after mutation repeatedCause=" + repeated);
     }
 
     private static void exerciseMarks(Injector injector, Block left, Block right) throws Exception {
@@ -117,7 +148,7 @@ final class BlockStorageProbe {
         require(batch.writeBatch(one, Map.of(a, move)).equals(
             new BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.CONFLICTING_MARK)), "stale snapshot");
         require(single.read(b, "air") == BlockMarkReadResult.Unmarked.INSTANCE, "neighbor untouched");
-        var unknown = new NamespacedKey("sharecontrol", "block_mark_-17_"+left.getY()+"_-16");
+        var unknown = BlockMarkFixture.key(left);
         var data = left.getChunk().getPersistentDataContainer();
         data.set(unknown, PersistentDataType.BYTE_ARRAY, new byte[]{42});
         try {
@@ -146,7 +177,7 @@ final class BlockStorageProbe {
     }
 
     private static void exerciseJournal(JavaPlugin plugin, Block block) throws Exception {
-        var injector = assemble(plugin);
+        var injector = BlockEnablement.assemble(plugin);
         var lifecycle = injector.getInstance(BlockOriginLifecycle.class);
         var pending = injector.getInstance(PendingBlockChanges.class);
         var data = block.getChunk().getPersistentDataContainer();
@@ -197,7 +228,7 @@ final class BlockStorageProbe {
 
     // Forward to the real chunk store. Fail after set or return different bytes on the confirming read.
     private static void failedConfirmation(JavaPlugin plugin, Block block, boolean throwAfterSet) throws Exception {
-        var injector = assemble(plugin);
+        var injector = BlockEnablement.assemble(plugin);
         var journal = injector.getInstance(MovementJournal.class);
         var chunk = block.getChunk();
         var data = chunk.getPersistentDataContainer();

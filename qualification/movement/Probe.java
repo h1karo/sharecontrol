@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
+import qualification.BlockMarkFixture;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -139,24 +139,17 @@ public final class Probe extends JavaPlugin implements Listener {
 
     private Block at(int x, int y, int z) { return world.getBlockAt(x,y,z); }
     private Block lane(int x, int z) { return at(x,200,z); }
-    private NamespacedKey key(Block b) {
-        return new NamespacedKey("sharecontrol","block_mark_" + b.getX() + "_" + b.getY() + "_" + b.getZ());
-    }
     private byte[] record(String material) {
-        byte[] s = material.getBytes(StandardCharsets.UTF_8);
-        return ByteBuffer.allocate(26+s.length).putInt(0x5343424d).putInt(1)
-            .putShort((short)s.length).put(s).putLong(1).putLong(2).array();
+        return BlockMarkFixture.v1(material, new UUID(1, 2));
     }
     private byte[] revisedRecord(String material, long builder, long revision) {
-        byte[] s=material.getBytes(StandardCharsets.UTF_8);
-        return ByteBuffer.allocate(42+s.length).putInt(0x5343424d).putInt(2)
-            .putShort((short)s.length).put(s).putLong(1).putLong(builder).putLong(2).putLong(revision).array();
+        return BlockMarkFixture.v2(material, new UUID(1, builder), new UUID(2, revision));
     }
     private byte[] bytes(Block b) {
-        return b.getChunk().getPersistentDataContainer().get(key(b),PersistentDataType.BYTE_ARRAY);
+        return b.getChunk().getPersistentDataContainer().get(BlockMarkFixture.key(b),PersistentDataType.BYTE_ARRAY);
     }
     private void put(Block b, byte[] bytes) {
-        b.getChunk().getPersistentDataContainer().set(key(b),PersistentDataType.BYTE_ARRAY,bytes);
+        b.getChunk().getPersistentDataContainer().set(BlockMarkFixture.key(b),PersistentDataType.BYTE_ARRAY,bytes);
     }
     private void mark(Block b) { put(b,record(b.getType().getKey().getKey())); }
     private boolean marked(Block b, String material) { return Arrays.equals(bytes(b),record(material)); }

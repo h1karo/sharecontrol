@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import org.bukkit.Bukkit;
 import org.bukkit.GameRules;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -75,9 +76,22 @@ public final class QualificationBlocks extends JavaPlugin {
 
         switch (phase) {
             case "protect" -> mining.preparePlacement();
-            case "dismantle" -> mining.prepareMining();
+            case "dismantle" -> mining.prepareMining(this::checkProbes);
             case "baseline", "performance" -> measurements.preparePerformance(phase);
             default -> throw new AssertionError("unknown phase " + phase);
+        }
+    }
+
+    private void checkProbes(Block target) {
+        var plugin = (JavaPlugin) Bukkit.getPluginManager().getPlugin("ShareControl");
+        if (plugin == null || !plugin.isEnabled()) throw new AssertionError("ShareControl inactive");
+        try {
+            var first = BlockEnablement.assemble(plugin);
+            InspectProbe.checkCommands(plugin, first);
+            InspectProbe.check(plugin, this, fixture.miner, fixture.builder.getUniqueId(), target);
+            BlockStorageProbe.check(plugin, first, target);
+        } catch (Exception failure) {
+            throw new AssertionError("command, inspection or storage probe failed", failure);
         }
     }
 }

@@ -22,8 +22,6 @@ import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileItemGuard;
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerProfileCodec;
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -335,12 +333,8 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         for (var b : List.of(mined, single.getRelative(0, -1, 0), foot.getRelative(0, -1, 0),
             head.getRelative(0, -1, 0))) {
             b.setType(Material.STONE, false);
-            var name = "stone".getBytes(StandardCharsets.UTF_8);
-            var bytes = ByteBuffer.allocate(64).putInt(0x5343424D).putInt(1)
-                .putShort((short) name.length).put(name)
-                .putLong(p.getUniqueId().getMostSignificantBits()).putLong(p.getUniqueId().getLeastSignificantBits());
-            b.getChunk().getPersistentDataContainer().set(markKey(b), PersistentDataType.BYTE_ARRAY,
-                Arrays.copyOf(bytes.array(), bytes.position()));
+            b.getChunk().getPersistentDataContainer().set(BlockMarkFixture.key(b), PersistentDataType.BYTE_ARRAY,
+                BlockMarkFixture.v1("stone", p.getUniqueId()));
         }
         var originalData = blocks.stream().map(b -> b.getBlockData().getAsString()).toList();
         var originalMarks = blocks.stream().map(this::markBytes).toArray(byte[][]::new);
@@ -387,12 +381,8 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         });
     }
 
-    private NamespacedKey markKey(Block b) {
-        return new NamespacedKey(share, "block_mark_" + b.getX() + "_" + b.getY() + "_" + b.getZ());
-    }
-
     private byte[] markBytes(Block b) {
-        return b.getChunk().getPersistentDataContainer().get(markKey(b), PersistentDataType.BYTE_ARRAY);
+        return b.getChunk().getPersistentDataContainer().get(BlockMarkFixture.key(b), PersistentDataType.BYTE_ARRAY);
     }
 
     private ItemStack[] copyContents(Player p) {

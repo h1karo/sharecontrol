@@ -9,7 +9,7 @@ require_actor
 mkdir classes server
 prepare_server server
 classpath="$CANDIDATE:$(paper_libraries /paper-dist)"
-javac -proc:none -cp "$classpath" -d classes "$src/PolicyProbe.java"
+javac -proc:none -cp "$classpath" -d classes "$src/../BlockMarkFixture.java" "$src/PolicyProbe.java"
 printf 'name: PolicyProbe\nversion: 1.0\nmain: qualification.PolicyProbe\napi-version: "26.3"\ndepend: [ShareControl]\n' > classes/plugin.yml
 jar cf server/policy.jar -C classes .
 mv server/policy.jar server/plugins/

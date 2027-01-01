@@ -24,7 +24,6 @@ import org.bukkit.inventory.*;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public final class BedProbe extends JavaPlugin implements Listener {
@@ -385,19 +384,14 @@ public final class BedProbe extends JavaPlugin implements Listener {
     }
 
     private byte[] mark(Block block) {
-        var key = new NamespacedKey(Bukkit.getPluginManager().getPlugin("ShareControl"),
-            "block_mark_" + block.getX() + "_" + block.getY() + "_" + block.getZ());
+        var key = BlockMarkFixture.key(block);
         return block.getChunk().getPersistentDataContainer().get(key, PersistentDataType.BYTE_ARRAY);
     }
 
     private void markSupport(Block block) {
-        var key = new NamespacedKey(Bukkit.getPluginManager().getPlugin("ShareControl"),
-            "block_mark_" + block.getX() + "_" + block.getY() + "_" + block.getZ());
-        var name = "stone".getBytes(StandardCharsets.UTF_8);
-        var bytes = ByteBuffer.allocate(64).putInt(0x5343424D).putInt(1)
-            .putShort((short) name.length).put(name).putLong(15).putLong(10);
+        var key = BlockMarkFixture.key(block);
         block.getChunk().getPersistentDataContainer().set(key, PersistentDataType.BYTE_ARRAY,
-            Arrays.copyOf(bytes.array(), bytes.position()));
+            BlockMarkFixture.v1("stone", new UUID(15, 10)));
     }
 
     private void check(boolean ok, String label) {

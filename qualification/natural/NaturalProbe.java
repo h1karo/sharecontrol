@@ -5,7 +5,6 @@ package qualification;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -180,8 +179,7 @@ public final class NaturalProbe extends JavaPlugin {
     }
 
     private byte[] mark(Block block) {
-        var key = new NamespacedKey("sharecontrol",
-            "block_mark_" + block.getX() + "_" + block.getY() + "_" + block.getZ());
+        var key = BlockMarkFixture.key(block);
         return block.getChunk().getPersistentDataContainer().get(key, PersistentDataType.BYTE_ARRAY);
     }
 
