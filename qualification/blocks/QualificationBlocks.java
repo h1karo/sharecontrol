@@ -89,6 +89,7 @@ public final class QualificationBlocks extends JavaPlugin {
             var first = BlockEnablement.assemble(plugin);
             InspectProbe.checkCommands(plugin, first);
             InspectProbe.check(plugin, this, fixture.miner, fixture.builder.getUniqueId(), target);
+            BlockStorageProbe.checkEditConflicts(plugin, first, target);
             BlockStorageProbe.check(plugin, first, target);
         } catch (Exception failure) {
             throw new AssertionError("command, inspection or storage probe failed", failure);

@@ -5,10 +5,8 @@ package ru.h1karo.sharecontrol.paper.command
 
 import com.google.inject.Inject
 import com.google.inject.Singleton
-import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.command.CommandTable
 import ru.h1karo.sharecontrol.command.RootCommand
-import ru.h1karo.sharecontrol.paper.command.blocks.BlockCommandTarget
 import java.util.Collections
 
 /** Combines shared and Paper branches once, before the root is published. */
@@ -29,11 +27,11 @@ internal class PaperCommands
         }
 
         fun execute(
-            context: CommandContext,
+            invocation: PaperBranch.Invocation,
             arguments: List<String>,
-            resolveTarget: () -> BlockCommandTarget,
         ): Boolean {
+            val context = invocation.context
             val branch = arguments.firstOrNull()?.let(paper::findBranch) ?: return shared.execute(context, arguments)
-            return branch.execute(context, arguments.drop(1), resolveTarget)
+            return branch.execute(invocation, arguments.drop(1))
         }
     }

@@ -28,6 +28,7 @@ import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.command.PaperCommands
+import ru.h1karo.sharecontrol.paper.command.invocation
 import ru.h1karo.sharecontrol.paper.delivery.broadcastMessage
 import ru.h1karo.sharecontrol.paper.delivery.component
 import ru.h1karo.sharecontrol.paper.worldpolicy.RulesMessages
@@ -37,8 +38,6 @@ import java.util.Properties
 import java.util.logging.Logger
 
 internal class BaseCommandsModuleTest {
-    private val unexpectedTarget = { error("Unexpected target lookup") }
-
     @Test
     fun helpGrantDoesNotAuthorizeVersionAndDenialLeavesVersionUnread() {
         var versionReads = 0
@@ -51,8 +50,8 @@ internal class BaseCommandsModuleTest {
         val messages = injector.getInstance(MessageService::class.java)
         val context = RecordingContext(messages, Locale.forLanguageTag("ru-RU"), BaseCommandsModule.HELP.node)
 
-        assertTrue(root.execute(context, listOf("help"), unexpectedTarget))
-        assertTrue(root.execute(context, listOf("version"), unexpectedTarget))
+        assertTrue(root.execute(context.invocation(), listOf("help")))
+        assertTrue(root.execute(context.invocation(), listOf("version")))
 
         assertEquals(0, versionReads)
         assertEquals(
@@ -71,9 +70,9 @@ internal class BaseCommandsModuleTest {
         val messages = injector.getInstance(MessageService::class.java)
         val context = RecordingContext(messages, Locale.CANADA, BaseCommandsModule.VERSION.node)
 
-        assertTrue(root.execute(context, listOf("help"), unexpectedTarget))
-        assertTrue(root.execute(context, listOf("version"), unexpectedTarget))
-        assertFalse(root.execute(context, listOf("version", "unexpected"), unexpectedTarget))
+        assertTrue(root.execute(context.invocation(), listOf("help")))
+        assertTrue(root.execute(context.invocation(), listOf("version")))
+        assertFalse(root.execute(context.invocation(), listOf("version", "unexpected")))
 
         assertEquals(
             listOf(

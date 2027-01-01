@@ -9,9 +9,9 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkMarkData.StoredRecord
 
@@ -61,7 +61,7 @@ internal class ChunkBlockMarkRecords(
         live: LiveBlockShape,
         expectedMark: BlockMarks.Expected,
         edit: BlockMarkEdit,
-    ): BlockMarkEditResult.Stored {
+    ): BlockMarkWriteResult {
         val previous = requireExpectedState(container, key, expectedMark)
         if (live.multipart || previous?.mark?.materialKey?.let(isStoredMaterialMultipart) == true) {
             throw BlockMarkConflictException(BlockMarkConflictException.Reason.MULTIPLE_POSITIONS)
@@ -104,26 +104,26 @@ internal class ChunkBlockMarkRecords(
         materialKey: String,
         attribution: BlockAttribution,
         previous: StoredRecord.Available?,
-    ): BlockMarkEditResult.Stored {
+    ): BlockMarkWriteResult {
         if (previous?.mark?.materialKey == materialKey) {
-            return BlockMarkEditResult.Unchanged
+            return BlockMarkWriteResult.Unchanged
         }
 
         val mark = data.write(container, key, materialKey, attribution, previous?.encoded)
-        return BlockMarkEditResult.Changed(previous?.mark, mark)
+        return BlockMarkWriteResult.Changed(previous?.mark, mark)
     }
 
     private fun unmark(
         container: PersistentDataContainer,
         key: NamespacedKey,
         previous: StoredRecord.Available?,
-    ): BlockMarkEditResult.Stored {
+    ): BlockMarkWriteResult {
         if (previous == null) {
-            return BlockMarkEditResult.Unchanged
+            return BlockMarkWriteResult.Unchanged
         }
 
         data.remove(container, key, previous.encoded)
-        return BlockMarkEditResult.Changed(previous.mark, null)
+        return BlockMarkWriteResult.Changed(previous.mark, null)
     }
 
     fun clearBlockMark(

@@ -26,8 +26,8 @@ internal class PaperCommandsTest {
             )
         val paper =
             mutableMapOf(
-                "inspect" to PaperBranch { _, _, _ -> calls.add("inspect") },
-                "help" to PaperBranch { _, _, _ -> calls.add("help") },
+                "inspect" to PaperBranch { _, _ -> calls.add("inspect") },
+                "help" to PaperBranch { _, _ -> calls.add("help") },
             )
         val root = RootCommand(shared)
         val commands = PaperCommands(root, paper)
@@ -37,15 +37,15 @@ internal class PaperCommandsTest {
 
         assertEquals(setOf("update"), root.branchNames)
         assertEquals(listOf("inspect", "help", "update"), commands.branchNames.toList())
-        assertTrue(commands.execute(Sender, listOf("HELP")) { error("Unexpected target") })
-        assertTrue(commands.execute(Sender, listOf("UPDATE", "check")) { error("Unexpected target") })
+        assertTrue(commands.execute(Sender.invocation(), listOf("HELP")))
+        assertTrue(commands.execute(Sender.invocation(), listOf("UPDATE", "check")))
         assertEquals(listOf("help", "check"), calls)
     }
 
     @Test
     fun invalidNamesAndCrossModuleCollisionsFailBeforePublication() {
         val shared = RootCommand(mapOf("update" to CommandBranch { _, _ -> true }))
-        val branch = PaperBranch { _, _, _ -> true }
+        val branch = PaperBranch { _, _ -> true }
         for (name in listOf("", "up date", "Update", "update")) {
             assertThrows(IllegalArgumentException::class.java) {
                 PaperCommands(shared, mapOf(name to branch))

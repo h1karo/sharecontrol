@@ -9,8 +9,8 @@ import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
@@ -39,7 +39,7 @@ internal class SingleBlockMarkEditTest {
         )
         assertEquals(0, marks.editCalls)
         assertEquals(
-            BlockMarkEditResult.Changed(null, BlockMark("stone", attribution)),
+            BlockMarkEditResult.Completed(BlockMarkWriteResult.Changed(null, BlockMark("stone", attribution))),
             setBlockMark(position, "stone", attribution, BlockMarks.Expected.Absent, stoneOnlyRules),
         )
         assertEquals(1, marks.editCalls)
@@ -98,8 +98,11 @@ internal class SingleBlockMarkEditTest {
         )
         assertEquals(0, marks.editCalls)
 
-        val expected = BlockMarkEditResult.Changed(old.mark, BlockMark("stone", attribution))
-        assertEquals(expected, setBlockMark(position, "stone", attribution, old, stoneOnlyRules))
+        val change = BlockMarkWriteResult.Changed(old.mark, BlockMark("stone", attribution))
+        assertEquals(
+            BlockMarkEditResult.Completed(change),
+            setBlockMark(position, "stone", attribution, old, stoneOnlyRules),
+        )
         assertEquals(1, marks.editCalls)
     }
 
@@ -116,11 +119,11 @@ internal class SingleBlockMarkEditTest {
             observedMaterialKey: String,
             expectedMark: BlockMarks.Expected,
             edit: BlockMarkEdit,
-        ): BlockMarkEditResult.Stored {
+        ): BlockMarkWriteResult {
             editCalls += 1
             val previous = (expectedMark as? BlockMarks.Expected.Present)?.mark
             val builder = (edit as BlockMarkEdit.Mark).attribution
-            return BlockMarkEditResult.Changed(previous, BlockMark(observedMaterialKey, builder))
+            return BlockMarkWriteResult.Changed(previous, BlockMark(observedMaterialKey, builder))
         }
 
         override fun recordPlacement(

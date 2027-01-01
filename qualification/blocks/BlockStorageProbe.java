@@ -34,6 +34,44 @@ final class BlockStorageProbe {
         }
     }
 
+    static void checkEditConflicts(JavaPlugin plugin, Injector injector, Block target) {
+        var marks = injector.getInstance(BlockMarks.class);
+        var pending = injector.getInstance(PendingBlockChanges.class);
+        var position = BlockPositionsKt.position(target);
+        var data = target.getChunk().getPersistentDataContainer();
+        var key = BlockMarkFixture.key(target);
+        var original = data.get(key, PersistentDataType.BYTE_ARRAY);
+        require(original != null, "saved ore record");
+        var prior = (BlockMarkReadResult.Marked) marks.read(position, "diamond_ore");
+        var present = new BlockMarks.Expected.Present(prior.getMark());
+        var unchanged = new BlockMarkEdit.Mark(prior.getMark().getAttribution());
+        expectEditConflict(BlockMarkConflictException.Reason.MATERIAL_CHANGED,
+            () -> marks.editBlockMark(position, "stone", present, unchanged));
+        expectEditConflict(BlockMarkConflictException.Reason.MARK_CHANGED,
+            () -> marks.editBlockMark(position, "diamond_ore", BlockMarks.Expected.Absent.INSTANCE, unchanged));
+        pending.reserve(List.of(target), () -> true);
+        try {
+            require(pending.contains(position), "ore reserved");
+            expectEditConflict(BlockMarkConflictException.Reason.CHANGE_PENDING,
+                () -> marks.editBlockMark(position, "diamond_ore", present, unchanged));
+        } finally {
+            pending.settle();
+        }
+        require(!pending.contains(position), "ore released");
+        require(prior.equals(marks.read(position, "diamond_ore"))
+            && Arrays.equals(original, data.get(key, PersistentDataType.BYTE_ARRAY)), "conflict changed the record");
+        plugin.getLogger().info("BLOCK PASS live material, record and reservation conflicts before no-op");
+    }
+
+    private static void expectEditConflict(BlockMarkConflictException.Reason expected, Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("missing conflict " + expected);
+        } catch (BlockMarkConflictException conflict) {
+            if (conflict.getReason() != expected) throw conflict;
+        }
+    }
+
     static void check(JavaPlugin plugin, Injector first, Block reference) throws Exception {
         var world = reference.getWorld();
         Block left = world.getBlockAt(-17, world.getMaxHeight() - 2, -16);
@@ -81,8 +119,8 @@ final class BlockStorageProbe {
             String name = material.getKey().getKey();
             try {
                 var result = single.editBlockMark(a, name, absent, new BlockMarkEdit.Mark(owner));
-                require(result instanceof BlockMarkEditResult.Changed, "single live shape");
-                var written = ((BlockMarkEditResult.Changed)result).getAfter();
+                require(result instanceof BlockMarkWriteResult.Changed, "single live shape");
+                var written = ((BlockMarkWriteResult.Changed)result).getAfter();
                 try {
                     single.editBlockMark(a, name, new BlockMarks.Expected.Present(written), BlockMarkEdit.Clear.INSTANCE);
                     throw new AssertionError("stored multipart shape was editable");

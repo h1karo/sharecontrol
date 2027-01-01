@@ -4,9 +4,10 @@
 package ru.h1karo.sharecontrol.paper.command.blocks
 
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
+import ru.h1karo.sharecontrol.core.blocks.marks.edit.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.ClearBlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.SetBlockMark
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
@@ -57,7 +58,7 @@ internal class EditTargetMark(
     sealed interface Outcome {
         data class Changed(
             val edit: BlockMarkEdit,
-            val change: BlockMarkEditResult.Changed,
+            val change: BlockMarkWriteResult.Changed,
         ) : Outcome
 
         data object AlreadyMarked : Outcome
@@ -80,23 +81,25 @@ internal class EditTargetMark(
         result: BlockMarkEditResult,
     ): Outcome =
         when (result) {
-            is BlockMarkEditResult.Changed -> {
-                Outcome.Changed(edit, result)
+            is BlockMarkEditResult.Completed -> completed(edit, result.writeResult)
+            is BlockMarkEditResult.IneligibleMaterial -> Outcome.IneligibleMaterial(result.denial)
+            BlockMarkEditResult.MultiPosition -> Outcome.MultiPosition
+        }
+
+    private fun completed(
+        edit: BlockMarkEdit,
+        write: BlockMarkWriteResult,
+    ): Outcome =
+        when (write) {
+            is BlockMarkWriteResult.Changed -> {
+                Outcome.Changed(edit, write)
             }
 
-            BlockMarkEditResult.Unchanged -> {
+            BlockMarkWriteResult.Unchanged -> {
                 when (edit) {
                     is BlockMarkEdit.Mark -> Outcome.AlreadyMarked
                     BlockMarkEdit.Clear -> Outcome.AlreadyUnmarked
                 }
-            }
-
-            is BlockMarkEditResult.IneligibleMaterial -> {
-                Outcome.IneligibleMaterial(result.denial)
-            }
-
-            BlockMarkEditResult.MultiPosition -> {
-                Outcome.MultiPosition
             }
         }
 

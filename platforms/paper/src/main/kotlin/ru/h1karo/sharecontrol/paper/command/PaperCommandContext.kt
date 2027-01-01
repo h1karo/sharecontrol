@@ -31,11 +31,15 @@ internal class PaperCommandContext(
         if (plugin.server.isPrimaryThread) {
             sendIfAvailable(message)
         } else {
-            try {
-                plugin.server.scheduler.runTask(plugin, deferredReply(message, ::sendIfAvailable))
-            } catch (_: IllegalPluginAccessException) {
-                // A shutdown may begin after the enabled check and before scheduling.
-            }
+            enqueueReply(message)
+        }
+    }
+
+    private fun enqueueReply(message: Message) {
+        try {
+            plugin.server.scheduler.runTask(plugin, Runnable { sendIfAvailable(message) })
+        } catch (_: IllegalPluginAccessException) {
+            // A shutdown may begin after the enabled check and before scheduling.
         }
     }
 

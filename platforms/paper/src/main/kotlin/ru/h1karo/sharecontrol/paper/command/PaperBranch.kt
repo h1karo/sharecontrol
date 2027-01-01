@@ -3,14 +3,18 @@
 
 package ru.h1karo.sharecontrol.paper.command
 
+import org.bukkit.command.CommandSender
 import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.paper.command.blocks.BlockCommandTarget
 
 internal fun interface PaperBranch {
-    /** Resolve the sender's target on the server thread only after input and permission checks. */
+    /** Use the original sender only during synchronous dispatch on the server thread. */
     fun execute(
-        context: CommandContext,
+        invocation: Invocation,
         arguments: List<String>,
-        resolveTarget: () -> BlockCommandTarget,
     ): Boolean
+
+    class Invocation(
+        val context: CommandContext,
+        val sender: CommandSender,
+    )
 }

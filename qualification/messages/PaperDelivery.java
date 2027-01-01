@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -24,6 +25,7 @@ import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageDomain;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.paper.command.PaperCommands;
+import ru.h1karo.sharecontrol.paper.command.PaperReplySession;
 import ru.h1karo.sharecontrol.paper.command.PaperRootCommand;
 import ru.h1karo.sharecontrol.paper.ShareControlPlugin;
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;
@@ -57,7 +59,8 @@ final class PaperDelivery {
         var messages = new MessageService(activeCatalog::get);
         var locale = new AtomicReference<>("es");
         var connected = new AtomicBoolean(true);
-        var active = new AtomicBoolean(true);
+        var sessions = new PaperReplySession();
+        long initial = sessions.begin();
         var sent = new ArrayList<String>();
         var player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[] { Player.class },
             (proxy, method, args) -> switch (method.getName()) {
@@ -91,16 +94,19 @@ final class PaperDelivery {
             return true;
         }));
         var access = new PaperAccess((sender, node) -> sender.hasPermission(node), node -> null);
-        var command = new PaperRootCommand(probe.plugin, new PaperCommands(rootCommand, Map.of()), access, messages, active::get);
+        var command = new PaperRootCommand(probe.plugin, new PaperCommands(rootCommand, Map.of()), access, messages,
+            () -> sessions.isCurrent(initial));
         command.execute(stack, new String[] { "probe" });
         probe.need(context.get() != null, "Paper command captured context");
         context.get().reply(notice);
         probe.need(sent.equals(List.of("[ShareControl] Actualización 3.0.0: ShareControl-Paper26.3.jar")),
             "cached notice delivered through Paper with prefix and locale");
-        var message = new Message("base", "version", Map.of("version", "&c{literal}"),
+        var arguments = new HashMap<>(Map.of("version", "&c{literal}"));
+        var message = new Message("base", "version", arguments,
             Message.Cause.COMMAND_REPLY, Message.Channel.CHAT);
         locale.set("en");
         queuePaperReply(context.get(), message);
+        arguments.clear();
         var spanish = root.resolve("locales/es.properties");
         Files.writeString(spanish, probe.replaceKey(Files.readString(spanish), "base.version", "Recargada {version}"));
         activeCatalog.set(store.loadInstalled(root, settings));
@@ -114,8 +120,20 @@ final class PaperDelivery {
                 probe.need(sent.size() == 2, "Paper drops reply after disconnect");
                 connected.set(true);
                 queuePaperReply(context.get(), message);
-                active.set(false);
-                laterPaperCheck(() -> probe.need(sent.size() == 2, "Paper drops reply after session invalidation"));
+                long replacement = sessions.begin();
+                laterPaperCheck(() -> {
+                    probe.need(sent.size() == 2, "Paper drops reply after session replacement");
+                    var next = new PaperRootCommand(probe.plugin, new PaperCommands(rootCommand, Map.of()), access,
+                        messages, () -> sessions.isCurrent(replacement));
+                    context.set(null);
+                    next.execute(stack, new String[] { "probe" });
+                    context.get().reply(message);
+                    probe.need(sent.size() == 3 && sent.getLast().equals("Recargada &c{literal}"),
+                        "Paper delivers through replacement session");
+                    queuePaperReply(context.get(), message);
+                    sessions.invalidate();
+                    laterPaperCheck(() -> probe.need(sent.size() == 3, "Paper drops reply after session invalidation"));
+                });
             });
         });
     }

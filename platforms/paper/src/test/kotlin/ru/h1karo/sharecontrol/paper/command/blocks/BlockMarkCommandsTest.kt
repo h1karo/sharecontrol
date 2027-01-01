@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.command.blocks
 
 import com.google.inject.Guice
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+import org.bukkit.command.CommandSender
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -19,9 +20,9 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.messages.Message
@@ -29,11 +30,13 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.command.PaperCommands
+import ru.h1karo.sharecontrol.paper.command.invocation
 import ru.h1karo.sharecontrol.paper.command.registration.BlockMarkCommandsModule
 import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.delivery.component
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.IdentityHashMap
 import java.util.Locale
 import java.util.UUID
 import java.util.logging.Handler
@@ -307,13 +310,13 @@ internal class BlockMarkCommandsTest {
     @Test
     fun onlyACompletedChangeReportsAnEdit() {
         val mark = BlockMark("stone", actor)
-        val marks = RecordingMarks(BlockMarkEditResult.Changed(before = null, after = mark))
+        val marks = RecordingMarks(BlockMarkWriteResult.Changed(before = null, after = mark))
         val root = createRoot(marks)
         val context = Context("mark", Locale.ENGLISH)
 
         assertTrue(root.execute(context, listOf("mark")))
         marks.current = BlockMarkReadResult.Marked(mark)
-        marks.editResult = BlockMarkEditResult.Unchanged
+        marks.editResult = BlockMarkWriteResult.Unchanged
         assertTrue(root.execute(context, listOf("mark")))
 
         assertEquals(
@@ -331,14 +334,14 @@ internal class BlockMarkCommandsTest {
     @Test
     fun onlyTheFirstClearLogsRemoval() {
         val mark = BlockMark("stone", actor)
-        val marks = RecordingMarks(BlockMarkEditResult.Changed(before = mark, after = null))
+        val marks = RecordingMarks(BlockMarkWriteResult.Changed(before = mark, after = null))
         marks.current = BlockMarkReadResult.Marked(mark)
         val root = createRoot(marks)
         val context = Context("unmark", Locale.forLanguageTag("ru-RU"))
 
         assertTrue(root.execute(context, listOf("unmark")))
         marks.current = BlockMarkReadResult.Unmarked
-        marks.editResult = BlockMarkEditResult.Unchanged
+        marks.editResult = BlockMarkWriteResult.Unchanged
         assertTrue(root.execute(context, listOf("unmark")))
 
         assertEquals(
@@ -351,6 +354,7 @@ internal class BlockMarkCommandsTest {
         assertTrue(logs.single().message.endsWith("$mark -> null"))
     }
 
+    private val targets = IdentityHashMap<CommandSender, Context>()
     private val logs = mutableListOf<LogRecord>()
     private val logger = Logger.getAnonymousLogger()
     private lateinit var messages: MessageService
@@ -361,7 +365,8 @@ internal class BlockMarkCommandsTest {
     ): PaperCommands {
         Files.writeString(dataDirectory.resolve("config.yml"), TEST_CONFIGURATION)
         val config = BlockCommandFixture(dataDirectory, marks, pending, logger)
-        val injector = Guice.createInjector(CommandsModule(), MessagesModule(), BlockMarkCommandsModule(), config)
+        val commands = BlockMarkCommandsModule { sender -> targets.getValue(sender).resolveTarget() }
+        val injector = Guice.createInjector(CommandsModule(), MessagesModule(), commands, config)
         injector.getInstance(PaperConfiguration::class.java).initialize()
         messages = injector.getInstance(MessageService::class.java)
         logger.addHandler(
@@ -381,7 +386,11 @@ internal class BlockMarkCommandsTest {
     private fun PaperCommands.execute(
         context: Context,
         arguments: List<String>,
-    ): Boolean = execute(context, arguments, context::resolveTarget)
+    ): Boolean {
+        val invocation = context.invocation()
+        targets[invocation.sender] = context
+        return execute(invocation, arguments)
+    }
 
     private inner class Context(
         granted: String,
@@ -412,7 +421,7 @@ internal class BlockMarkCommandsTest {
     }
 
     private class RecordingMarks(
-        var editResult: BlockMarkEditResult.Stored? = null,
+        var editResult: BlockMarkWriteResult? = null,
         private val observedMaterialKey: String = found.materialKey,
         private val failure: RuntimeException? = null,
     ) : BlockMarks {
@@ -436,7 +445,7 @@ internal class BlockMarkCommandsTest {
             observedMaterialKey: String,
             expectedMark: BlockMarks.Expected,
             edit: BlockMarkEdit,
-        ): BlockMarkEditResult.Stored {
+        ): BlockMarkWriteResult {
             assertEquals(found.position, position)
             assertEquals(this.observedMaterialKey, observedMaterialKey)
             edits += expectedMark to edit
