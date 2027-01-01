@@ -69,7 +69,7 @@ internal class ProfileCoordinator(
 
     /** A cancelled disconnect must not expose the denied mode. Retry admission on the next join. */
     fun denyAdmission(player: Player) {
-        findSession(player)?.restrict(markerSaved = false)
+        findSession(player)?.denyAdmission()
     }
 
     fun quit(player: Player) {
@@ -208,8 +208,6 @@ internal class ProfileCoordinator(
     }
 
     fun findMembership(player: Player): ProfileSession.Membership? = findSession(player)?.membership
-
-    fun ownsSession(player: Player): Boolean = findSession(player) != null
 
     private fun findSession(player: Player): ProfileSession? {
         val session = sessions[player.uniqueId]

@@ -150,9 +150,11 @@ internal class ModePlayer(
         return !event.isCancelled
     }
 
-    fun enterRestrictedWorld() {
+    fun enterRestrictedWorld() = enterWorld(world("restricted"))
+
+    fun enterWorld(destination: World) {
         val from = world
-        world = world("restricted")
+        world = destination
         events.dispatch(PlayerChangedWorldEvent(player, from))
     }
 
