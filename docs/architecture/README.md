@@ -128,7 +128,7 @@ At LOWEST, the first matching plugin event observed during a setter call claims 
 
 At MONITOR, the matching event returns its attempt to the login setter. After dispatch the setter observes the mode before quarantine and finishes only that attempt. If a later listener vetoes Survival and starts another permitted switch, even to Survival, the nested attempt waits for its own tick.
 
-A second plugin Survival request inside a forced setter needs personal permission. Settlement retains the original world visit and cannot repeat the fallback during that visit. A new visit, even to the same world, or a distinct request such as Adventure gets a fresh policy check, including after respawn.
+A second plugin Survival request inside a forced setter needs personal permission. The nested attempt retains the original world visit. If protected respawn settles it before the tick can, the death listener passes that visit back to admission. Only the callback that claims the nested attempt may recheck the world, and only for a new visit. Returning to the original world counts as a new visit and gets one check even if its fallback is vetoed before preparation. A later independent respawn checks the world again. A distinct request such as Adventure also gets a fresh policy check, including after respawn.
 
 `AdmissionContinuations` checks the attachment, live player and login before deferred work. It finishes only the expected attempt, resumes admission and then considers temporary item recovery. Death leaves settlement to respawn.
 

@@ -41,17 +41,17 @@ internal class AdmissionContinuations(
     fun finishNextTick(
         player: Player,
         completion: ModeRequests.Completion.NextTick,
-        continueAdmission: () -> Unit,
+        continueAdmission: (ProfileSession.Attempt?) -> Unit,
     ) {
         val token = attachment ?: return
         val membership = completion.attempt.membership
         nextTick {
             if (current(token, player, membership)) {
-                profiles.finish(player, completion.attempt)
+                val claimed = profiles.finish(player, completion.attempt)
 
                 // Respawn may have finished the attempt. Only the current login may resume.
                 if (current(token, player, membership)) {
-                    continueAdmission()
+                    continueAdmission(claimed)
                 }
 
                 recoverIfCurrent(token, player, membership)

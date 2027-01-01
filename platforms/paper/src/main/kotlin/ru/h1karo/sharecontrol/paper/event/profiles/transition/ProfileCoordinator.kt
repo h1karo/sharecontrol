@@ -89,11 +89,12 @@ internal class ProfileCoordinator(
         findSession(player)?.beginRespawn()
     }
 
-    fun completeRespawn(player: Player) {
-        val session = findSession(player) ?: return
+    fun completeRespawn(player: Player): ProfileSession.Attempt? {
+        val session = findSession(player) ?: return null
         session.completeRespawn()
-        if (player.hasProtectedProfileDeath() && !player.isDead) {
+        return if (player.hasProtectedProfileDeath() && !player.isDead) {
             session.quarantine("invalid protected death experience")
+            null
         } else {
             finish(player)
         }
@@ -127,22 +128,24 @@ internal class ProfileCoordinator(
         }
     }
 
-    /** Called after Paper applies a mode change, or before the player's quit save. */
+    /** Returns the attempt claimed for reconciliation, including when its journal requires quarantine. */
     fun finish(
         player: Player,
         expected: ProfileSession.Attempt? = null,
-    ) {
-        val session = findSession(player) ?: return
-        val pending = session.beginReconciliation(expected) ?: return
+    ): ProfileSession.Attempt? {
+        val session = findSession(player)
+        val pending = session?.beginReconciliation(expected) ?: return null
 
         session.runOrQuarantine(Unit) {
             val read = session.read()
-            if (read is PlayerProfiles.Read.Valid && read.record == pending) {
+            if (read is PlayerProfiles.Read.Valid && read.record == pending.record) {
                 ProfileReconciliation(session, LiveProfile(player)).reconcile(read.record, currentAttempt = true)
             } else {
                 session.quarantine("could not read pending transition")
             }
         }
+
+        return pending.attempt
     }
 
     private fun begin(

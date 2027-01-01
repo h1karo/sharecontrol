@@ -140,6 +140,10 @@ internal class ModeFixture(
         actor.resetOnRespawn()
     }
 
+    fun registerDeathListener() {
+        events.register(ModeRespawn(profiles, settings, admission, logger).createListener())
+    }
+
     fun postDeathRespawn(subject: Player = player) {
         ModeRespawn(profiles, settings, admission, logger).dispatch(subject)
     }

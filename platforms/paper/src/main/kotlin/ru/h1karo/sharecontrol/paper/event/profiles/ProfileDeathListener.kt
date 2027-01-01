@@ -120,6 +120,7 @@ internal class ProfileDeathListener
                 return
             }
 
+            val protectedDeath = player.hasProtectedProfileDeath()
             try {
                 player.restoreProtectedProfileExperience()
                 // Reapply an effect only when respawn removed its live instance.
@@ -134,8 +135,8 @@ internal class ProfileDeathListener
                 // Leave the marker in place for completeRespawn to quarantine the session.
             }
 
-            profiles.completeRespawn(player)
-            admission.resume(player)
+            val attempt = profiles.completeRespawn(player)
+            admission.resume(player, if (protectedDeath) attempt?.nestedFallbackVisit else null)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
