@@ -4,6 +4,7 @@
 package ru.h1karo.sharecontrol.updates.github
 
 import java.io.IOException
+import java.net.ProtocolException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -12,6 +13,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.time.Duration
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -22,29 +24,32 @@ internal class GitHubTransport(
     private val send: (HttpRequest, HttpResponse.BodyHandler<ByteArray>) -> CompletableFuture<HttpResponse<ByteArray>> =
         { request, handler -> httpClient.sendAsync(request, handler) },
 ) {
-    /** Throws IOException for transfer or decoding failures and InterruptedException on cancellation. */
+    /** Transfer and decoding failures preserve their causes. Interruption and cancellation propagate to the worker. */
     fun requestText(uri: URI): String {
         requireSecureUri(uri)
         val manifest = uri.path.contains("/releases/assets/")
         val limit = if (manifest) MAX_MANIFEST_BYTES else MAX_LISTING_BYTES
         val accept = if (manifest) "application/octet-stream" else "application/vnd.github+json"
         var current = uri
-        repeat(MAX_REDIRECTS + 1) { count ->
+        for (count in 0..MAX_REDIRECTS) {
             val bytes = HttpResponse.BodyHandlers.ofByteArray()
             val response = fetch(request(current, accept), HttpResponse.BodyHandlers.limiting(bytes, limit.toLong()))
             if (response.statusCode() !in REDIRECT_STATUS_CODES) {
-                require(response.statusCode() in SUCCESS_STATUS_CODES) {
-                    "GitHub returned HTTP ${response.statusCode()}"
+                if (response.statusCode() !in SUCCESS_STATUS_CODES) {
+                    throw IOException("GitHub returned HTTP ${response.statusCode()}")
                 }
 
                 return decode(response.body())
             }
 
-            require(count < MAX_REDIRECTS) { "GitHub redirect limit exceeded" }
+            if (count == MAX_REDIRECTS) {
+                break
+            }
+
             current = redirect(current, response)
         }
 
-        throw IllegalArgumentException("GitHub redirect limit exceeded")
+        throw ProtocolException("GitHub redirect limit exceeded")
     }
 
     private fun request(
@@ -66,11 +71,15 @@ internal class GitHubTransport(
     ): URI {
         val location =
             response.headers().firstValue("Location").orElseThrow {
-                IllegalArgumentException("GitHub returned a redirect without a location")
+                ProtocolException("GitHub returned a redirect without a location")
             }
-        val next = current.resolve(location)
-        requireSecureUri(next)
-        return next
+        return try {
+            val next = current.resolve(location)
+            requireSecureUri(next)
+            next
+        } catch (failure: IllegalArgumentException) {
+            throw IOException("GitHub returned an unsafe redirect", failure)
+        }
     }
 
     private fun decode(body: ByteArray): String {
@@ -92,15 +101,20 @@ internal class GitHubTransport(
         } catch (failure: TimeoutException) {
             throw IOException("GitHub metadata request timed out", failure)
         } catch (failure: ExecutionException) {
-            val cause = failure.cause ?: failure
-            val reason = cause.message ?: cause.javaClass.simpleName
-            throw IOException("GitHub metadata request failed: $reason", cause)
+            throw exchangeFailure(failure)
         } finally {
             if (!response.isDone) {
                 response.cancel(true)
             }
         }
     }
+
+    private fun exchangeFailure(failure: ExecutionException): Exception =
+        when (val cause = failure.cause ?: failure) {
+            is CancellationException -> cause
+            is InterruptedException -> cause
+            else -> IOException("GitHub metadata request failed", cause)
+        }
 
     private fun requireSecureUri(uri: URI) {
         require(uri.scheme.equals("https", ignoreCase = true) && uri.host != null && uri.userInfo == null) {

@@ -122,7 +122,9 @@ internal class GitHubReleaseClientTest {
         val markerConflict = clientWith(conflictingMarkerPage).check(input)
         val mismatchedManifest = clientWith(overrides = mapOf(1004L to manifest("1.2.3"))).check(input)
 
-        assertInstanceOf(SelectionResult.Unavailable::class.java, malformedTag)
+        val invalid = assertInstanceOf(SelectionResult.Unavailable::class.java, malformedTag)
+        assertEquals(SelectionResult.Unavailable.Category.INVALID_METADATA, invalid.category)
+        assertInstanceOf(IllegalArgumentException::class.java, invalid.cause)
         assertInstanceOf(SelectionResult.Unavailable::class.java, markerConflict)
         assertInstanceOf(SelectionResult.Unavailable::class.java, mismatchedManifest)
     }
@@ -250,7 +252,7 @@ internal class GitHubReleaseClientTest {
         val result = GitHubReleaseClient { throw IOException("fixture network failure") }.check(input)
 
         val unavailable = assertInstanceOf(SelectionResult.Unavailable::class.java, result)
-        assertTrue(unavailable.reason.contains("fixture network failure"))
+        assertTrue(requireNotNull(unavailable.cause.message).contains("fixture network failure"))
     }
 
     @Test
@@ -330,8 +332,9 @@ internal class GitHubReleaseClientTest {
         val aheadResult = assertInstanceOf(SelectionResult.Current::class.java, ahead)
         val developmentResult = assertInstanceOf(SelectionResult.Update::class.java, development)
 
-        assertEquals("1.2.3", currentResult.version)
-        assertEquals("1.2.3", aheadResult.version)
+        assertEquals("1.2.3", currentResult.installedVersion)
+        assertEquals("1.2.3", aheadResult.compatibleVersion)
+        assertEquals("1.2.4", aheadResult.installedVersion)
         assertEquals("1.2.3", developmentResult.version)
     }
 
@@ -470,7 +473,7 @@ internal class GitHubReleaseClientTest {
             }
 
         val unavailable = assertInstanceOf(SelectionResult.Unavailable::class.java, client.check(input))
-        assertTrue(unavailable.reason.contains("10 page limit"))
+        assertTrue(requireNotNull(unavailable.cause.message).contains("10 page limit"))
         assertEquals(10, requests)
     }
 
@@ -494,7 +497,7 @@ internal class GitHubReleaseClientTest {
 
         val result = client.check(input.copy(javaFeature = 24))
         val unavailable = assertInstanceOf(SelectionResult.Unavailable::class.java, result)
-        assertTrue(unavailable.reason.contains("manifest validation limit"))
+        assertTrue(requireNotNull(unavailable.cause.message).contains("manifest validation limit"))
         assertEquals(25, requests)
     }
 

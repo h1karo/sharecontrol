@@ -248,7 +248,7 @@ internal class PlatformVersionCompatibilityTest {
     private fun assertAmbiguous(result: SelectionResult) {
         val unavailable = assertInstanceOf(SelectionResult.Unavailable::class.java, result)
 
-        assertTrue(unavailable.reason.contains("Ambiguous artifacts"))
+        assertTrue(requireNotNull(unavailable.cause.message).contains("Ambiguous artifacts"))
     }
 
     private fun releaseClient(
@@ -287,10 +287,10 @@ internal class PlatformVersionCompatibilityTest {
     ): JsonObject {
         val assets =
             JsonArray().apply {
-                add(uploadedAsset("sharecontrol-release.json", manifestAssetId))
+                add(uploadedAsset("sharecontrol-release.json", id = manifestAssetId.toLong(), size = 1))
                 root.getAsJsonArray("artifacts").forEachIndexed { index, artifactElement ->
                     val file = artifactElement.asJsonObject.get("file").asString
-                    add(uploadedAsset(file, manifestAssetId + index + 1))
+                    add(uploadedAsset(file, id = manifestAssetId + index + 1L, size = 1))
                 }
             }
 
@@ -305,15 +305,4 @@ internal class PlatformVersionCompatibilityTest {
 
     private fun sampleManifest(): String =
         requireNotNull(javaClass.getResource("/ru/h1karo/sharecontrol/updates/manifest-1.2.3.json")).readText()
-
-    private fun uploadedAsset(
-        name: String,
-        id: Int,
-    ): JsonObject =
-        JsonObject().apply {
-            addProperty("name", name)
-            addProperty("state", "uploaded")
-            addProperty("size", 1)
-            addProperty("id", id)
-        }
 }

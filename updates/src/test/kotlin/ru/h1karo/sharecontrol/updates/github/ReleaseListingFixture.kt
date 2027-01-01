@@ -51,20 +51,6 @@ private fun jarAsset(
     )
 }
 
-private fun uploadedAsset(
-    name: String,
-    id: Long,
-    size: Long,
-    digest: String? = null,
-): JsonObject =
-    JsonObject().apply {
-        addProperty("name", name)
-        addProperty("id", id)
-        addProperty("size", size)
-        addProperty("state", "uploaded")
-        digest?.let { addProperty("digest", it) }
-    }
-
 private fun sha256(path: Path): String =
     MessageDigest
         .getInstance("SHA-256")

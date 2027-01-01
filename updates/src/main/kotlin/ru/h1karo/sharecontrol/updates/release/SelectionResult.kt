@@ -4,18 +4,31 @@
 package ru.h1karo.sharecontrol.updates.release
 
 sealed interface SelectionResult {
+    /** Only completed outcomes can cross the service boundary or remain in the cache. */
+    sealed interface Completed : SelectionResult
+
     data class Update(
         val version: String,
         val artifact: Artifact,
-    ) : SelectionResult
+    ) : Completed
 
     data class Current(
-        val version: String,
-    ) : SelectionResult
+        val installedVersion: String,
+        val compatibleVersion: String,
+    ) : Completed
 
-    data object NoCompatibleBuild : SelectionResult
+    data object NoCompatibleBuild : Completed
 
-    data class Unavailable(
-        val reason: String,
-    ) : SelectionResult
+    data object SourceUnavailable : Completed
+
+    class Unavailable(
+        val category: Category,
+        val cause: Exception,
+    ) : SelectionResult {
+        enum class Category {
+            TRANSPORT,
+            INVALID_METADATA,
+            UNEXPECTED,
+        }
+    }
 }

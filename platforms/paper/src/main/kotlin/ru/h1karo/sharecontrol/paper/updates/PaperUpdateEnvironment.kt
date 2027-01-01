@@ -16,7 +16,7 @@ internal class PaperUpdateEnvironment
     constructor(
         private val plugin: JavaPlugin,
     ) : UpdateEnvironment {
-        override fun selectionInput(): SelectionInput? {
+        override fun findSelectionInput(): SelectionInput? {
             val serverBuildInfo =
                 try {
                     ServerBuildInfo.buildInfo()
@@ -24,7 +24,7 @@ internal class PaperUpdateEnvironment
                     return null
                 }
 
-            return selectionInputFor(
+            return findSelectionInputFor(
                 serverBuildInfo = serverBuildInfo,
                 installedVersion = plugin.pluginMeta.version,
                 javaFeature = Runtime.version().feature(),
@@ -32,7 +32,7 @@ internal class PaperUpdateEnvironment
         }
     }
 
-internal fun selectionInputFor(
+internal fun findSelectionInputFor(
     serverBuildInfo: ServerBuildInfo?,
     installedVersion: String,
     javaFeature: Int,

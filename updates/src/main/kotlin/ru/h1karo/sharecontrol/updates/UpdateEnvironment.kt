@@ -7,5 +7,5 @@ import ru.h1karo.sharecontrol.updates.release.SelectionInput
 
 /** Supplies immutable platform facts for a release check, or null when the build is unknown. */
 fun interface UpdateEnvironment {
-    fun selectionInput(): SelectionInput?
+    fun findSelectionInput(): SelectionInput?
 }

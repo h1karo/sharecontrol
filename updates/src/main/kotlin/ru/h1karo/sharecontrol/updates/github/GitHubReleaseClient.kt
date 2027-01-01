@@ -8,6 +8,7 @@ import ru.h1karo.sharecontrol.updates.release.Release
 import ru.h1karo.sharecontrol.updates.release.ReleaseCandidate
 import ru.h1karo.sharecontrol.updates.release.SelectionInput
 import ru.h1karo.sharecontrol.updates.release.SelectionResult
+import ru.h1karo.sharecontrol.updates.release.SelectionResult.Unavailable
 import ru.h1karo.sharecontrol.updates.release.selectRelease
 import java.io.IOException
 import java.net.URI
@@ -26,7 +27,8 @@ class GitHubReleaseClient internal constructor(
 
     constructor() : this(emptyMap(), GitHubTransport()::requestText)
 
-    /** Maps invalid metadata and I/O failures to Unavailable and preserves worker interruption. */
+    /** Keeps source failures for the diagnostic owner. Cancellation and interruption abort the lookup. */
+    @Throws(InterruptedException::class)
     fun check(input: SelectionInput): SelectionResult =
         try {
             var manifestRequests = 0
@@ -42,13 +44,10 @@ class GitHubReleaseClient internal constructor(
                     }
                 }
             selectRelease(input, candidates, platformVersionCompatibility)
-        } catch (failure: InterruptedException) {
-            Thread.currentThread().interrupt()
-            SelectionResult.Unavailable("GitHub release request was interrupted")
         } catch (failure: IOException) {
-            SelectionResult.Unavailable(failure.message ?: "GitHub release metadata is unavailable")
+            Unavailable(Unavailable.Category.TRANSPORT, failure)
         } catch (failure: IllegalArgumentException) {
-            SelectionResult.Unavailable(failure.message ?: "GitHub release metadata is invalid")
+            Unavailable(Unavailable.Category.INVALID_METADATA, failure)
         }
 
     private fun readManifest(listing: Listing): Release {
