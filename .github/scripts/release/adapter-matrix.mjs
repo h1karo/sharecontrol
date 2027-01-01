@@ -13,7 +13,8 @@ const documentationDirs = ['docs/', '.ai/metadata/', '.ai/rules/', '.ai/skills/'
 
 function belongsToAdapter(path, { id }) {
     return path.startsWith(`platforms/${id}/`) || path === `scripts/release/check-${id}.mjs` ||
-        path === `scripts/release/check-${id}.test.mjs` || path === `scripts/release/${id}-server.mjs`;
+        path === `scripts/release/check-${id}.test.mjs` || path === `scripts/release/${id}-server.mjs` ||
+        (id === 'paper' && (path === 'scripts/release/paper-process.mjs' || path.startsWith('scripts/release/paper-tests/')));
 }
 
 export function selectAdapters(adapters, { mode, paths = [] }) {

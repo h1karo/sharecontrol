@@ -2,6 +2,12 @@
 
 Use a fresh checkout, a disposable Linux container with only loopback networking, and one server at a time. Never point a probe at a live server or copy player data into it. These test plugins modify worlds, simulate failed saves, change permissions, reload the test server and shut it down. They do not belong in the distribution.
 
+## Check process cleanup before qualification
+
+In the disposable Linux environment, run `bash qualification/processes.test.sh` from the checkout root with Bash, GNU coreutils and JDK 25 (both `java` and `javac` on PATH). The check uses a temporary Java process and two local actor scripts. It needs no Paper distribution, network or EULA. Require all six cleanup checks to pass before starting server suites. They cover early exit, abort, server and actor timeouts, the expected crash and normal shutdown.
+
+For the adapter checks, run `node --test scripts/release/check-paper.test.mjs` with Node 24 and the same JDK. [Adapter CI](../.github/scripts/release/verify.sh) uses this entry point on non-tag runs for runtime parsing, server downloads and cache, process supervision and evidence invalidation.
+
 ## Build and isolate the inputs
 
 1. For a local rehearsal only, on JDK 25 run `./gradlew --version` and `./gradlew -PreleaseVersion=3.0.0 check :paper:shadowJar`. Save the commit from `git rev-parse HEAD`, the tree from `git rev-parse 'HEAD^{tree}'`, the test results and the SHA-256 of `platforms/paper/build/libs/ShareControl-Paper26.3.jar`. For an existing tag run **use its verified JAR** for every server check. Do not rebuild it.
