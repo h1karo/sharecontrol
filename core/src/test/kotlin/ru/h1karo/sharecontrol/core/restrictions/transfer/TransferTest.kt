@@ -11,8 +11,8 @@ import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Scope
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 
 internal class TransferTest {
@@ -23,7 +23,7 @@ internal class TransferTest {
         TransferRequest(
             creative,
             admitsCreative = true,
-            Transfer(Endpoint.PERSONAL, Endpoint.CONTAINER, Operation.CLICK),
+            Transfer(Scope.CONTAINER, Operation.CLICK),
             emptyMap(),
         )
 
@@ -46,12 +46,12 @@ internal class TransferTest {
     fun onlyExplicitGrantsAllowEachBoundary() {
         val actions =
             mapOf(
-                Transfer(Endpoint.PERSONAL, Endpoint.CONTAINER, Operation.OPEN) to "container",
-                Transfer(Endpoint.MERCHANT, Endpoint.PERSONAL, Operation.CLICK) to "trade",
-                Transfer(Endpoint.PERSONAL, Endpoint.PLAYER, Operation.DRAG) to "transfer",
-                Transfer(Endpoint.PERSONAL, Endpoint.EQUIPMENT, Operation.CLICK) to "equipment",
-                Transfer(Endpoint.PERSONAL, Endpoint.GROUND, Operation.DROP) to "drop",
-                Transfer(Endpoint.GROUND, Endpoint.PERSONAL, Operation.PICKUP) to "pickup",
+                Transfer(Scope.CONTAINER, Operation.OPEN) to "container",
+                Transfer(Scope.MERCHANT, Operation.CLICK) to "trade",
+                Transfer(Scope.PLAYER, Operation.DRAG) to "transfer",
+                Transfer(Scope.EQUIPMENT, Operation.CLICK) to "equipment",
+                Transfer(Scope.PERSONAL, Operation.DROP) to "drop",
+                Transfer(Scope.PERSONAL, Operation.PICKUP) to "pickup",
             )
         for ((transfer, suffix) in actions) {
             val grant = transfer.required.single()
@@ -76,6 +76,8 @@ internal class TransferTest {
         assertEquals(Decision.DENY, failed.decide())
         val unknown = chest.transfer.copy(operation = Operation.UNKNOWN)
         assertEquals(Decision.DENY, allowed.copy(transfer = unknown).decide())
+        val unrecognized = chest.transfer.copy(scope = Scope.UNKNOWN)
+        assertEquals(Decision.DENY, allowed.copy(transfer = unrecognized).decide())
         for (profile in listOf(creative, survival)) {
             val pending = ProfileState.Unavailable(profile.activeMode)
             assertEquals(Decision.DENY, allowed.copy(profile = pending).decide())
@@ -96,11 +98,12 @@ internal class TransferTest {
 
     @Test
     fun droppingFromAContainerRequiresBothGrantsAndDeathNeverUsesEither() {
-        val drop = Transfer(Endpoint.CONTAINER, Endpoint.GROUND, Operation.DROP)
+        val drop = Transfer(Scope.CONTAINER, Operation.DROP)
         val request = chest.copy(transfer = drop)
         assertEquals(Decision.DENY, request.copy(permissions = grants - TransferGrant.DROP).decide())
         assertEquals(Decision.DENY, request.copy(permissions = grants - TransferGrant.CONTAINER).decide())
-        val death = Transfer(Endpoint.PERSONAL, Endpoint.GROUND, Operation.DEATH)
+        assertEquals(Decision.ALLOW, request.copy(permissions = grants).decide())
+        val death = Transfer(Scope.PERSONAL, Operation.DEATH)
         assertEquals(Decision.SUPPRESS_REWARDS, chest.copy(transfer = death, permissions = grants).decide())
         assertEquals(Decision.ALLOW, chest.copy(transfer = death, profile = survival).decide())
     }

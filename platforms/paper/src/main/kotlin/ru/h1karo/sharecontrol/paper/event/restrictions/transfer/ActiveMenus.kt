@@ -12,8 +12,8 @@ import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.inventory.InventoryView
 import org.bukkit.scheduler.BukkitTask
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Scope
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 import java.util.IdentityHashMap
 import java.util.UUID
@@ -107,8 +107,8 @@ internal class ActiveMenus(
         player: Player,
         view: InventoryView,
     ) {
-        val request = Transfer(source = Endpoint.PERSONAL, destination = Endpoint.CONTAINER, operation = Operation.OPEN)
-        val stale = openedIn[view] != player.world.uid || view in closing
+        val request = Transfer(Scope.CONTAINER, Operation.OPEN)
+        val stale = !confirmedOpening(view, player) || view in closing
         if (stale || access.decideAndReportFailure(player, request) != Decision.ALLOW) {
             crafters.remove(view)
             if (player.openInventory === view) {
@@ -122,12 +122,17 @@ internal class ActiveMenus(
         view: InventoryView,
     ) {
         // Another world-change listener may already have opened a replacement at the destination.
-        if (openedIn[view] != player.world.uid) {
+        if (!confirmedOpening(view, player)) {
             closeLater(player, view)
         }
     }
 
-    fun isStale(
+    private fun confirmedOpening(
+        view: InventoryView,
+        player: Player,
+    ): Boolean = openedIn[view] == player.world.uid
+
+    fun openedInAnotherWorld(
         view: InventoryView,
         player: Player,
     ): Boolean = openedIn[view]?.let { it != player.world.uid } == true

@@ -77,17 +77,31 @@ internal class ActiveMenusTest {
     }
 
     @Test
+    fun untrackedViewNeedsOpeningEvidenceForWorldChangeAndCrafterSweep() {
+        assertFalse(menus.openedInAnotherWorld(current, owner))
+        menus.onSharedWorldChange(owner, current)
+        assertEquals(0, closes)
+        callbacks.single().run()
+        assertEquals(1, closes)
+
+        current = view()
+        menus.trackCrafter(current)
+        menus.closeDeniedCrafters()
+        assertEquals(2, closes)
+    }
+
+    @Test
     fun worldChangeInvalidatesOnlyTheOldSharedView() {
         val old = current
         menus.opened(owner, old)
         worldId = UUID.randomUUID()
-        assertTrue(menus.isStale(old, owner))
+        assertTrue(menus.openedInAnotherWorld(old, owner))
         menus.onSharedWorldChange(owner, current)
         current = view()
         menus.opened(owner, current)
         menus.onSharedWorldChange(owner, current)
         callbacks.single().run()
-        assertFalse(menus.isStale(current, owner))
+        assertFalse(menus.openedInAnotherWorld(current, owner))
         assertEquals(0, closes)
     }
 

@@ -12,8 +12,8 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Scope
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferGrant
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
@@ -27,9 +27,9 @@ internal class TransferAccessTest {
     private val ready = ProfileState.admitted(ProfileMode.CREATIVE)
     private var state = ready
     private var world = world("origin")
+    private var liveMode = GameMode.CREATIVE
     private val player = player()
-    private val click =
-        Transfer(source = Endpoint.PERSONAL, destination = Endpoint.CONTAINER, operation = Operation.CLICK)
+    private val click = Transfer(Scope.CONTAINER, Operation.CLICK)
 
     @Test
     fun aPermissionCallbackCannotCarryItsGrantIntoAnotherWorldOrProfile() {
@@ -49,9 +49,21 @@ internal class TransferAccessTest {
     }
 
     @Test
+    fun aGrantedClickCannotSurviveAModeChangeBeforeTheProfileUpdates() {
+        val access =
+            access { _, _ ->
+                liveMode = GameMode.SURVIVAL
+                true
+            }
+        assertEquals(Decision.DENY, access.decideAndReportFailure(player, click))
+        assertEquals(GameMode.SURVIVAL, player.gameMode)
+        assertEquals(ready, state)
+    }
+
+    @Test
     fun blockedParticipantsPreventPermissionLookupAndARecoveredProfileChecksAgain() {
         val peer = player()
-        val transfer = Transfer(source = Endpoint.PLAYER, destination = Endpoint.PERSONAL, operation = Operation.CLICK)
+        val transfer = Transfer(Scope.PLAYER, Operation.CLICK)
         val checked = mutableListOf<String>()
         val access =
             access { _, node ->
@@ -70,25 +82,43 @@ internal class TransferAccessTest {
     }
 
     @Test
-    fun bothCreativeParticipantsAuthorizeInOrderAndTheLastCallbackCanInvalidateTheFirst() {
+    fun bothCreativeParticipantsMustGrantAccessInOrder() {
         val peer = player()
-        val transfer = Transfer(source = Endpoint.PLAYER, destination = Endpoint.PERSONAL, operation = Operation.CLICK)
+        val transfer = Transfer(Scope.PLAYER, Operation.CLICK)
         val checked = mutableListOf<UUID>()
-        var changeProfile = false
+        var revoked: Player? = player
         val access =
             access { sender, _ ->
                 checked += (sender as Player).uniqueId
-                if (changeProfile && sender === peer) {
+                sender !== revoked
+            }
+
+        assertEquals(Decision.DENY, access.decideAndReportFailure(player, transfer, peer))
+        assertEquals(listOf(player.uniqueId), checked)
+        checked.clear()
+        revoked = peer
+        assertEquals(Decision.DENY, access.decideAndReportFailure(player, transfer, peer))
+        assertEquals(listOf(player.uniqueId, peer.uniqueId), checked)
+        checked.clear()
+        revoked = null
+        assertEquals(Decision.ALLOW, access.decideAndReportFailure(player, transfer, peer))
+        assertEquals(listOf(player.uniqueId, peer.uniqueId), checked)
+    }
+
+    @Test
+    fun theLastCallbackCanInvalidateTheFirstParticipant() {
+        val peer = player()
+        val transfer = Transfer(Scope.PLAYER, Operation.CLICK)
+        val checked = mutableListOf<UUID>()
+        val access =
+            access { sender, _ ->
+                checked += (sender as Player).uniqueId
+                if (sender === peer) {
                     state = ProfileState.Unavailable(ready.activeMode)
                 }
 
                 true
             }
-
-        assertEquals(Decision.ALLOW, access.decideAndReportFailure(player, transfer, peer))
-        assertEquals(listOf(player.uniqueId, peer.uniqueId), checked)
-        checked.clear()
-        changeProfile = true
         assertEquals(Decision.DENY, access.decideAndReportFailure(player, transfer, peer))
         assertEquals(listOf(player.uniqueId, peer.uniqueId), checked)
     }
@@ -98,13 +128,24 @@ internal class TransferAccessTest {
         state = ProfileState.admitted(ProfileMode.SPECTATOR)
         val viewer = player(player.uniqueId, GameMode.SPECTATOR)
         val open = click.copy(operation = Operation.OPEN)
-        val access = access { _, _ -> error("No Creative permission lookup expected") }
+        val initiator = player()
+        val checked = mutableListOf<UUID>()
+        val access =
+            access { sender, _ ->
+                checked += (sender as Player).uniqueId
+                true
+            }
 
         assertEquals(Decision.ALLOW, access.decideAndReportFailure(viewer, open))
         assertEquals(Decision.DENY, access.decideAndReportFailure(viewer, click))
-        assertEquals(Decision.DENY, access.decideAndReportFailure(player(), open, viewer))
+        assertEquals(Decision.DENY, access.decideAndReportFailure(initiator, open, viewer))
         state = ProfileState.Unavailable(state.activeMode)
         assertEquals(Decision.DENY, access.decideAndReportFailure(viewer, open))
+        assertEquals(emptyList<UUID>(), checked)
+
+        state = ready
+        assertEquals(Decision.ALLOW, access.decideAndReportFailure(initiator, open, player))
+        assertEquals(listOf(initiator.uniqueId, player.uniqueId), checked)
     }
 
     @Test
@@ -141,12 +182,12 @@ internal class TransferAccessTest {
 
     private fun player(
         id: UUID = UUID.randomUUID(),
-        mode: GameMode = GameMode.CREATIVE,
+        mode: GameMode? = null,
     ): Player =
         proxy(Player::class.java) {
             when (it) {
                 "getUniqueId" -> id
-                "getGameMode" -> mode
+                "getGameMode" -> mode ?: liveMode
                 "getWorld" -> world
                 "isOnline" -> true
                 else -> error(it)

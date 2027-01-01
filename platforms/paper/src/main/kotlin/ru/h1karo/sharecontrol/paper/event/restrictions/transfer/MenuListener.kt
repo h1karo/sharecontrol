@@ -26,8 +26,8 @@ import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.MerchantInventory
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Scope
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
@@ -56,8 +56,7 @@ internal class MenuListener
             val original = menus.finishOpen(event)
             val player = event.player as? Player ?: return
             val view = event.view
-            val transfer =
-                Transfer(source = Endpoint.PERSONAL, destination = view.endpoint(), operation = Operation.OPEN)
+            val transfer = Transfer(view.authorizationScope(), Operation.OPEN)
             if (event.isCancelled) {
                 return
             }
@@ -86,20 +85,18 @@ internal class MenuListener
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onClick(event: InventoryClickEvent) {
-            applyMenuPolicy(event.view, event, event.transfer())
+            applyMenuPolicy(event.view, event, event.authorization())
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onDrag(event: InventoryDragEvent) {
-            val target = event.view.endpoint()
-            val transfer = Transfer(source = Endpoint.PERSONAL, destination = target, operation = Operation.DRAG)
+            val transfer = Transfer(event.view.authorizationScope(), Operation.DRAG)
             applyMenuPolicy(event.view, event, transfer)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onSelect(event: TradeSelectEvent) {
-            val transfer =
-                Transfer(source = Endpoint.PERSONAL, destination = Endpoint.MERCHANT, operation = Operation.CLICK)
+            val transfer = Transfer(Scope.MERCHANT, Operation.CLICK)
             applyMenuPolicy(event.view, event, transfer)
         }
 
@@ -119,8 +116,7 @@ internal class MenuListener
                 return
             }
 
-            val transfer =
-                Transfer(source = Endpoint.PERSONAL, destination = source.view.endpoint(), operation = Operation.CLICK)
+            val transfer = Transfer(source.view.authorizationScope(), Operation.CLICK)
             applyMenuPolicy(source.view, event, transfer)
         }
 
@@ -163,22 +159,19 @@ internal class MenuListener
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onPurchase(event: PlayerPurchaseEvent) {
-            val transfer =
-                Transfer(source = Endpoint.MERCHANT, destination = Endpoint.PERSONAL, operation = Operation.CLICK)
+            val transfer = Transfer(Scope.MERCHANT, Operation.CLICK)
             finishButton(event, transfer)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onBeacon(event: PlayerChangeBeaconEffectEvent) {
-            val transfer =
-                Transfer(source = Endpoint.PERSONAL, destination = Endpoint.CONTAINER, operation = Operation.CLICK)
+            val transfer = Transfer(Scope.CONTAINER, Operation.CLICK)
             finishButton(event, transfer)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
         fun onTakeBook(event: PlayerTakeLecternBookEvent) {
-            val transfer =
-                Transfer(source = Endpoint.CONTAINER, destination = Endpoint.PERSONAL, operation = Operation.CLICK)
+            val transfer = Transfer(Scope.CONTAINER, Operation.CLICK)
             finishButton(event, transfer)
         }
 
@@ -186,7 +179,7 @@ internal class MenuListener
         fun onWorldChange(event: PlayerChangedWorldEvent) {
             val player = event.player
             val view = player.openInventory
-            if (view.endpoint() != Endpoint.PERSONAL) {
+            if (view.authorizationScope() != Scope.PERSONAL) {
                 menus.onSharedWorldChange(player, view)
             }
         }
@@ -197,11 +190,11 @@ internal class MenuListener
             transfer: Transfer,
         ) {
             val player = view.player as? Player ?: return
-            val stale = menus.isStale(view, player)
+            val stale = menus.openedInAnotherWorld(view, player)
             val denied = stale || access.decideAndReportFailure(player, transfer, view.otherPlayer()) != Decision.ALLOW
             if (denied || player.openInventory !== view || menus.isClosing(view)) {
                 event.isCancelled = true
-                if (view.endpoint() != Endpoint.PERSONAL && player.openInventory === view) {
+                if (view.authorizationScope() != Scope.PERSONAL && player.openInventory === view) {
                     menus.closeLater(player, view)
                 }
             }
