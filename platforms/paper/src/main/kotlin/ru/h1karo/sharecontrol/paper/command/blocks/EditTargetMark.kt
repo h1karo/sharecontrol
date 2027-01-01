@@ -3,6 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.command.blocks
 
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkWriteResult
@@ -56,10 +57,25 @@ internal class EditTargetMark(
     }
 
     sealed interface Outcome {
-        data class Changed(
-            val edit: BlockMarkEdit,
-            val change: BlockMarkWriteResult.Changed,
-        ) : Outcome
+        sealed interface Changed : Outcome {
+            val before: BlockMark?
+            val after: BlockMark?
+
+            data class Marked(
+                override val before: BlockMark?,
+                override val after: BlockMark,
+            ) : Changed {
+                init {
+                    require(before != after)
+                }
+            }
+
+            data class Cleared(
+                override val before: BlockMark,
+            ) : Changed {
+                override val after: BlockMark? = null
+            }
+        }
 
         data object AlreadyMarked : Outcome
 
@@ -92,7 +108,12 @@ internal class EditTargetMark(
     ): Outcome =
         when (write) {
             is BlockMarkWriteResult.Changed -> {
-                Outcome.Changed(edit, write)
+                val after = write.after
+                if (after == null) {
+                    Outcome.Changed.Cleared(checkNotNull(write.before))
+                } else {
+                    Outcome.Changed.Marked(before = write.before, after = after)
+                }
             }
 
             BlockMarkWriteResult.Unchanged -> {

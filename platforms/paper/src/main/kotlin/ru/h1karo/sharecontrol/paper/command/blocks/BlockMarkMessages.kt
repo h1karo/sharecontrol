@@ -4,7 +4,6 @@
 package ru.h1karo.sharecontrol.paper.command.blocks
 
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException.Reason
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.messages.Message
@@ -126,11 +125,12 @@ internal object BlockMarkMessages {
     ): Message {
         val key =
             when (outcome) {
-                is EditTargetMark.Outcome.Changed -> {
-                    when (outcome.edit) {
-                        is BlockMarkEdit.Mark -> SET
-                        BlockMarkEdit.Clear -> CLEAR
-                    }
+                is EditTargetMark.Outcome.Changed.Marked -> {
+                    SET
+                }
+
+                is EditTargetMark.Outcome.Changed.Cleared -> {
+                    CLEAR
                 }
 
                 EditTargetMark.Outcome.AlreadyMarked -> {
