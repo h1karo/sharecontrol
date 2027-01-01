@@ -42,22 +42,21 @@ internal class BedRefundQueue private constructor(
 
     private class Debt(
         val refund: PendingBedRefund,
-        var origin: Origin,
+        var publication: Publication,
     ) {
-        enum class Origin { PUBLISHING, PLAYER, WORLD, RETIRED }
+        enum class Publication { PUBLISHING, PLAYER_DUE, WORLD_ROLLBACK, ALREADY_PAID }
 
-        enum class Phase { READY, RETRY, SUSPENDED }
+        enum class RetryPhase { READY, RETRY, SUSPENDED }
 
         val credit = BedRefundDelivery.State()
-        var phase = Phase.READY
+        var retryPhase = RetryPhase.READY
         var retryCheckpoint = false
         var confirmed: Result.Confirmed? = null
-        var busy = false
-        val external: Boolean get() = origin == Origin.WORLD
+        val external: Boolean get() = publication == Publication.WORLD_ROLLBACK
 
         /** A failed publication may have left both a due marker and a world record. */
-        fun reconcileOrigin(store: BedRefundStore) {
-            if (confirmed != null || origin == Origin.PUBLISHING) {
+        fun reconcilePublication(store: BedRefundStore) {
+            if (confirmed != null || publication == Publication.PUBLISHING) {
                 return
             }
 
@@ -67,7 +66,7 @@ internal class BedRefundQueue private constructor(
             }
 
             if (world) {
-                origin = Origin.WORLD
+                publication = Publication.WORLD_ROLLBACK
             }
         }
 
@@ -90,10 +89,11 @@ internal class BedRefundQueue private constructor(
                 Debit.UNVERIFIED
             }
 
-        fun canAttempt(login: Boolean): Boolean {
-            val active = !busy && origin != Origin.PUBLISHING
-            return active && (login || phase != Phase.SUSPENDED)
-        }
+        fun canAttempt(login: Boolean): Boolean =
+            when (publication) {
+                Publication.PUBLISHING, Publication.ALREADY_PAID -> false
+                Publication.PLAYER_DUE, Publication.WORLD_ROLLBACK -> login || retryPhase != RetryPhase.SUSPENDED
+            }
     }
 
     private fun verifySavedDebits(reads: Reads) {
@@ -156,28 +156,28 @@ internal class BedRefundQueue private constructor(
         reads: Reads,
         refund: PendingBedRefund,
     ) {
-        val debt = Debt(refund, Debt.Origin.PUBLISHING)
+        val debt = Debt(refund, Debt.Publication.PUBLISHING)
         val existing = pending.putIfAbsent(refund.id, debt)
         if (existing != null) {
-            if (existing.refund != refund || existing.origin == Debt.Origin.PUBLISHING) {
+            if (existing.refund != refund || existing.publication == Debt.Publication.PUBLISHING) {
                 throw SaveBedRefund.Conflict()
             }
 
-            existing.reconcileOrigin(store)
+            existing.reconcilePublication(store)
             return
         }
 
         try {
             publish(reads, debt)
         } finally {
-            if (debt.origin == Debt.Origin.PUBLISHING) {
+            if (debt.publication == Debt.Publication.PUBLISHING) {
                 pending.remove(refund.id)
             }
         }
 
         if (refund.mode == null) {
             log.report(Level.WARNING, "Bed refund ${refund.id} for ${refund.playerId} requires manual recovery.")
-        } else if (debt.origin == Debt.Origin.PLAYER) {
+        } else if (debt.publication == Debt.Publication.PLAYER_DUE) {
             deliver(reads, debt)
         }
     }
@@ -196,7 +196,7 @@ internal class BedRefundQueue private constructor(
         if (player != null && player.isConnected) {
             val debit = debt.checkpoint(evidence, reads, player, closed)
             if (debit == Debit.VERIFIED) {
-                debt.origin = if (world) Debt.Origin.WORLD else Debt.Origin.PLAYER
+                debt.publication = if (world) Debt.Publication.WORLD_ROLLBACK else Debt.Publication.PLAYER_DUE
                 return
             }
 
@@ -205,14 +205,14 @@ internal class BedRefundQueue private constructor(
 
         val saved = reads.readAndCollectFailure(refund.playerId)
         if (!world && delivery.alreadyPaid(saved, refund)) {
-            debt.origin = Debt.Origin.RETIRED
+            debt.publication = Debt.Publication.ALREADY_PAID
             pending.remove(refund.id)
         } else {
             if (!world) {
                 store.write(refund)
             }
 
-            debt.origin = Debt.Origin.WORLD
+            debt.publication = Debt.Publication.WORLD_ROLLBACK
             if (debt.retryCheckpoint || evidence.inspectSavedDebit(saved, refund) == Debit.UNVERIFIED) {
                 defer(debt)
             }
@@ -232,7 +232,7 @@ internal class BedRefundQueue private constructor(
             evidence.reconcilePlacements(player, store)
             val clearing = pending.values.filter { it.confirmed != null }.map { it.refund.id }
             for (refund in evidence.readPendingRollbacks(player, clearing)) {
-                pending.putIfAbsent(refund.id, Debt(refund, Debt.Origin.PLAYER))
+                pending.putIfAbsent(refund.id, Debt(refund, Debt.Publication.PLAYER_DUE))
             }
 
             for (debt in pending.values.toList()) {
@@ -267,7 +267,6 @@ internal class BedRefundQueue private constructor(
             return
         }
 
-        debt.busy = true
         try {
             val attempt = Attempt(reads, debt)
             if (joining == null) {
@@ -279,7 +278,6 @@ internal class BedRefundQueue private constructor(
             reads.recordFailure(refund.playerId, failure, operation = "settle bed refund " + refund.id)
             defer(debt)
         } finally {
-            debt.busy = false
             activeRecipients.remove(refund.playerId)
         }
     }
@@ -291,9 +289,9 @@ internal class BedRefundQueue private constructor(
         private val refund = debt.refund
 
         fun resume(player: Player) {
-            debt.phase = Debt.Phase.READY
+            debt.retryPhase = Debt.RetryPhase.READY
             debt.retryCheckpoint = false
-            debt.reconcileOrigin(store)
+            debt.reconcilePublication(store)
             if (debt.confirmed != null) {
                 run()
                 return
@@ -368,8 +366,8 @@ internal class BedRefundQueue private constructor(
 
     private fun defer(debt: Debt) {
         val refund = debt.refund
-        if (debt.phase == Debt.Phase.READY) {
-            debt.phase = Debt.Phase.RETRY
+        if (debt.retryPhase == Debt.RetryPhase.READY) {
+            debt.retryPhase = Debt.RetryPhase.RETRY
             val identity = "${refund.id} for ${refund.playerId}"
             val message =
                 if (debt.confirmed == null) {
@@ -379,7 +377,7 @@ internal class BedRefundQueue private constructor(
                 }
             log.report(Level.WARNING, message)
         } else {
-            debt.phase = Debt.Phase.SUSPENDED
+            debt.retryPhase = Debt.RetryPhase.SUSPENDED
         }
     }
 
@@ -433,7 +431,7 @@ internal class BedRefundQueue private constructor(
             val delivery = BedRefundDelivery(keys, evidence, log)
             val queue = BedRefundQueue(log, recipients, store, saves, evidence, delivery)
             for (refund in store.load()) {
-                queue.pending[refund.id] = Debt(refund, Debt.Origin.WORLD)
+                queue.pending[refund.id] = Debt(refund, Debt.Publication.WORLD_ROLLBACK)
             }
 
             saves.withDeferredDiagnostics(queue::verifySavedDebits)
