@@ -173,9 +173,7 @@ public final class MessagesProbe extends JavaPlugin {
         var installed = Path.of("plugins/ShareControl.jar");
         String before = fixture.fingerprint(installed, "before compatible notice");
         offlineClient();
-        var updates = new UpdateScenarios(fixture);
-        updates.controlledUpdates();
-        updates.controlledOverlap();
+        new UpdateScenarios(fixture).run();
         fixture.need(fixture.fingerprint(installed, "after compatible notice").equals(before) &&
             Files.mismatch(installed, Path.of(System.getenv("CANDIDATE"))) == -1, "installed candidate unchanged");
         new CatalogUpgrade(fixture).run();
