@@ -43,6 +43,7 @@ internal class BedMarkCleanup(
     private val records = ChunkMarkData()
     private val prefix by lazy { NamespacedKey(plugin, "bed_cleanup_") }
     private val active = mutableSetOf<ChunkPosition>()
+    private var retrying = false
 
     fun trackLoaded() {
         plugin.server.worlds.forEach { world -> world.loadedChunks.forEach(::track) }
@@ -139,37 +140,44 @@ internal class BedMarkCleanup(
     @EventHandler
     @Suppress("TooGenericExceptionCaught")
     fun retry(event: ServerTickEndEvent) {
-        if (event.tickNumber % RETRY_INTERVAL != 0) {
+        if (event.tickNumber % RETRY_INTERVAL != 0 || retrying || active.isEmpty()) {
             return
         }
 
-        val chunks = active.iterator()
-        while (chunks.hasNext()) {
-            val position = chunks.next()
-            val world = plugin.server.getWorld(position.world.value)
-            if (world == null || !world.isLoaded(position)) {
-                chunks.remove()
-                continue
-            }
-
-            val complete =
-                try {
-                    retryLoaded(world.getChunkAt(position.x, position.z))
-                } catch (failure: RuntimeException) {
-                    failures.report(plugin.logger, "read bed cleanup entries in $position", failure)
-                    false
+        retrying = true
+        try {
+            // Diagnostics may register another chunk or more work for the chunk being retried.
+            for (position in active.toList()) {
+                if (!plugin.isEnabled) {
+                    break
                 }
 
-            if (complete) {
-                chunks.remove()
+                active.remove(position)
+                try {
+                    retryLoaded(position)
+                } catch (failure: RuntimeException) {
+                    active += position
+                    failures.report(plugin.logger, "read bed cleanup entries in $position", failure)
+                }
             }
+        } finally {
+            retrying = false
         }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun retryLoaded(chunk: Chunk): Boolean {
-        var complete = true
+    private fun retryLoaded(position: ChunkPosition) {
+        val world = plugin.server.getWorld(position.world.value)
+        if (world == null || !world.isLoaded(position)) {
+            return
+        }
+
+        val chunk = world.getChunkAt(position.x, position.z)
         for (key in keys(chunk)) {
+            if (!plugin.isEnabled || !chunk.isLoaded) {
+                return
+            }
+
             val retired =
                 try {
                     retryEntry(chunk, key)
@@ -179,11 +187,9 @@ internal class BedMarkCleanup(
                 }
 
             if (!retired) {
-                complete = false
+                active += position
             }
         }
-
-        return complete
     }
 
     private fun retryEntry(
