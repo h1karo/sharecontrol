@@ -297,8 +297,12 @@ internal class UpdatesModuleTest {
             failures.removeFirstOrNull()?.let { throw it }
         }
 
+        val original: () -> Unit
+        val abandoned: () -> Unit
+        val adopted: () -> Unit
         try {
             runtime.start()
+            original = platform.timers.single()
             val apply = checkNotNull(platform.configure)
             val candidate = UpdateSettings(intervalMinutes = 5)
             val thrown = assertThrows(IllegalStateException::class.java) { apply(candidate) }
@@ -307,16 +311,31 @@ internal class UpdatesModuleTest {
             assertTrue(platform.timers.isEmpty())
             assertEquals(1, reads)
 
+            abandoned = callbacks.single { it !== original }
+            original()
+            assertEquals(1, reads)
+            abandoned()
+            assertEquals(1, reads)
+
             apply(candidate)
+            adopted = platform.timers.single()
             assertEquals(2, reads)
-            callbacks.forEach { it() }
+            original()
+            assertEquals(2, reads)
+            abandoned()
+            assertEquals(2, reads)
+            adopted()
             assertEquals(3, reads)
-            assertEquals(1, platform.timers.size)
         } finally {
             runtime.stop()
         }
 
-        callbacks.forEach { it() }
+        assertTrue(platform.timers.isEmpty())
+        original()
+        assertEquals(3, reads)
+        abandoned()
+        assertEquals(3, reads)
+        adopted()
         assertEquals(3, reads)
     }
 
