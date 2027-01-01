@@ -79,19 +79,26 @@ final class MenuLifecycle extends TransferScenario {
         work.getTopInventory().setItem(1, ItemStack.of(Material.LAPIS_LAZULI, 11));
         work.getTopInventory().setItem(2, ItemStack.of(Material.LAPIS_LAZULI, 5));
         builder.setItemOnCursor(ItemStack.of(Material.APPLE, 3));
-        checkInputs();
+        checkInputs("open");
         armed = nested || phase.equals("nestedclose") || phase.equals("nestedfail");
         if (phase.equals("nestedclose")) builder.closeInventory();
         else builder.setHealth(0);
         later(5, this::checkResult);
     }
 
-    private void checkInputs() {
+    private void checkInputs(String stage) {
         check(builder.getOpenInventory() == work && work.getTopInventory().getItem(1).equals(ItemStack.of(Material.LAPIS_LAZULI, 11))
             && work.getTopInventory().getItem(2).equals(ItemStack.of(Material.LAPIS_LAZULI, 5))
-            && builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3))
-            && builder.getLevel() == 12, "intact inputs and experience");
+            && builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3)), "intact inputs");
+        checkExperience(stage, 12);
         checkBalance("open", 2304, false, false);
+    }
+
+    private void checkExperience(String stage, int expectedLevel) {
+        int level = builder.getLevel();
+        float progress = builder.getExp();
+        check(level == expectedLevel && progress == 0.0f, stage + " builder XP expected level=" + expectedLevel
+            + " progress=0.0, got level=" + level + " progress=" + progress);
     }
 
     private void checkResult() {
@@ -109,7 +116,7 @@ final class MenuLifecycle extends TransferScenario {
         noDelivery();
         if (cancel) {
             check(!builder.isDead(), "cancelled death");
-            checkInputs();
+            checkInputs("cancelled");
             finish();
             return;
         }
@@ -124,6 +131,7 @@ final class MenuLifecycle extends TransferScenario {
     private void afterRespawn() {
         check(respawns == 1 && !builder.isDead() && builder.getGameMode() == GameMode.CREATIVE, "Creative respawn");
         checkBalance("respawn", keep ? 2304 : 0, keep, false);
+        checkExperience("respawn", keep ? 12 : 0);
         if (keep) {
             for (int i = 0; i < 3; i++) builder.getInventory().setItem(i, null);
         }
@@ -132,6 +140,7 @@ final class MenuLifecycle extends TransferScenario {
 
     private void checkRecovery() {
         checkBalance("settled", keep ? 2112 : 0, false, keep);
+        checkExperience("settled", keep ? 12 : 0);
         // A real slot change gives any remaining queue another chance to pay out.
         var previous = builder.getInventory().getItem(8);
         builder.getInventory().setItem(8, ItemStack.of(Material.STONE));
@@ -140,6 +149,7 @@ final class MenuLifecycle extends TransferScenario {
             builder.getInventory().setItem(8, previous);
             later(7, () -> {
                 checkBalance("rechecked", keep ? 2112 : 0, false, keep);
+                checkExperience("rechecked", keep ? 12 : 0);
                 finish();
             });
         });
