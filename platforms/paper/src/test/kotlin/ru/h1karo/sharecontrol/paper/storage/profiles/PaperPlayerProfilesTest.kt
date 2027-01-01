@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
+import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles.SaveException
+import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles.SaveException.Reason
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules
@@ -57,7 +59,7 @@ internal class PaperPlayerProfilesTest {
         val fixture = ProfileFixture()
 
         assertEquals(PlayerProfiles.Read.Missing, fixture.store.read(fixture.playerId))
-        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.write(fixture.playerId, fixture.record))
+        fixture.store.write(fixture.playerId, fixture.record)
         assertEquals(PlayerProfiles.Read.Valid(fixture.record), fixture.store.read(fixture.playerId))
         assertEquals(1, fixture.saveCount)
     }
@@ -65,29 +67,32 @@ internal class PaperPlayerProfilesTest {
     @Test
     fun preservesUnsupportedBytesAndRefusesToReplaceThem() {
         val fixture = ProfileFixture()
-        val unsupported = PlayerProfileCodec.encode(fixture.record).also { it[7] = 2 }
+        val unsupported = oldRecord().also { it[7] = 2 }
         fixture.data.putBytes(fixture.profileKey, unsupported)
 
         assertEquals(PlayerProfiles.Read.Unsupported, fixture.store.read(fixture.playerId))
-        assertEquals(PlayerProfiles.Write.UNSUPPORTED, fixture.store.write(fixture.playerId, fixture.record))
+        assertFailure(Reason.UNSUPPORTED) { fixture.store.write(fixture.playerId, fixture.record) }
         assertArrayBytesEqual(unsupported, fixture.data.bytes(fixture.profileKey))
     }
 
     @Test
     fun preservesMalformedAndWrongTypeRecords() {
         val broken = ProfileFixture()
-        val malformed = byteArrayOf(1, 2, 3)
-        broken.data.putBytes(broken.profileKey, malformed)
+        val valid = oldRecord()
+        val badMagic = valid.copyOf().also { it[0] = 0 }
+        for (malformed in listOf(badMagic, valid.copyOf(valid.size - 1), valid + byteArrayOf(0))) {
+            broken.data.putBytes(broken.profileKey, malformed)
 
-        assertEquals(PlayerProfiles.Read.Corrupt, broken.store.read(broken.playerId))
-        assertEquals(PlayerProfiles.Write.CORRUPT, broken.store.write(broken.playerId, broken.record))
-        assertTrue(malformed.contentEquals(broken.data.bytes(broken.profileKey)))
+            assertEquals(PlayerProfiles.Read.Corrupt, broken.store.read(broken.playerId))
+            assertFailure(Reason.CORRUPT) { broken.store.write(broken.playerId, broken.record) }
+            assertArrayBytesEqual(malformed, broken.data.bytes(broken.profileKey))
+        }
 
         val wrongType = ProfileFixture()
         wrongType.data.putString(wrongType.profileKey, "preserve this value")
 
         assertEquals(PlayerProfiles.Read.Corrupt, wrongType.store.read(wrongType.playerId))
-        assertEquals(PlayerProfiles.Write.CORRUPT, wrongType.store.write(wrongType.playerId, wrongType.record))
+        assertFailure(Reason.CORRUPT) { wrongType.store.write(wrongType.playerId, wrongType.record) }
         assertEquals("preserve this value", wrongType.data.string(wrongType.profileKey))
     }
 
@@ -97,7 +102,7 @@ internal class PaperPlayerProfilesTest {
         val rawRecord = byteArrayOf(5, 4, 3, 2, 1)
         fixture.data.putBytes(fixture.profileKey, rawRecord)
 
-        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.quarantine(fixture.playerId))
+        fixture.store.quarantine(fixture.playerId)
         assertEquals(PlayerProfiles.Read.Quarantined, fixture.store.read(fixture.playerId))
         assertArrayBytesEqual(rawRecord, fixture.data.bytes(fixture.profileKey))
         val marker = fixture.data.bytes(fixture.quarantineKey)
@@ -118,15 +123,15 @@ internal class PaperPlayerProfilesTest {
         for ((bytes, outcome) in invalid) {
             val refusal =
                 if (outcome == PlayerProfiles.Read.Unsupported) {
-                    PlayerProfiles.Write.UNSUPPORTED
+                    Reason.UNSUPPORTED
                 } else {
-                    PlayerProfiles.Write.CORRUPT
+                    Reason.CORRUPT
                 }
 
             fixture.data.putBytes(fixture.quarantineKey, bytes.hexToByteArray())
             assertEquals(outcome, fixture.store.read(fixture.playerId))
-            assertEquals(refusal, fixture.store.write(fixture.playerId, fixture.record))
-            assertEquals(refusal, fixture.store.quarantine(fixture.playerId))
+            assertFailure(refusal) { fixture.store.write(fixture.playerId, fixture.record) }
+            assertFailure(refusal) { fixture.store.quarantine(fixture.playerId) }
             assertArrayBytesEqual(bytes.hexToByteArray(), fixture.data.bytes(fixture.quarantineKey))
         }
 
@@ -136,24 +141,66 @@ internal class PaperPlayerProfilesTest {
     @Test
     fun offlineWriteCannotUseAnotherPlayersContainer() {
         val fixture = ProfileFixture()
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(UUID.randomUUID(), fixture.record))
+        assertFailure(Reason.UNAVAILABLE) { fixture.store.write(UUID.randomUUID(), fixture.record) }
         assertTrue(fixture.container.isEmpty)
         assertEquals(0, fixture.saveCount)
     }
 
     @Test
+    fun refusesAReplacementBetweenAdmissionAndMutation() {
+        val fixture = ProfileFixture()
+        val replacement = PlayerProfileCodec.encode(fixture.record.copy(generation = 2))
+        fixture.data.putBytes(fixture.profileKey, oldRecord())
+        fixture.afterRead = { fixture.data.putBytes(fixture.profileKey, replacement) }
+
+        assertFailure(Reason.CHANGED) { fixture.store.write(fixture.playerId, fixture.record) }
+        assertArrayBytesEqual(replacement, fixture.data.bytes(fixture.profileKey))
+        assertEquals(0, fixture.saveCount)
+    }
+
+    @Test
+    fun rollbackLeavesAReplacementMadeDuringSaveIntact() {
+        val fixture = ProfileFixture()
+        val replacement = oldRecord()
+        fixture.onSave = { fixture.data.putBytes(fixture.profileKey, replacement) }
+        fixture.failNextSave = true
+
+        assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
+        assertArrayBytesEqual(replacement, fixture.data.bytes(fixture.profileKey))
+    }
+
+    @Test
+    fun malformedPrimaryPreservesTheReadAndRollbackFailures() {
+        val fixture = ProfileFixture()
+        fixture.savingDisabled = true
+        Files.createDirectories(fixture.playerFile.parent)
+        Files.write(fixture.playerFile, byteArrayOf(1))
+        fixture.removeFailure = IllegalStateException("cannot remove marker")
+
+        val problem = assertFailure(Reason.UNCONFIRMED) { fixture.store.quarantine(fixture.playerId) }
+        assertTrue(problem.cause is IOException)
+        assertTrue(problem.suppressed.single() === fixture.removeFailure)
+        assertArrayBytesEqual("5343515200000001".hexToByteArray(), fixture.data.bytes(fixture.quarantineKey))
+        assertArrayBytesEqual(byteArrayOf(1), Files.readAllBytes(fixture.playerFile))
+    }
+
+    // Version one accepts inactive modes in any order. Re-encoding would sort them.
+    private fun oldRecord(): ByteArray {
+        val header = "534350460000000103000000000000000003"
+        val empty = "010001ffffffff00000000000000000000000000"
+        val profiles = "02$empty" + "01$empty" + "00$empty"
+        val quarantine = "010001ffffffff08000000000000000000000000"
+        return (header + profiles + "00" + quarantine + "010002c3a9ffffffff00000001000101").hexToByteArray()
+    }
+
+    @Test
     fun rollsBackMemoryWhenThePlayerSaveFailsAfterThePdcMutation() {
         val fixture = ProfileFixture()
-        val original =
-            PlayerProfileCodec.encode(
-                fixture.record.copy(
-                    generation = 1,
-                ),
-            )
+        val original = oldRecord()
         fixture.data.putBytes(fixture.profileKey, original)
         fixture.failNextSave = true
 
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+        assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
         assertArrayBytesEqual(original, fixture.data.bytes(fixture.profileKey))
         assertEquals(1, fixture.saveCount)
     }
@@ -165,7 +212,9 @@ internal class PaperPlayerProfilesTest {
         fixture.saveFailure = failure
         fixture.removeFailure = IllegalStateException("test rollback failure")
 
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+        val problem = assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
+        assertTrue(problem.cause === failure)
+        assertTrue(problem.suppressed.single() === fixture.removeFailure)
         assertArrayBytesEqual(PlayerProfileCodec.encode(fixture.record), fixture.data.bytes(fixture.profileKey))
         val diagnostic = fixture.diagnostics.single()
         assertTrue(diagnostic.message.contains(fixture.playerId.toString()))
@@ -181,18 +230,18 @@ internal class PaperPlayerProfilesTest {
         val failure = IllegalStateException("save unavailable")
         fixture.saveFailure = failure
         fixture.failLogging = true
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+        assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
         assertTrue(fixture.diagnostics.isEmpty())
         fixture.failLogging = false
 
         repeat(10) {
-            assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+            assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
             assertFalse(fixture.data.has(fixture.profileKey))
         }
 
         assertEquals(1, fixture.diagnostics.size)
         fixture.removeFailure = failure
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+        assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
         assertEquals(2, fixture.diagnostics.size)
         val warning = fixture.diagnostics.last()
         assertTrue(warning.thrown === failure)
@@ -202,12 +251,35 @@ internal class PaperPlayerProfilesTest {
     }
 
     @Test
+    fun profileAndMarkerShareOneCheckpointWarningButKeepIndependentFailures() {
+        val fixture = ProfileFixture()
+        val failure = IllegalStateException("save unavailable")
+        fixture.saveFailure = failure
+
+        val write = assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
+        val marker = assertFailure(Reason.UNAVAILABLE) { fixture.store.quarantine(fixture.playerId) }
+        assertTrue(write.cause === failure)
+        assertTrue(marker.cause === failure)
+        assertTrue(fixture.diagnostics.single().thrown === failure)
+        assertTrue(fixture.container.isEmpty)
+
+        fixture.removeFailure = IllegalStateException("restore failed")
+        val next = assertFailure(Reason.UNAVAILABLE) { fixture.store.quarantine(fixture.playerId) }
+        assertTrue(next.cause === failure)
+        assertTrue(next.suppressed.single() === fixture.removeFailure)
+        assertTrue(marker.suppressed.isEmpty())
+        assertEquals(2, fixture.diagnostics.size)
+        val diagnostic = fixture.diagnostics.last().thrown
+        assertTrue(diagnostic.suppressed.single() === fixture.removeFailure)
+    }
+
+    @Test
     fun distinctSaveFailuresAreReportedDuringTheSameMinute() {
         val fixture = ProfileFixture()
         // Distinct messages can have the same JVM string hash.
         for (cause in listOf("device Aa", "device BB", "device Aa")) {
             fixture.saveFailure = IllegalStateException(cause)
-            assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+            assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
         }
 
         assertEquals(listOf("device Aa", "device BB"), fixture.diagnostics.map { it.thrown.message })
@@ -220,7 +292,7 @@ internal class PaperPlayerProfilesTest {
         for (detail in listOf("invalid list", "invalid compound", "invalid list")) {
             val read = IOException("Cannot read player data", IllegalArgumentException(detail))
             fixture.saveFailure = IllegalStateException("Cannot verify the primary player save", read)
-            assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+            assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
         }
 
         val messages =
@@ -350,7 +422,7 @@ internal class PaperPlayerProfilesTest {
         val fixture = ProfileFixture()
         fixture.failNextSave = true
 
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+        assertFailure(Reason.UNAVAILABLE) { fixture.store.write(fixture.playerId, fixture.record) }
         assertFalse(fixture.data.has(fixture.profileKey))
         assertEquals(1, fixture.saveCount)
     }
@@ -360,7 +432,7 @@ internal class PaperPlayerProfilesTest {
         val fixture = ProfileFixture()
         fixture.savingDisabled = true
 
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
+        assertFailure(Reason.UNCONFIRMED) { fixture.store.write(fixture.playerId, fixture.record) }
         assertEquals(PlayerProfiles.Read.Missing, fixture.store.read(fixture.playerId))
         assertFalse(Files.exists(fixture.playerFile))
     }
@@ -368,12 +440,12 @@ internal class PaperPlayerProfilesTest {
     @Test
     fun rejectsAStaleGenerationWithTheSameActiveMode() {
         val fixture = ProfileFixture()
-        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.write(fixture.playerId, fixture.record))
+        fixture.store.write(fixture.playerId, fixture.record)
         val original = Files.readAllBytes(fixture.playerFile)
         fixture.savingDisabled = true
 
         val next = fixture.record.copy(generation = fixture.record.generation + 1)
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, next))
+        assertFailure(Reason.UNCONFIRMED) { fixture.store.write(fixture.playerId, next) }
         assertEquals(PlayerProfiles.Read.Valid(fixture.record), fixture.store.read(fixture.playerId))
         assertArrayBytesEqual(original, Files.readAllBytes(fixture.playerFile))
     }
@@ -383,14 +455,14 @@ internal class PaperPlayerProfilesTest {
         val fixture = ProfileFixture()
         val empty = InventorySnapshot.empty(43)
         val prepared = checkNotNull(ProfileRules.prepare(fixture.record, ProfileMode.CREATIVE, empty, empty))
-        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.write(fixture.playerId, prepared))
+        fixture.store.write(fixture.playerId, prepared)
 
         val original = Files.readAllBytes(fixture.playerFile)
         val transition = checkNotNull(prepared.transition)
         val applied = prepared.copy(transition = transition.copy(phase = ProfileTransition.Phase.APPLIED))
         fixture.savingDisabled = true
 
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, applied))
+        assertFailure(Reason.UNCONFIRMED) { fixture.store.write(fixture.playerId, applied) }
         assertEquals(PlayerProfiles.Read.Valid(prepared), fixture.store.read(fixture.playerId))
         assertArrayBytesEqual(original, Files.readAllBytes(fixture.playerFile))
     }
@@ -398,16 +470,16 @@ internal class PaperPlayerProfilesTest {
     @Test
     fun aPreviousSaveCannotConfirmAQuarantineMarker() {
         val fixture = ProfileFixture()
-        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.write(fixture.playerId, fixture.record))
+        fixture.store.write(fixture.playerId, fixture.record)
         val original = Files.readAllBytes(fixture.playerFile)
-        assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.quarantine(fixture.playerId))
+        fixture.store.quarantine(fixture.playerId)
 
         // Keep the marker in memory and in Paper's backup, with only the old record in the primary file.
         Files.copy(fixture.playerFile, fixture.playerFile.resolveSibling("${fixture.playerId}.dat_old"))
         Files.write(fixture.playerFile, original)
         fixture.savingDisabled = true
 
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.quarantine(fixture.playerId))
+        assertFailure(Reason.UNCONFIRMED) { fixture.store.quarantine(fixture.playerId) }
         assertArrayBytesEqual(original, Files.readAllBytes(fixture.playerFile))
         assertEquals(PlayerProfiles.Read.Quarantined, fixture.store.read(fixture.playerId))
     }
@@ -419,9 +491,18 @@ internal class PaperPlayerProfilesTest {
         fixture.data.putBytes(fixture.profileKey, rawRecord)
         fixture.savingDisabled = true
 
-        assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.quarantine(fixture.playerId))
+        assertFailure(Reason.UNCONFIRMED) { fixture.store.quarantine(fixture.playerId) }
         assertFalse(fixture.data.has(fixture.quarantineKey))
         assertArrayBytesEqual(rawRecord, fixture.data.bytes(fixture.profileKey))
+    }
+
+    private fun assertFailure(
+        reason: Reason,
+        save: () -> Unit,
+    ): SaveException {
+        val failure = assertThrows(SaveException::class.java) { save() }
+        assertEquals(reason, failure.reason)
+        return failure
     }
 
     private fun assertArrayBytesEqual(
@@ -437,6 +518,8 @@ internal class PaperPlayerProfilesTest {
         val quarantineKey: NamespacedKey = NamespacedKey("sharecontrol", "profiles_quarantine")
         val data: TestPersistentData = PlayerData()
         var saveCount: Int = 0
+        var afterRead: (() -> Unit)? = null
+        var onSave: (() -> Unit)? = null
         var failNextSave: Boolean = false
         var savingDisabled: Boolean = false
         var saveFailure: RuntimeException? = null
@@ -465,7 +548,11 @@ internal class PaperPlayerProfilesTest {
                 type: PersistentDataType<*, *>,
             ): Any? {
                 check(!failRead) { "test read failure" }
-                return super.read(key, type)
+                val value = super.read(key, type)
+                val callback = afterRead
+                afterRead = null
+                callback?.invoke()
+                return value
             }
 
             override fun write(
@@ -492,6 +579,7 @@ internal class PaperPlayerProfilesTest {
 
                     "saveData" -> {
                         saveCount += 1
+                        onSave?.invoke()
                         saveFailure?.let { throw it }
                         if (failNextSave) {
                             failNextSave = false

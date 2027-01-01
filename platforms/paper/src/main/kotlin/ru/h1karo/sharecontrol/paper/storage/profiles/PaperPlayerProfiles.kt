@@ -10,13 +10,10 @@ import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
+import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles.SaveException
+import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles.SaveException.Reason
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.io.IOException
 import java.util.UUID
 
 /** Player PDC profile persistence. All access happens on Paper's player event thread. */
@@ -45,11 +42,19 @@ internal class PaperPlayerProfiles
 
             return try {
                 val container = player.persistentDataContainer
-                when (readQuarantineMarker(container)) {
-                    MarkerRead.Quarantined -> PlayerProfiles.Read.Quarantined
-                    MarkerRead.Corrupt -> PlayerProfiles.Read.Corrupt
-                    MarkerRead.Unsupported -> PlayerProfiles.Read.Unsupported
-                    MarkerRead.Missing -> readProfileRecord(container)
+                val marker = readBytes(container, quarantineKey)
+                if (marker != null) {
+                    validateMarker(marker)
+                    PlayerProfiles.Read.Quarantined
+                } else {
+                    val previous = readBytes(container, profileKey)
+                    previous?.let { PlayerProfiles.Read.Valid(decodeProfile(it)) } ?: PlayerProfiles.Read.Missing
+                }
+            } catch (failure: SaveException) {
+                when (failure.reason) {
+                    Reason.UNSUPPORTED -> PlayerProfiles.Read.Unsupported
+                    Reason.CORRUPT -> PlayerProfiles.Read.Corrupt
+                    else -> PlayerProfiles.Read.Unavailable
                 }
             } catch (failure: RuntimeException) {
                 diagnostics.report("read player profiles", playerId, failure)
@@ -57,294 +62,181 @@ internal class PaperPlayerProfiles
             }
         }
 
-        @Suppress("TooGenericExceptionCaught")
         override fun write(
             playerId: UUID,
             record: ProfileRecord,
-        ): PlayerProfiles.Write {
-            return try {
-                val player = server.getPlayer(playerId) ?: return PlayerProfiles.Write.UNAVAILABLE
-                val container = player.persistentDataContainer
-                findWriteRefusal(container) ?: encodeAndWrite(player, container, record)
-            } catch (failure: RuntimeException) {
-                diagnostics.report("write player profiles", playerId, failure)
-                PlayerProfiles.Write.UNAVAILABLE
+        ) {
+            checkpoint(playerId, "write player profiles") { container ->
+                val marker = readBytes(container, quarantineKey)
+                if (marker != null) {
+                    validateMarker(marker)
+                    throw SaveException(Reason.CORRUPT)
+                }
+
+                val previous = readBytes(container, profileKey)
+                previous?.let(::decodeProfile)
+                val attempted =
+                    try {
+                        PlayerProfileCodec.encode(record)
+                    } catch (failure: IllegalArgumentException) {
+                        throw SaveException(Reason.CORRUPT, failure)
+                    }
+
+                WriteAttempt(profileKey, previous, attempted)
             }
         }
 
-        private fun findWriteRefusal(container: PersistentDataContainer): PlayerProfiles.Write? =
-            when (readQuarantineMarker(container)) {
-                MarkerRead.Quarantined, MarkerRead.Corrupt -> PlayerProfiles.Write.CORRUPT
-                MarkerRead.Unsupported -> PlayerProfiles.Write.UNSUPPORTED
-                MarkerRead.Missing -> findRecordRefusal(readProfileRecord(container))
+        override fun quarantine(playerId: UUID) {
+            checkpoint(playerId, "quarantine player profiles") { container ->
+                val previous = readBytes(container, quarantineKey)
+                previous?.let(::validateMarker)
+                WriteAttempt(quarantineKey, previous, QuarantineMarkerCodec.encode())
             }
+        }
 
-        private fun findRecordRefusal(current: PlayerProfiles.Read): PlayerProfiles.Write? =
-            when (current) {
-                PlayerProfiles.Read.Missing, is PlayerProfiles.Read.Valid -> null
-                PlayerProfiles.Read.Unavailable -> PlayerProfiles.Write.UNAVAILABLE
-                PlayerProfiles.Read.Corrupt, PlayerProfiles.Read.Quarantined -> PlayerProfiles.Write.CORRUPT
-                PlayerProfiles.Read.Unsupported -> PlayerProfiles.Write.UNSUPPORTED
-            }
+        private fun checkpoint(
+            playerId: UUID,
+            operation: String,
+            prepare: (PersistentDataContainer) -> WriteAttempt,
+        ) {
+            val player =
+                withDiagnostics(playerId, operation) { server.getPlayer(playerId) }
+                    ?: throw SaveException(Reason.UNAVAILABLE)
+            val container = withDiagnostics(playerId, operation) { player.persistentDataContainer }
+            val attempt = withDiagnostics(playerId, operation) { prepare(container) }
+            withDiagnostics(playerId, "read previous profile bytes") { revalidate(container, attempt) }
+            withDiagnostics(playerId, "checkpoint player profiles") { saveBytes(player, container, attempt) }
+        }
 
         @Suppress("TooGenericExceptionCaught")
-        override fun quarantine(playerId: UUID): PlayerProfiles.Write =
+        private fun <T> withDiagnostics(
+            playerId: UUID,
+            operation: String,
+            action: () -> T,
+        ): T =
             try {
-                val player = server.getPlayer(playerId)
-                if (player == null) {
-                    PlayerProfiles.Write.UNAVAILABLE
-                } else {
-                    val container = player.persistentDataContainer
-                    when (readQuarantineMarker(container)) {
-                        MarkerRead.Quarantined -> {
-                            saveAndConfirm(player, quarantineKey, QUARANTINE_MARKER).toWriteResult()
-                        }
-
-                        MarkerRead.Corrupt -> {
-                            PlayerProfiles.Write.CORRUPT
-                        }
-
-                        MarkerRead.Unsupported -> {
-                            PlayerProfiles.Write.UNSUPPORTED
-                        }
-
-                        MarkerRead.Missing -> {
-                            writeBytes(player, container, quarantineKey, QUARANTINE_MARKER)
-                        }
-                    }
-                }
+                action()
             } catch (failure: RuntimeException) {
-                diagnostics.report("quarantine player profiles", playerId, failure)
-                PlayerProfiles.Write.UNAVAILABLE
+                val problem = failure as? SaveException ?: SaveException(Reason.UNAVAILABLE, failure)
+                val rollback = problem.suppressed.singleOrNull() as? RuntimeException
+                val cause = problem.cause as? Exception ?: rollback
+                if (cause != null) {
+                    diagnostics.report(operation, playerId, cause, rollback)
+                }
+
+                throw problem
             }
 
-        private fun encodeAndWrite(
-            player: Player,
-            container: PersistentDataContainer,
-            record: ProfileRecord,
-        ): PlayerProfiles.Write =
-            try {
-                val encoded = PlayerProfileCodec.encode(record)
-                writeBytes(player, container, profileKey, encoded)
-            } catch (_: IllegalArgumentException) {
-                PlayerProfiles.Write.CORRUPT
-            }
-
-        private fun readProfileRecord(container: PersistentDataContainer): PlayerProfiles.Read =
-            when {
-                !container.has(profileKey) -> {
-                    PlayerProfiles.Read.Missing
-                }
-
-                !container.has(profileKey, PersistentDataType.BYTE_ARRAY) -> {
-                    PlayerProfiles.Read.Corrupt
-                }
-
-                else -> {
-                    val encoded = container.get(profileKey, PersistentDataType.BYTE_ARRAY)
-                    when (val decoded = encoded?.let(PlayerProfileCodec::decode)) {
-                        is PlayerProfileCodec.DecodeResult.Decoded -> {
-                            PlayerProfiles.Read.Valid(decoded.record)
-                        }
-
-                        PlayerProfileCodec.DecodeResult.Malformed,
-                        null,
-                        -> {
-                            PlayerProfiles.Read.Corrupt
-                        }
-
-                        PlayerProfileCodec.DecodeResult.UnsupportedVersion -> {
-                            PlayerProfiles.Read.Unsupported
-                        }
-                    }
-                }
-            }
-
-        private fun readQuarantineMarker(container: PersistentDataContainer): MarkerRead =
-            when {
-                !container.has(quarantineKey) -> {
-                    MarkerRead.Missing
-                }
-
-                !container.has(quarantineKey, PersistentDataType.BYTE_ARRAY) -> {
-                    MarkerRead.Corrupt
-                }
-
-                else -> {
-                    val encoded = container.get(quarantineKey, PersistentDataType.BYTE_ARRAY)
-                    encoded?.let(::decodeQuarantineMarker) ?: MarkerRead.Corrupt
-                }
-            }
-
-        private fun writeBytes(
-            player: Player,
+        private fun readBytes(
             container: PersistentDataContainer,
             key: NamespacedKey,
-            attempted: ByteArray,
-        ): PlayerProfiles.Write =
-            when (val previous = readPrevious(container, key)) {
-                is PreviousRead.Unavailable -> {
-                    diagnostics.report("read previous profile bytes", player.uniqueId, previous.failure)
-                    PlayerProfiles.Write.UNAVAILABLE
-                }
-
-                PreviousRead.Corrupt -> {
-                    PlayerProfiles.Write.CORRUPT
-                }
-
-                is PreviousRead.Available -> {
-                    saveBytes(player, container, key, attempted, previous.value)
-                }
+        ): ByteArray? {
+            if (!container.has(key)) {
+                return null
             }
 
-        @Suppress("TooGenericExceptionCaught")
-        private fun readPrevious(
+            if (!container.has(key, PersistentDataType.BYTE_ARRAY)) {
+                throw SaveException(Reason.CORRUPT)
+            }
+
+            return container.get(key, PersistentDataType.BYTE_ARRAY)?.copyOf() ?: throw SaveException(Reason.CORRUPT)
+        }
+
+        private fun decodeProfile(bytes: ByteArray): ProfileRecord =
+            when (val result = PlayerProfileCodec.decode(bytes)) {
+                is PlayerProfileCodec.DecodeResult.Decoded -> result.record
+                PlayerProfileCodec.DecodeResult.Malformed -> throw SaveException(Reason.CORRUPT)
+                PlayerProfileCodec.DecodeResult.UnsupportedVersion -> throw SaveException(Reason.UNSUPPORTED)
+            }
+
+        private fun validateMarker(bytes: ByteArray) {
+            when (QuarantineMarkerCodec.decode(bytes)) {
+                QuarantineMarkerCodec.Result.VALID -> Unit
+                QuarantineMarkerCodec.Result.CORRUPT -> throw SaveException(Reason.CORRUPT)
+                QuarantineMarkerCodec.Result.UNSUPPORTED -> throw SaveException(Reason.UNSUPPORTED)
+            }
+        }
+
+        private fun revalidate(
             container: PersistentDataContainer,
-            key: NamespacedKey,
-        ): PreviousRead =
-            try {
-                val present = container.has(key)
-                val bytes = container.get(key, PersistentDataType.BYTE_ARRAY)
-                when {
-                    present && bytes == null -> {
-                        PreviousRead.Corrupt
-                    }
-
-                    !present && bytes != null -> {
-                        PreviousRead.Corrupt
-                    }
-
-                    else -> {
-                        PreviousRead.Available(PreviousBytes(present, bytes?.copyOf()))
-                    }
-                }
-            } catch (failure: RuntimeException) {
-                PreviousRead.Unavailable(failure)
+            attempt: WriteAttempt,
+        ) {
+            // Encoding may have run since admission. Never adopt a replacement as the rollback baseline.
+            if (attempt.key == profileKey && container.has(quarantineKey)) {
+                throw SaveException(Reason.CHANGED)
             }
+
+            val current = readBytes(container, attempt.key)
+            if (!current.contentEquals(attempt.previous)) {
+                throw SaveException(Reason.CHANGED)
+            }
+        }
 
         @Suppress("TooGenericExceptionCaught")
         private fun saveBytes(
             player: Player,
             container: PersistentDataContainer,
-            key: NamespacedKey,
-            attempted: ByteArray,
-            previous: PreviousBytes,
-        ): PlayerProfiles.Write {
-            var failure: RuntimeException? = null
-            val confirmed =
-                try {
-                    container.set(key, PersistentDataType.BYTE_ARRAY, attempted)
-                    saveAndConfirm(player, key, attempted)
-                } catch (problem: RuntimeException) {
-                    failure = problem
-                    false
-                }
-
-            if (!confirmed) {
-                val rollback =
-                    try {
-                        restore(container, key, WriteAttempt(attempted, previous))
-                        null
-                    } catch (problem: RuntimeException) {
-                        problem
-                    }
-
-                val problem = failure ?: rollback
-                if (problem != null) {
-                    diagnostics.report("checkpoint player profiles", player.uniqueId, problem, rollback)
-                }
+            attempt: WriteAttempt,
+        ) {
+            if (attempt.key == quarantineKey && attempt.previous != null) {
+                saveAndConfirm(player, attempt)
+                return
             }
 
-            return confirmed.toWriteResult()
+            try {
+                container.set(attempt.key, PersistentDataType.BYTE_ARRAY, attempt.bytes.copyOf())
+                saveAndConfirm(player, attempt)
+            } catch (failure: RuntimeException) {
+                val problem = failure as? SaveException ?: SaveException(Reason.UNAVAILABLE, failure)
+                restore(container, attempt, problem)
+                throw problem
+            }
         }
 
         private fun saveAndConfirm(
             player: Player,
-            key: NamespacedKey,
-            attempted: ByteArray,
-        ): Boolean {
-            // Paper logs disk failures internally and returns from saveData even if saving is disabled.
-            player.saveData()
-            val snapshot = files.readPrimary(player.uniqueId)
-            snapshot.failure?.let { throw IllegalStateException("Cannot verify the primary player save", it) }
-            return snapshot.contains(key, attempted)
-        }
-
-        private fun Boolean.toWriteResult(): PlayerProfiles.Write =
-            if (this) PlayerProfiles.Write.WRITTEN else PlayerProfiles.Write.UNAVAILABLE
-
-        private fun restore(
-            container: PersistentDataContainer,
-            key: NamespacedKey,
             attempt: WriteAttempt,
         ) {
-            val current = container.get(key, PersistentDataType.BYTE_ARRAY)
-            if (current?.contentEquals(attempt.attempted) == true) {
-                if (attempt.previous.present && attempt.previous.bytes != null) {
-                    container.set(key, PersistentDataType.BYTE_ARRAY, attempt.previous.bytes)
-                } else {
-                    container.remove(key)
-                }
+            // Paper can return normally when saving is disabled or fails.
+            player.saveData()
+            val snapshot = files.readPrimary(player.uniqueId)
+            if (!snapshot.contains(attempt.key, attempt.bytes)) {
+                throw SaveException(Reason.UNCONFIRMED, snapshot.failure)
             }
         }
 
-        private sealed interface MarkerRead {
-            data object Missing : MarkerRead
+        @Suppress("TooGenericExceptionCaught")
+        private fun restore(
+            container: PersistentDataContainer,
+            attempt: WriteAttempt,
+            failure: SaveException,
+        ) {
+            try {
+                val current = container.get(attempt.key, PersistentDataType.BYTE_ARRAY)
+                if (!current.contentEquals(attempt.bytes)) {
+                    return
+                }
 
-            data object Quarantined : MarkerRead
-
-            data object Corrupt : MarkerRead
-
-            data object Unsupported : MarkerRead
+                if (attempt.previous == null) {
+                    container.remove(attempt.key)
+                } else {
+                    container.set(attempt.key, PersistentDataType.BYTE_ARRAY, attempt.previous)
+                }
+            } catch (rollback: RuntimeException) {
+                failure.addSuppressed(rollback)
+            }
         }
 
-        private sealed interface PreviousRead {
-            class Unavailable(
-                val failure: RuntimeException,
-            ) : PreviousRead
-
-            data object Corrupt : PreviousRead
-
-            data class Available(
-                val value: PreviousBytes,
-            ) : PreviousRead
-        }
-
-        private data class PreviousBytes(
-            val present: Boolean,
-            val bytes: ByteArray?,
-        )
-
-        private data class WriteAttempt(
-            val attempted: ByteArray,
-            val previous: PreviousBytes,
+        private class WriteAttempt(
+            val key: NamespacedKey,
+            val previous: ByteArray?,
+            val bytes: ByteArray,
         )
 
         private data class Keys(
             val profile: NamespacedKey,
             val quarantine: NamespacedKey,
         )
-
-        private fun decodeQuarantineMarker(encoded: ByteArray): MarkerRead =
-            if (encoded.size != MARKER_BYTES) {
-                MarkerRead.Corrupt
-            } else {
-                try {
-                    DataInputStream(ByteArrayInputStream(encoded)).use { data ->
-                        if (data.readInt() != QUARANTINE_MAGIC) {
-                            MarkerRead.Corrupt
-                        } else if (data.readInt() != QUARANTINE_VERSION) {
-                            MarkerRead.Unsupported
-                        } else if (data.available() != 0) {
-                            MarkerRead.Corrupt
-                        } else {
-                            MarkerRead.Quarantined
-                        }
-                    }
-                } catch (_: IOException) {
-                    MarkerRead.Corrupt
-                }
-            }
 
         companion object {
             @JvmStatic
@@ -359,19 +251,5 @@ internal class PaperPlayerProfiles
                     Keys(NamespacedKey(plugin, "player_profiles"), NamespacedKey(plugin, "profiles_quarantine")),
                     PlayerStorageDiagnostics { plugin.logger },
                 )
-
-            private const val QUARANTINE_MAGIC = 0x53435152
-            private const val QUARANTINE_VERSION = 1
-            private const val MARKER_BYTES = Int.SIZE_BYTES * 2
-            private val QUARANTINE_MARKER = encodeQuarantineMarker()
-
-            private fun encodeQuarantineMarker(): ByteArray {
-                val output = ByteArrayOutputStream()
-                DataOutputStream(output).use { data ->
-                    data.writeInt(QUARANTINE_MAGIC)
-                    data.writeInt(QUARANTINE_VERSION)
-                }
-                return output.toByteArray()
-            }
         }
     }
