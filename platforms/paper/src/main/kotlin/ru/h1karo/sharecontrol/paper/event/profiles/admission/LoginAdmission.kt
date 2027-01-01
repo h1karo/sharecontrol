@@ -7,13 +7,13 @@ import org.bukkit.GameMode
 import org.bukkit.entity.Player
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
-import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.delivery.component
 import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -85,7 +85,7 @@ internal class LoginAdmission(
         }
 
         profiles.denyAdmission(player)
-        val denial = ProfileMessages.modeDenied(TransitionOutcome.DENIED)
+        val denial = ProfileMessages.modeDenied(TransitionOutcome.Refusal.DENIED)
         player.kick(messages.resolve(denial, player.messageLocale()).component())
     }
 

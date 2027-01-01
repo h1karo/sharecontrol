@@ -8,12 +8,12 @@ import org.bukkit.entity.Player
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.ModeAdmission
 import ru.h1karo.sharecontrol.core.profiles.ProfilePermissions
-import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -36,31 +36,24 @@ internal class ModeRequests(
         val requested = mode.playerMode()
         val quarantine = pluginRequest && profiles.consumeQuarantineRequest(player, requested)
         if (quarantine) {
-            return Decision(TransitionOutcome.ALLOWED, Origin.QUARANTINE)
+            return Decision(TransitionOutcome.Allowed, Origin.Quarantine)
         }
 
         val login = pluginRequest && loginModeRequests.remove(player, mode)
         val world = player.world
         val creativeAllowed = settings.current.worlds.admitsCreative(world.name)
         val forced = pluginRequest && mode == GameMode.SURVIVAL && forcedSurvival.remove(player)
+        val origin = Origin.Request(login = login, forcedSurvival = forced)
         val request =
             ModeAdmission(
                 world = WorldId(world.uid),
                 requested = requested,
                 permission = access.checkAndReportFailure(player, ProfilePermissions.forMode(requested)),
                 creativeAllowed = creativeAllowed,
-                forceSurvival = forced,
+                forceSurvival = origin.forcedSurvival,
             )
-        val origin =
-            when {
-                login -> Origin.LOGIN
-                forced -> Origin.WORLD
-                else -> Origin.REQUEST
-            }
-
         val outcome = prepare(player, mode, request)
-        val attempt = if (outcome == TransitionOutcome.STARTED) profiles.findPendingAttempt(player) else null
-        return Decision(outcome, origin, attempt)
+        return Decision(outcome, origin)
     }
 
     private fun prepare(
@@ -70,7 +63,7 @@ internal class ModeRequests(
     ): TransitionOutcome {
         val switching = player.gameMode != mode
         if (switching && inventoryUses.recordSwitchConflictIfReserved(player)) {
-            return TransitionOutcome.PENDING
+            return TransitionOutcome.Refusal.PENDING
         }
 
         return profiles.prepare(player, request)
@@ -115,21 +108,40 @@ internal class ModeRequests(
         }
     }
 
-    data class Decision(
+    sealed interface Origin {
+        data object Quarantine : Origin
+
+        class Request(
+            val login: Boolean,
+            val forcedSurvival: Boolean,
+        ) : Origin
+    }
+
+    class Decision(
         val outcome: TransitionOutcome,
         val origin: Origin,
-        val attempt: ProfileSession.Attempt? = null,
-    )
+    ) {
+        val completion =
+            when {
+                outcome !is TransitionOutcome.Started || origin !is Origin.Request -> Completion.None
+                origin.login -> Completion.AfterDispatch
+                else -> Completion.NextTick(outcome.attempt, recheckWorld = !origin.forcedSurvival)
+            }
+    }
+
+    sealed interface Completion {
+        data object None : Completion
+
+        data object AfterDispatch : Completion
+
+        class NextTick(
+            val attempt: ProfileSession.Attempt,
+            val recheckWorld: Boolean,
+        ) : Completion
+    }
 
     enum class LoginResult {
         APPLIED,
         NOT_APPLIED,
-    }
-
-    enum class Origin {
-        REQUEST,
-        LOGIN,
-        WORLD,
-        QUARANTINE,
     }
 }

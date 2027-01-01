@@ -8,6 +8,7 @@ import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileItemGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileWorldGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.AdmissionContinuations
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileModeListener
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
@@ -18,6 +19,7 @@ internal class ProfileLifecycle
     @Suppress("LongParameterList")
     constructor(
         plugin: JavaPlugin,
+        private val continuations: AdmissionContinuations,
         mode: ProfileModeListener,
         death: ProfileDeathListener,
         temporaryItems: ProfileTemporaryItems,
@@ -25,10 +27,14 @@ internal class ProfileLifecycle
         world: ProfileWorldGuard,
         inventoryUses: ProfileInventoryUses,
     ) : LifecycleComponent {
-        private val group = ListenerGroup(plugin, afterDetach = inventoryUses::clear)
+        private val group =
+            ListenerGroup(plugin, beforeDetach = continuations::detach, afterDetach = inventoryUses::clear)
         private val listeners = listOf(mode, death, temporaryItems, items, world, inventoryUses)
 
-        override fun start() = group.attach { listeners }
+        override fun start() {
+            continuations.attach()
+            group.attach { listeners }
+        }
 
         override fun stop() = group.close()
     }

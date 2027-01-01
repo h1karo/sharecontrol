@@ -22,6 +22,7 @@ import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.AdmissionContinuations
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileAdmission
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileMessages
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
@@ -92,19 +93,22 @@ internal class ProfileModule : AbstractModule() {
         settings: PluginSettings,
         access: PaperAccess,
         messages: MessageService,
-        temporaryItems: ProfileTemporaryItems,
+        ticks: AdmissionContinuations,
         inventoryUses: ProfileInventoryUses,
-    ): ProfileAdmission =
-        ProfileAdmission(profiles, settings, access, messages, plugin.logger, inventoryUses) { player, complete ->
-            plugin.server.scheduler.runTask(
-                plugin,
-                Runnable {
-                    val current = plugin.server.getPlayer(player.uniqueId) === player && !player.isDead
-                    if (current && plugin.isEnabled && profiles.ownsSession(player)) {
-                        complete()
-                        temporaryItems.schedule(player)
-                    }
-                },
-            )
-        }
+    ): ProfileAdmission = ProfileAdmission(profiles, settings, access, messages, plugin.logger, inventoryUses, ticks)
+
+    @Provides
+    @Singleton
+    fun provideContinuations(
+        plugin: JavaPlugin,
+        profiles: ProfileCoordinator,
+        temporaryItems: ProfileTemporaryItems,
+    ): AdmissionContinuations =
+        AdmissionContinuations(
+            profiles,
+            nextTick = { task -> plugin.server.scheduler.runTask(plugin, Runnable(task)) },
+            registered = { plugin.server.getPlayer(it) },
+            enabled = { plugin.isEnabled },
+            scheduleRecovery = temporaryItems::schedule,
+        )
 }

@@ -13,7 +13,6 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules.Preparation
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
-import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath
 import ru.h1karo.sharecontrol.paper.storage.profiles.recoverInterruptedProfileRespawn
 import java.util.Collections
@@ -100,23 +99,41 @@ internal class ProfileCoordinator(
         }
     }
 
+    sealed interface TransitionOutcome {
+        data object Allowed : TransitionOutcome
+
+        class Started(
+            val attempt: ProfileSession.Attempt,
+        ) : TransitionOutcome
+
+        enum class Refusal : TransitionOutcome {
+            DENIED,
+            TEMPORARY_ITEMS,
+            PENDING,
+            QUARANTINED,
+        }
+    }
+
     fun prepare(
         player: Player,
         request: ModeAdmission,
     ): TransitionOutcome {
-        val session = findSession(player) ?: return TransitionOutcome.PENDING
+        val session = findSession(player) ?: return TransitionOutcome.Refusal.PENDING
         return when {
-            session.blocked -> TransitionOutcome.QUARANTINED
-            !session.canPrepare || player.isDead -> TransitionOutcome.PENDING
-            player.world.uid != request.world.value || !request.allowed() -> TransitionOutcome.DENIED
-            else -> session.runOrQuarantine(TransitionOutcome.QUARANTINED) { begin(session, request.requested) }
+            session.blocked -> TransitionOutcome.Refusal.QUARANTINED
+            !session.canPrepare || player.isDead -> TransitionOutcome.Refusal.PENDING
+            player.world.uid != request.world.value || !request.allowed() -> TransitionOutcome.Refusal.DENIED
+            else -> session.runOrQuarantine(TransitionOutcome.Refusal.QUARANTINED) { begin(session, request.requested) }
         }
     }
 
     /** Called after Paper applies a mode change, or before the player's quit save. */
-    fun finish(player: Player) {
+    fun finish(
+        player: Player,
+        expected: ProfileSession.Attempt? = null,
+    ) {
         val session = findSession(player) ?: return
-        val pending = session.beginReconciliation() ?: return
+        val pending = session.beginReconciliation(expected) ?: return
 
         session.runOrQuarantine(Unit) {
             val read = session.read()
@@ -137,11 +154,11 @@ internal class ProfileCoordinator(
         val actual = session.actualMode
         val requiresRecovery = record?.transition != null || record?.quarantine != null
         return when {
-            record == null -> session.quarantine("profile is unavailable before transition")
-            record.activeMode != actual -> session.quarantine("profile does not match the live mode")
-            requiresRecovery -> session.quarantine("profile requires recovery")
-            requested == actual -> TransitionOutcome.ALLOWED
-            live.hasTemporaryItems() -> TransitionOutcome.TEMPORARY_ITEMS
+            record == null -> session.quarantineChange("profile is unavailable before transition")
+            record.activeMode != actual -> session.quarantineChange("profile does not match the live mode")
+            requiresRecovery -> session.quarantineChange("profile requires recovery")
+            requested == actual -> TransitionOutcome.Allowed
+            live.hasTemporaryItems() -> TransitionOutcome.Refusal.TEMPORARY_ITEMS
             else -> startTransition(session, live, record, requested)
         }
     }
@@ -154,43 +171,43 @@ internal class ProfileCoordinator(
     ): TransitionOutcome {
         val target =
             ProfileRules.findTarget(record, requested, live.size)
-                ?: return session.quarantine("target profile is missing")
+                ?: return session.quarantineChange("target profile is missing")
         live.decode(target.snapshot)
         val source = live.capture()
         val spectatorHasResources =
             session.actualMode == ProfileMode.SPECTATOR && (source.hasResources() || live.hasEffects())
         return if (spectatorHasResources) {
-            session.quarantine("Spectator has live resources or effects")
+            session.quarantineChange("Spectator has live resources or effects")
         } else {
             when (val decision = ProfileRules.prepare(record, target, source)) {
-                Preparation.Blocked -> session.quarantine("profile requires recovery")
-                Preparation.TargetChanged -> session.quarantine("target profile changed")
-                Preparation.Exhausted -> session.quarantine("profile generation cannot advance")
+                Preparation.Blocked -> session.quarantineChange("profile requires recovery")
+                Preparation.TargetChanged -> session.quarantineChange("target profile changed")
+                Preparation.Exhausted -> session.quarantineChange("profile generation cannot advance")
                 is Preparation.Prepared -> checkpointPending(session, decision.record)
             }
         }
+    }
+
+    private fun ProfileSession.quarantineChange(reason: String): TransitionOutcome.Refusal {
+        quarantine(reason)
+        return TransitionOutcome.Refusal.QUARANTINED
     }
 
     private fun checkpointPending(
         session: ProfileSession,
         pending: ProfileRecord,
     ): TransitionOutcome {
-        session.markPending(pending)
+        val attempt = session.markPending(pending)
         if (!session.saveIfAttached(pending)) {
-            return TransitionOutcome.QUARANTINED
+            return TransitionOutcome.Refusal.QUARANTINED
         }
 
         // Releasing an item already in use can spend resources without a new interaction event.
         session.player.clearActiveItem()
-        return TransitionOutcome.STARTED
+        return TransitionOutcome.Started(attempt)
     }
 
-    fun findPendingAttempt(player: Player): ProfileSession.Attempt? = findSession(player)?.pendingAttempt
-
-    fun ownsSession(
-        player: Player,
-        attempt: ProfileSession.Attempt,
-    ): Boolean = attempt.belongsTo(findSession(player))
+    fun findMembership(player: Player): ProfileSession.Membership? = findSession(player)?.membership
 
     fun ownsSession(player: Player): Boolean = findSession(player) != null
 

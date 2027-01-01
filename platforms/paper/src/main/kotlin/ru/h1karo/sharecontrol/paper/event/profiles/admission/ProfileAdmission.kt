@@ -5,7 +5,6 @@ package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import org.bukkit.GameMode
 import org.bukkit.entity.Player
-import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
@@ -15,7 +14,7 @@ import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.access.restrictsCreative
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
-import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -29,7 +28,7 @@ internal class ProfileAdmission(
     private val messages: MessageService,
     private val logger: Logger,
     private val inventoryUses: ProfileInventoryUses,
-    private val nextTick: (Player, () -> Unit) -> Unit,
+    private val continuations: AdmissionContinuations,
 ) {
     private val admission = LoginAdmission(profiles, access, messages)
     private val requests = ModeRequests(profiles, settings, access, inventoryUses)
@@ -116,41 +115,29 @@ internal class ProfileAdmission(
 
     fun reportDenial(
         player: Player,
-        outcome: TransitionOutcome,
+        outcome: TransitionOutcome.Refusal,
     ) {
         notify(player, ProfileMessages.modeDenied(outcome))
     }
 
     fun finishNextTick(
         player: Player,
-        decision: ModeRequests.Decision,
+        completion: ModeRequests.Completion.NextTick,
     ) {
-        val attempt = decision.attempt ?: return
-        nextTick(player) {
-            if (profiles.findPendingAttempt(player) === attempt) {
-                profiles.finish(player)
-            }
-
-            // Respawn may have settled this attempt before a policy change. Never retry a vetoed fallback.
-            if (decision.origin != ModeRequests.Origin.WORLD) {
-                enforceWorld(player, attempt = attempt)
-            }
-        }
+        continuations.finishNextTick(player, completion) { enforceWorld(player) }
     }
 
     private fun enforceWorld(
         player: Player,
         joining: Boolean = false,
-        attempt: ProfileSession.Attempt? = null,
     ) {
-        val current = attempt == null || profiles.ownsSession(player, attempt)
-        val restricted = current && settings.restrictsCreative(player) && !player.isDead
+        val restricted = settings.restrictsCreative(player) && !player.isDead
         if (!restricted || profiles.state(player.uniqueId).pendingOrQuarantined) {
             return
         }
 
         if (player in inventoryUses) {
-            nextTick(player) { enforceWorld(player, joining, attempt) }
+            continuations.retryWorldNextTick(player) { enforceWorld(player, joining) }
             return
         }
 
