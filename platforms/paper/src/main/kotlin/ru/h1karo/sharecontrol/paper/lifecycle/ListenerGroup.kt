@@ -9,8 +9,8 @@ import org.bukkit.plugin.java.JavaPlugin
 
 /** One feature's handlers. Include the current listener even if Paper installs only some of its handlers. */
 internal class ListenerGroup(
-    private val register: (Listener) -> Unit,
-    private val unregister: (Listener) -> Unit,
+    private val registration: Registration,
+    private val unregister: (Listener) -> Unit = HandlerList::unregisterAll,
     private val beforeDetach: () -> Unit = {},
     private val afterDetach: () -> Unit = {},
 ) : AutoCloseable {
@@ -19,11 +19,14 @@ internal class ListenerGroup(
         beforeDetach: () -> Unit = {},
         afterDetach: () -> Unit = {},
     ) : this(
-        register = { plugin.server.pluginManager.registerEvents(it, plugin) },
-        unregister = HandlerList::unregisterAll,
+        registration = registration(plugin),
         beforeDetach = beforeDetach,
         afterDetach = afterDetach,
     )
+
+    fun interface Registration {
+        fun register(listener: Listener)
+    }
 
     private val attached = mutableListOf<Listener>()
 
@@ -32,7 +35,7 @@ internal class ListenerGroup(
         try {
             for (listener in create()) {
                 attached += listener
-                register(listener)
+                registration.register(listener)
             }
         } catch (failure: Throwable) {
             detach(Cleanup(failure))
@@ -50,5 +53,9 @@ internal class ListenerGroup(
         attached.clear()
         cleanup.attempt(afterDetach)
         cleanup.finish()
+    }
+
+    companion object {
+        fun registration(plugin: JavaPlugin) = Registration { plugin.server.pluginManager.registerEvents(it, plugin) }
     }
 }

@@ -56,23 +56,26 @@ internal class PaperUpdatePlatform
         }
 
         override fun onJoin(notice: (checkPermission: (String) -> Boolean) -> Message?): AutoCloseable {
-            val listener =
-                object : Listener {
-                    @EventHandler(priority = EventPriority.MONITOR)
-                    fun onJoin(event: PlayerJoinEvent) {
-                        val player = event.player
-                        val message =
-                            notice { node ->
-                                val result = access.checkCommand(player, node)
-                                access.reportFailure(node, result)
-                                result == ActionAccessResult.Allowed
-                            } ?: return
-                        deliverMessage(messages.resolve(message, player.messageLocale()), player, plugin.logger)
-                    }
-                }
+            val listener = JoinListener(notice)
             val group = ListenerGroup(plugin)
             group.attach { listOf(listener) }
             return group
+        }
+
+        inner class JoinListener(
+            private val notice: (checkPermission: (String) -> Boolean) -> Message?,
+        ) : Listener {
+            @EventHandler(priority = EventPriority.MONITOR)
+            fun onJoin(event: PlayerJoinEvent) {
+                val player = event.player
+                val message =
+                    notice { node ->
+                        val result = access.checkCommand(player, node)
+                        access.reportFailure(node, result)
+                        result == ActionAccessResult.Allowed
+                    } ?: return
+                deliverMessage(messages.resolve(message, player.messageLocale()), player, plugin.logger)
+            }
         }
 
         private companion object {

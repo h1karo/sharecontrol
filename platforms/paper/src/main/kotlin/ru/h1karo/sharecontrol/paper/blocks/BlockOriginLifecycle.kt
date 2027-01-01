@@ -47,6 +47,7 @@ internal class BlockOriginLifecycle
     @Suppress("LongParameterList")
     constructor(
         private val plugin: JavaPlugin,
+        registration: ListenerGroup.Registration,
         private val settings: PluginSettings,
         private val access: PaperAccess,
         private val marks: BlockMarks,
@@ -64,7 +65,7 @@ internal class BlockOriginLifecycle
         private var itemUses: PlacementItemUses? = null
         private val group =
             ListenerGroup(
-                plugin,
+                registration,
                 beforeDetach = { refunds?.close() },
                 afterDetach = ::finishPendingWork,
             )

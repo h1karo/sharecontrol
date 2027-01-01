@@ -21,7 +21,7 @@ internal class ListenerGroupTest {
         val events = mutableListOf<String>()
         val group =
             ListenerGroup(
-                register = { listener ->
+                registration = { listener ->
                     handlers += listener
                     if (listener === second) {
                         throw registration

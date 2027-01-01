@@ -18,6 +18,7 @@ import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLook
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarkBatches
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarks
 import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementJournal
+import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 
@@ -35,6 +36,9 @@ internal class BlockOriginModule : AbstractModule() {
         bind(PendingBlockLookup::class.java).to(PendingBlockChanges::class.java)
         binder().bindLifecycle(StartupStage.ATTACH, BlockOriginLifecycle::class.java)
     }
+
+    @Provides
+    fun provideRegistration(plugin: JavaPlugin): ListenerGroup.Registration = ListenerGroup.registration(plugin)
 
     @Provides
     @Singleton

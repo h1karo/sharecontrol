@@ -7,13 +7,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import kotlin.Unit;
-import kotlin.jvm.functions.Function1;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.event.HandlerList;
-import org.bukkit.event.Listener;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.core.blocks.marks.*;
@@ -53,7 +51,7 @@ final class BlockStorageProbe {
         data.set(key, PersistentDataType.BYTE_ARRAY, damaged);
         try {
             for (int attempt = 0; attempt < 3; attempt++) {
-                exerciseLifecycle(plugin, attempt == 0 ? first : BlockEnablement.assemble(plugin), left, right, attempt);
+                exerciseLifecycle(plugin, left, right, attempt);
                 require(Arrays.equals(damaged, data.get(key, PersistentDataType.BYTE_ARRAY)), "durable recovery bytes");
             }
         } finally {
@@ -324,21 +322,23 @@ final class BlockStorageProbe {
         }
     }
 
-    private static void exerciseLifecycle(JavaPlugin plugin, Injector injector, Block left, Block right, int attempt)
-        throws Exception {
-        var lifecycle = injector.getInstance(BlockOriginLifecycle.class);
-        var pending = injector.getInstance(PendingBlockChanges.class);
-        var lookup = injector.getInstance(PendingBlockLookup.class);
+    private static void exerciseLifecycle(JavaPlugin plugin, Block left, Block right, int attempt) throws Exception {
         var guarded = left.getRelative(0, -1, 0);
         var position = BlockPositionsKt.position(guarded);
         var attach = new IllegalStateException("registration fault");
+        var injector = attempt == 0 ? BlockEnablement.failAfterRegistration(plugin, position, attach)
+            : BlockEnablement.assemble(plugin);
+        var lifecycle = injector.getInstance(BlockOriginLifecycle.class);
+        var pending = injector.getInstance(PendingBlockChanges.class);
+        var lookup = injector.getInstance(PendingBlockLookup.class);
         var stop = new IllegalStateException("settlement fault");
-        int handlers = HandlerList.getRegisteredListeners(plugin).size();
-        require(!lookup.contains(position) && !left.getChunk().getPluginChunkTickets().contains(plugin),
+        var handlers = Set.copyOf(HandlerList.getRegisteredListeners(plugin));
+        require(!lookup.contains(position) && !left.getChunk().getPluginChunkTickets().contains(plugin) &&
+            !right.getChunk().getPluginChunkTickets().contains(plugin),
             "assembly before journal scan");
         boolean[] settled = {false};
         pending.reserve(List.of(left, right), () -> {
-            require(lookup.contains(position) && HandlerList.getRegisteredListeners(plugin).size() == handlers,
+            require(lookup.contains(position) && Set.copyOf(HandlerList.getRegisteredListeners(plugin)).equals(handlers),
                 "journal protects settlement after listener removal");
             settled[0] = true;
             if (attempt < 2) {
@@ -350,16 +350,13 @@ final class BlockStorageProbe {
         require(lookup.contains(BlockPositionsKt.position(left)) && !lookup.contains(position), "local occupancy");
         require(left.getChunk().getPluginChunkTickets().contains(plugin) &&
             right.getChunk().getPluginChunkTickets().contains(plugin), "local tickets");
-        if (attempt == 0) {
-            failRegistration(lifecycle, plugin, lookup, position, attach);
-        }
 
         try {
             lifecycle.start();
             expectConflict(pending, guarded);
             require(attempt != 0 && lookup.contains(position),
                 "journal-only reservation refused");
-            require(HandlerList.getRegisteredListeners(plugin).size() > handlers, "installed handlers");
+            require(HandlerList.getRegisteredListeners(plugin).size() > handlers.size(), "installed handlers");
             var marks = injector.getInstance(BlockMarks.class);
             try {
                 marks.editBlockMark(position, "air", BlockMarks.Expected.Absent.INSTANCE, BlockMarkEdit.Clear.INSTANCE);
@@ -378,28 +375,10 @@ final class BlockStorageProbe {
             }
         }
 
+        require(Set.copyOf(HandlerList.getRegisteredListeners(plugin)).equals(handlers), "original registrations restored");
         require(settled[0] && !lookup.contains(position) && !lookup.contains(BlockPositionsKt.position(right)),
             "detached state");
         require(!left.getChunk().getPluginChunkTickets().contains(plugin) &&
             !right.getChunk().getPluginChunkTickets().contains(plugin), "released tickets");
-    }
-
-    private static void failRegistration(BlockOriginLifecycle lifecycle, JavaPlugin plugin, PendingBlockLookup lookup,
-        BlockPosition position, RuntimeException fault) throws Exception {
-        var field = BlockOriginLifecycle.class.getDeclaredField("group");
-        field.setAccessible(true);
-        var group = field.get(lifecycle);
-        var register = group.getClass().getDeclaredField("register");
-        register.setAccessible(true);
-        int[] count = {0};
-        register.set(group, (Function1<Listener, Unit>) listener -> {
-            require(lookup.contains(position), "scan before first registration");
-            plugin.getServer().getPluginManager().registerEvents(listener, plugin);
-            if (++count[0] == 3) {
-                throw fault;
-            }
-
-            return Unit.INSTANCE;
-        });
     }
 }
