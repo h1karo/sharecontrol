@@ -108,7 +108,7 @@ async function checkOnMinecraft(build, directory, pluginJar, pluginDigest, versi
     if (await sha256(installedPlugin) !== pluginDigest) throw new Error('Installed plugin changed during verification');
 }
 
-async function selectInputs() {
+async function selectInputs(cacheDirectory) {
     const { positionals, values } = parseArgs({
         options: {
             minecraft: { type: 'string' },
@@ -134,27 +134,23 @@ async function selectInputs() {
             throw new Error(`Minecraft ${minecraft} is below the plugin Paper API floor ${apiVersion}`);
         }
     }
-    if (process.env.SHARECONTROL_EVIDENCE_OUTPUT) {
-        await rm(process.env.SHARECONTROL_EVIDENCE_OUTPUT, { force: true });
-    }
-    const javaRuntime = checkJavaVersion(paper.java);
     const pluginJar = resolve(jarArgument);
     const options = {
-        cacheDirectory: values['cache-dir'] ?? process.env.SHARECONTROL_SERVER_CACHE,
+        cacheDirectory: values['cache-dir'] ?? cacheDirectory,
         cachedJar: cachedJar ? resolve(cachedJar) : undefined,
     };
-    return { pluginJar, version, apiVersion, minecraftVersions, javaRuntime, options };
+    return { pluginJar, version, apiVersion, minecraftVersions, options, java: paper.java };
 }
 
 async function verifyBuilds(temporary, selection, pluginDigest) {
-    const { pluginJar, version, minecraftVersions, javaRuntime, options } = selection;
+    const { pluginJar, version, minecraftVersions, javaRuntime, options, mode } = selection;
     const testedEnvironments = [];
     const servers = [];
     for (const minecraft of minecraftVersions) {
         const directory = join(temporary, minecraft);
         await mkdir(directory);
         const latest = await getPaperJar(minecraft, join(directory, 'paper.jar'), options);
-        const builds = process.env.SHARECONTROL_EVIDENCE_OUTPUT ? releaseBuilds(latest) : [latest];
+        const builds = mode === 'release' ? releaseBuilds(latest) : [latest];
         for (const build of builds) {
             const target = build === latest ? directory : join(temporary, `${minecraft}-floor`);
             if (build !== latest) {
@@ -173,24 +169,36 @@ async function verifyBuilds(temporary, selection, pluginDigest) {
     return { servers, testedEnvironments };
 }
 
-async function writeEvidence({ pluginJar, version }, pluginDigest, { servers, testedEnvironments }) {
-    if (process.env.SHARECONTROL_EVIDENCE_OUTPUT) {
-        await writeFile(process.env.SHARECONTROL_EVIDENCE_OUTPUT, `${JSON.stringify({
+async function writeEvidence(selection, pluginDigest, { servers, testedEnvironments }) {
+    const { pluginJar, version, evidenceOutput, digestOutput, candidateSource } = selection;
+    if (evidenceOutput) {
+        await writeFile(evidenceOutput, `${JSON.stringify({
             file: basename(pluginJar),
             sha256: pluginDigest,
             version,
             testedEnvironments, servers,
-            source: process.env.CANDIDATE_SOURCE ? JSON.parse(process.env.CANDIDATE_SOURCE) : undefined,
+            source: candidateSource ? JSON.parse(candidateSource) : undefined,
         }, null, 2)}\n`);
     }
-    if (process.env.SHARECONTROL_DIGEST_OUTPUT) {
-        await appendFile(process.env.SHARECONTROL_DIGEST_OUTPUT, `sha256=${pluginDigest}\n`);
+    if (digestOutput) {
+        await appendFile(digestOutput, `sha256=${pluginDigest}\n`);
     }
 }
 
 async function run() {
-    const selection = await selectInputs();
-    const { pluginJar, version, apiVersion } = selection;
+    const evidenceOutput = process.env.SHARECONTROL_EVIDENCE_OUTPUT;
+    const inputs = await selectInputs(process.env.SHARECONTROL_SERVER_CACHE);
+    const { pluginJar, version, apiVersion } = inputs;
+    if (evidenceOutput) await rm(evidenceOutput, { force: true });
+    const javaRuntime = checkJavaVersion(inputs.java);
+    const selection = {
+        ...inputs,
+        mode: evidenceOutput ? 'release' : 'development',
+        evidenceOutput,
+        digestOutput: process.env.SHARECONTROL_DIGEST_OUTPUT,
+        candidateSource: process.env.CANDIDATE_SOURCE,
+        javaRuntime,
+    };
     const temporary = await mkdtemp(join(tmpdir(), 'sharecontrol-paper-check-'));
     try {
         const descriptorDirectory = join(temporary, 'descriptor');
