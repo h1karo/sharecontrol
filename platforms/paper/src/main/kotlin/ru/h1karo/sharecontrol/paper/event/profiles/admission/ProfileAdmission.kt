@@ -57,9 +57,7 @@ internal class ProfileAdmission(
     }
 
     fun resume(player: Player) {
-        if (!profiles.ownsSession(player)) {
-            return
-        }
+        val isCurrent = continuations.findLoginGuard(player) ?: return
 
         val loginMode = deferredLoginModes.find { it.player.refersTo(player) }?.mode
         deferredLoginModes.removeAll { it.expiredOrOwnedBy(player) }
@@ -70,25 +68,38 @@ internal class ProfileAdmission(
         if (profiles.state(player.uniqueId).pendingOrQuarantined) {
             notify(player, ProfileMessages.unavailable())
         } else {
-            continueLogin(player, loginMode)
+            continueLogin(player, loginMode, isCurrent)
         }
     }
 
     private fun continueLogin(
         player: Player,
         loginMode: GameMode?,
+        isCurrent: () -> Boolean,
     ) {
         if (loginMode != null && loginMode != player.gameMode) {
             requests.requestLoginMode(player, loginMode)
         }
 
-        if (!player.isDead) {
-            val joining = player in awaitingAdmission
-            if (joining) {
-                admission.enforceLoginAccess(player, requests::requestLoginMode)
+        // A nested setter may have left its own journal for the next tick.
+        if (player.isDead || !isCurrent()) {
+            return
+        }
+
+        val joining = player in awaitingAdmission
+        if (joining) {
+            if (profiles.state(player.uniqueId).pendingOrQuarantined) {
+                return
             }
 
+            admission.enforceLoginAccess(player, isCurrent, requests::requestLoginMode)
+        }
+
+        if (isCurrent()) {
             enforceWorld(player, joining)
+        }
+
+        if (isCurrent()) {
             awaitingAdmission.remove(player)
         }
     }
@@ -101,8 +112,11 @@ internal class ProfileAdmission(
     }
 
     fun changedWorld(player: Player) {
+        val membership = profiles.findMembership(player) ?: return
+        membership.beginWorldVisit()
+
         // A nested world change must not bypass the personal admission still being decided.
-        if (player !in awaitingAdmission && profiles.ownsSession(player)) {
+        if (player !in awaitingAdmission) {
             enforceWorld(player)
         }
     }
@@ -118,7 +132,13 @@ internal class ProfileAdmission(
         player: Player,
         completion: ModeRequests.Completion.NextTick,
     ) {
-        continuations.finishNextTick(player, completion) { enforceWorld(player) }
+        continuations.finishNextTick(player, completion) {
+            if (player in awaitingAdmission) {
+                resume(player)
+            } else if (completion.fallbackVisit !== completion.attempt.membership.visit) {
+                enforceWorld(player)
+            }
+        }
     }
 
     private fun enforceWorld(

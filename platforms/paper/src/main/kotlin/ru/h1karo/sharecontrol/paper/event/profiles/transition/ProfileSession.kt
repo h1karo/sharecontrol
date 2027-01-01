@@ -25,6 +25,7 @@ internal class ProfileSession(
         get() = player.gameMode.playerMode()
 
     private var status: Status = Status.Reconciling
+    private var admissionDenied = false
     private var respawning = false
     var detached = false
         private set
@@ -33,15 +34,18 @@ internal class ProfileSession(
         get() = respawning || player.hasProtectedProfileDeath()
 
     val blocked: Boolean
-        get() = status == Status.Blocked
+        get() = admissionDenied || status == Status.Blocked
+
+    private val readyMode: ProfileMode?
+        get() = if (detached || admissionDenied) null else (status as? Status.Ready)?.mode
 
     val canPrepare: Boolean
-        get() = !detached && status is Status.Ready && !restoringRespawn
+        get() = readyMode != null && !restoringRespawn
 
     fun state(): ProfileState {
         val actual = actualMode
-        val admitted = (status as? Status.Ready)?.mode == actual && !restoringRespawn
-        return if (admitted && !detached) ProfileState.admitted(actual) else ProfileState.Unavailable(actual)
+        val admitted = readyMode == actual && !restoringRespawn
+        return if (admitted) ProfileState.admitted(actual) else ProfileState.Unavailable(actual)
     }
 
     fun detach() {
@@ -56,7 +60,16 @@ internal class ProfileSession(
         respawning = false
     }
 
-    class Membership
+    class Membership {
+        class WorldVisit
+
+        var visit = WorldVisit()
+            private set
+
+        fun beginWorldVisit() {
+            visit = WorldVisit()
+        }
+    }
 
     val membership = Membership()
 
@@ -198,7 +211,12 @@ internal class ProfileSession(
         }
     }
 
-    /** A vetoed login also blocks actions, without creating a technical quarantine marker. */
+    /** Refusal must survive reconciliation without displacing a nested attempt, even if the kick is cancelled. */
+    fun denyAdmission() {
+        admissionDenied = true
+        player.clearActiveItem()
+    }
+
     fun restrict(markerSaved: Boolean) {
         status = Status.Blocked
         player.clearActiveItem()

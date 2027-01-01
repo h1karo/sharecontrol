@@ -26,10 +26,22 @@ internal class AdmissionContinuations(
         attachment = null
     }
 
+    /** A setter may detach and reattach the feature without replacing the player or membership. */
+    fun findLoginGuard(player: Player): (() -> Boolean)? {
+        val token = attachment
+        val membership = profiles.findMembership(player)
+        if (token == null || membership == null) {
+            return null
+        }
+
+        // Death during dispatch still needs a refusal on respawn.
+        return { currentLogin(token, player, membership) }
+    }
+
     fun finishNextTick(
         player: Player,
         completion: ModeRequests.Completion.NextTick,
-        checkWorld: () -> Unit,
+        continueAdmission: () -> Unit,
     ) {
         val token = attachment ?: return
         val membership = completion.attempt.membership
@@ -37,9 +49,9 @@ internal class AdmissionContinuations(
             if (current(token, player, membership)) {
                 profiles.finish(player, completion.attempt)
 
-                // Respawn may have finished the attempt. Its world check still belongs to this login.
-                if (completion.recheckWorld && current(token, player, membership)) {
-                    checkWorld()
+                // Respawn may have finished the attempt. Only the current login may resume.
+                if (current(token, player, membership)) {
+                    continueAdmission()
                 }
 
                 recoverIfCurrent(token, player, membership)
@@ -75,7 +87,13 @@ internal class AdmissionContinuations(
         token: Any,
         player: Player,
         membership: ProfileSession.Membership,
-    ): Boolean = token === attachment && live(player) && profiles.findMembership(player) === membership
+    ): Boolean = currentLogin(token, player, membership) && !player.isDead
 
-    private fun live(player: Player): Boolean = registered(player.uniqueId) === player && !player.isDead && enabled()
+    private fun currentLogin(
+        token: Any,
+        player: Player,
+        membership: ProfileSession.Membership,
+    ): Boolean = token === attachment && registeredAndEnabled(player) && profiles.findMembership(player) === membership
+
+    private fun registeredAndEnabled(player: Player): Boolean = registered(player.uniqueId) === player && enabled()
 }

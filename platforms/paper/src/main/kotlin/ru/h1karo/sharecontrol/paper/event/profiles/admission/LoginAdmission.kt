@@ -39,22 +39,22 @@ internal class LoginAdmission(
 
     fun enforceLoginAccess(
         player: Player,
+        isCurrent: () -> Boolean,
         requestLoginMode: (Player, GameMode) -> ModeRequests.LoginResult,
     ) {
         val current = player.gameMode
-        val unavailable = player.isDead || profiles.state(player.uniqueId).pendingOrQuarantined
-        if (unavailable) {
-            return
-        }
-
         val admission = checkAndReportAccess(player, current)
         if (admission == ActionAccessResult.Allowed) {
             return
         }
 
         val fallback = findFallbackAndReportFailures(player, current)
+        if (!isCurrent()) {
+            return
+        }
+
         val result = fallback?.let { requestLoginMode(player, it) }
-        if (result != ModeRequests.LoginResult.APPLIED) {
+        if (result != ModeRequests.LoginResult.APPLIED && isCurrent()) {
             refuse(player)
         }
     }

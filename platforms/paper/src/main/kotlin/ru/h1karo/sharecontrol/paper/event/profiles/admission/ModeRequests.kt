@@ -16,6 +16,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession.Membership.WorldVisit
 import java.util.IdentityHashMap
 
 /** One-shot markers are scoped to the synchronous game mode setter, including nested callbacks. */
@@ -44,7 +45,8 @@ internal class ModeRequests(
             return Decision(TransitionOutcome.Allowed, Origin.Quarantine)
         }
 
-        val origin = setters[player]?.findOrigin(event) ?: Origin.Request()
+        val setter = setters[player]
+        val origin = setter?.findOrigin(event) ?: Origin.Request()
         val world = player.world
         val creativeAllowed = settings.current.worlds.admitsCreative(world.name)
         val request =
@@ -56,7 +58,7 @@ internal class ModeRequests(
                 forceSurvival = origin.forcedSurvival,
             )
         val outcome = prepare(player, mode, request)
-        return Decision(outcome, origin)
+        return Decision(outcome, origin, setter?.findFallbackVisit(event))
     }
 
     private fun prepare(
@@ -114,7 +116,8 @@ internal class ModeRequests(
         mode: GameMode,
         origin: Origin.Request,
     ) {
-        val previous = setters.put(player, Setter(mode, origin))
+        val fallbackVisit = if (origin.forcedSurvival) profiles.findMembership(player)?.visit else null
+        val previous = setters.put(player, Setter(mode, origin, fallbackVisit))
         try {
             player.gameMode = mode
         } finally {
@@ -129,6 +132,7 @@ internal class ModeRequests(
     private class Setter(
         private val mode: GameMode,
         private val origin: Origin.Request,
+        private val fallbackVisit: WorldVisit?,
     ) {
         private var bound: PlayerGameModeChangeEvent? = null
 
@@ -139,6 +143,10 @@ internal class ModeRequests(
         }
 
         fun findOrigin(event: PlayerGameModeChangeEvent): Origin.Request? = origin.takeIf { bound === event }
+
+        // A second matching request needs personal permission but still belongs to this world check.
+        fun findFallbackVisit(event: PlayerGameModeChangeEvent): WorldVisit? =
+            fallbackVisit?.takeIf { event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN && event.newGameMode == mode }
     }
 
     class LoginRequest {
@@ -157,12 +165,13 @@ internal class ModeRequests(
     class Decision(
         val outcome: TransitionOutcome,
         origin: Origin,
+        fallbackVisit: WorldVisit? = null,
     ) {
         val completion =
             when {
                 outcome !is TransitionOutcome.Started || origin !is Origin.Request -> Completion.None
                 origin.login != null -> Completion.AfterDispatch(origin.login, outcome.attempt)
-                else -> Completion.NextTick(outcome.attempt, recheckWorld = !origin.forcedSurvival)
+                else -> Completion.NextTick(outcome.attempt, fallbackVisit)
             }
     }
 
@@ -180,7 +189,7 @@ internal class ModeRequests(
 
         class NextTick(
             val attempt: ProfileSession.Attempt,
-            val recheckWorld: Boolean,
+            val fallbackVisit: WorldVisit?,
         ) : Completion
     }
 
