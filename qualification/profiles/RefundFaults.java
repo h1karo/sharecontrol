@@ -4,7 +4,9 @@ package probe;
 
 import java.nio.file.*;
 import java.util.*;
+import kotlin.jvm.functions.Function1;
 import org.bukkit.*;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.*;
 import org.bukkit.persistence.*;
 import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles;
@@ -75,8 +77,9 @@ final class RefundFaults extends ProfileActor {
         refunds.record(player, first);
         refunds.enqueue(first);
         refunds.enqueue(first);
+        long readsAfterPayment = dataReads;
         tick();
-        check(paid(7) && count() == 1 && !world.has(key("rollback")), "one first-save credit despite repeated publication");
+        check(dataReads == readsAfterPayment && paid(7) && count() == 1 && !world.has(key("rollback")), "one first-save credit despite repeated publication");
         slots[7] = null;
         save();
         for (String part : List.of("BukkitValues", "debit_", "due_", "receipt_", "")) checkMalformed(part);
@@ -84,6 +87,7 @@ final class RefundFaults extends ProfileActor {
         for (String marker : List.of("debit", "due", "receipt")) checkCleanup(marker);
         for (Fault fault : Fault.values()) checkCompensation(fault);
         checkNestedCredit();
+        checkRecipientIsolation();
         checkEligibilityAfterSave(true);
         checkEligibilityAfterSave(false);
         checkFinalPublication(false);
@@ -95,9 +99,13 @@ final class RefundFaults extends ProfileActor {
     }
 
     private BedRefundQueue queue(PersistentDataContainer world) {
+        return queue(world, id -> online && id.equals(owner) ? player : null);
+    }
+
+    private BedRefundQueue queue(PersistentDataContainer world, Function1<UUID, Player> find) {
         ProfileAccess access = id -> blocked ? new ProfileState.Unavailable(mode) : ProfileState.admitted(mode);
         var guard = new ProfileActionGuard(access, () -> ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot.Companion.recovery());
-        var recipients = new BedRefundQueue.Recipients(access, guard, id -> online && id.equals(owner) ? player : null);
+        var recipients = new BedRefundQueue.Recipients(access, guard, find);
         return BedRefundQueue.Companion.load(sc, recipients, files, world);
     }
 
@@ -267,6 +275,49 @@ final class RefundFaults extends ProfileActor {
         queue.close();
         slots[6] = slots[8] = ItemStack.of(Material.STONE, 64);
         slots[7] = null;
+        save();
+    }
+
+    private void checkRecipientIsolation() throws Exception {
+        var peer = new ProfileActor(new UUID(8, 167), mode, log) {};
+        peer.prepare(file.getParent());
+        var world = emptyContainer();
+        var players = Map.of(owner, player, peer.owner, peer.player);
+        var queue = queue(world, players::get);
+        var first = debt(7);
+        var second = debt(8);
+        var independent = new PendingBedRefund(new UUID(164, 171), peer.owner, 2, mode, first.getItem());
+        slots[8] = null;
+        blocked = true;
+        for (var refund : List.of(first, second, independent)) {
+            queue.record(players.get(refund.getPlayerId()), refund);
+            queue.enqueue(refund);
+        }
+        blocked = false;
+        beforeSave = () -> {
+            long reads = dataReads;
+            queue.recover(player);
+            queue.retry();
+            check(dataReads == reads && paid(7) && slots[8] == null,
+                "nested login and retry leave both debts of the active recipient untouched");
+            check(ItemStack.of(Material.WHITE_BED).equals(peer.slots[2]) && peer.data.isEmpty(),
+                "another recipient completes during the first credit");
+            throw new IllegalStateException("interrupt first recipient before save");
+        };
+        queue.retry();
+        check(slots[7] == null && paid(8) && count() == 1, "second debt proceeds after interrupted credit");
+        queue.retry();
+        queue.retry();
+        check(paid(7) && paid(8) && count() == 2 && data.isEmpty() && world.isEmpty(),
+            "retry completes the interrupted debt once");
+        var saved = BinaryTagIO.reader().read(peer.file, BinaryTagIO.Compression.GZIP);
+        var receipt = new NamespacedKey(sc, "bed_refund_receipt_" + independent.getId());
+        check(ItemStack.deserializeBytes(saved.getByteArray("slot2")).equals(peer.slots[2]) &&
+            Arrays.equals(saved.getCompound("BukkitValues").getByteArray(receipt.toString()), new byte[]{1, 1, 2}),
+            "independent credit saved with its own receipt");
+        queue.close();
+        slots[7] = null;
+        slots[8] = ItemStack.of(Material.STONE, 64);
         save();
     }
 
