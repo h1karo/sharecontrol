@@ -18,18 +18,20 @@ internal class UpdateSchedule(
     private var active: Timer? = null
     private var pending: Change? = null
     private var stopped = false
-    private var scheduleSettings: UpdateSettings? = null
+    private var publishedSettings: UpdateSettings? = null
 
-    var notifyOnJoin = false
-        private set
+    val notifyOnJoin: Boolean
+        get() = publishedSettings?.notifyOnJoin == true
 
     @Suppress("TooGenericExceptionCaught")
     fun prepare(candidate: UpdateSettings): PreparedUpdateChange {
         check(!stopped && pending == null)
-        val previous = scheduleSettings
+        val previous = publishedSettings
         val sameInterval = previous?.intervalMinutes == candidate.intervalMinutes
-        val replace = !sameInterval || previous.backgroundChecks != candidate.backgroundChecks
-        val change = Change(candidate, replace)
+        val scheduleChanged = !sameInterval || previous.backgroundChecks != candidate.backgroundChecks
+        val needsTimer = candidate.backgroundChecks && (scheduleChanged || active == null)
+        val next = if (needsTimer) Timer() else null
+        val change = Change(candidate, scheduleChanged, next)
         pending = change
         return try {
             change.register()
@@ -68,9 +70,9 @@ internal class UpdateSchedule(
 
     private inner class Change(
         private val candidate: UpdateSettings,
-        private val replace: Boolean,
+        private val scheduleChanged: Boolean,
+        private var next: Timer?,
     ) : PreparedUpdateChange {
-        private var next = if (replace && candidate.backgroundChecks) Timer() else null
         private var attempted = false
 
         fun register() {
@@ -80,23 +82,20 @@ internal class UpdateSchedule(
         override fun activate() {
             check(!stopped && pending === this && !attempted)
             attempted = true
-            notifyOnJoin = candidate.notifyOnJoin
+            publishedSettings = candidate
 
-            if (replace) {
+            if (scheduleChanged) {
                 val previous = active
                 active = null
-                scheduleSettings = null
                 service.invalidate()
                 previous?.retire()
                 check(pending === this)
-                active = next
-                next = null
             }
 
-            scheduleSettings = candidate
-            if (replace) {
-                active?.tick()
-            }
+            val timer = next ?: return
+            active = timer
+            next = null
+            timer.tick()
         }
 
         override fun close() {
@@ -109,8 +108,7 @@ internal class UpdateSchedule(
 
     fun deactivate() {
         stopped = true
-        notifyOnJoin = false
-        scheduleSettings = null
+        publishedSettings = null
     }
 
     fun detach(cleanup: UpdateCleanup) {
