@@ -23,9 +23,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.locks.LockSupport
+import java.util.concurrent.TimeoutException
 import java.util.logging.Logger
 
 internal class LocaleMaintenanceTest {
@@ -459,30 +458,33 @@ internal class LocaleMaintenanceTest {
         val store =
             LocaleMetadataStore(root, logger) { path, original, updated ->
                 writing.countDown()
-                check(release.await(10, TimeUnit.SECONDS))
+                check(release.await(30, TimeUnit.SECONDS))
                 publishLocaleFile(path, original, updated)
             }
         val running = LocaleMaintenance(root, english, store, logger)
         assertTrue(reportLines(running.check("es")).containsLine("review", "base.one"))
-        Executors.newSingleThreadExecutor().use { pool ->
-            val approval = pool.submit<LocaleResult> { running.approve("es", LocaleApprovalScope.All) }
-            val result = FutureTask { running.check("es") }
-            val reader = Thread(result)
-            try {
-                assertTrue(writing.await(10, TimeUnit.SECONDS))
-                reader.start()
-                while (reader.state != Thread.State.BLOCKED && !result.isDone) {
-                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1))
+
+        val reading = CountDownLatch(1)
+        val workers = Executors.newVirtualThreadPerTaskExecutor()
+        try {
+            val approval = workers.submit<LocaleResult> { running.approve("es", LocaleApprovalScope.All) }
+            assertTrue(writing.await(10, TimeUnit.SECONDS))
+
+            val result =
+                workers.submit<LocaleResult> {
+                    reading.countDown()
+                    running.check("es")
                 }
+            assertTrue(reading.await(10, TimeUnit.SECONDS))
+            assertThrows(TimeoutException::class.java) { result.get(1, TimeUnit.SECONDS) }
 
-                assertFalse(result.isDone)
-            } finally {
-                release.countDown()
-                reader.join()
-            }
-
-            assertEquals("1", reportLines(approval.get()).last().arguments["count"])
-            assertEquals("current", reportLines(result.get()).single().key)
+            release.countDown()
+            assertEquals("1", reportLines(approval.get(10, TimeUnit.SECONDS)).last().arguments["count"])
+            assertEquals("current", reportLines(result.get(10, TimeUnit.SECONDS)).single().key)
+        } finally {
+            release.countDown()
+            workers.shutdownNow()
+            assertTrue(workers.awaitTermination(10, TimeUnit.SECONDS))
         }
     }
 
