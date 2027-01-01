@@ -264,7 +264,7 @@ final class MiningScenario implements Listener {
         next.run();
     }
 
-    void prepareMining() {
+    void prepareMining(java.util.function.Consumer<Block> checkProbes) {
         fixture.modes(GameMode.SURVIVAL, GameMode.SURVIVAL);
         stand(fixture.builder, 30, 30);
         stand(fixture.miner, 30, 30);
@@ -279,13 +279,7 @@ final class MiningScenario implements Listener {
                 .subtract(eye.clone().add(0, fixture.miner.getEyeHeight(), 0).toVector()));
             fixture.check(fixture.miner.teleport(eye), "miner aimed at persisted mark");
             fixture.check(fixture.miner.performCommand("sc inspect"), "real player dispatched inspect");
-            // Paper accepts a real command sender. Capture the reply on a separate
-            // invocation with the same target and a read-only view of its stored mark.
-            try {
-                InspectProbe.check(fixture.plugin, fixture.miner, fixture.builder.getUniqueId(), ore(5));
-            } catch (Exception failure) {
-                throw new AssertionError("inspect response", failure);
-            }
+            checkProbes.accept(ore(5));
 
             stand(fixture.miner, 4108, 4110);
             beginControl(ore(5));

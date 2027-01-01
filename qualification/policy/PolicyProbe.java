@@ -216,8 +216,7 @@ public final class PolicyProbe extends JavaPlugin implements Listener {
     }
 
     private byte[] mark(Block block) {
-        var key = new NamespacedKey("sharecontrol",
-            "block_mark_" + block.getX() + "_" + block.getY() + "_" + block.getZ());
+        var key = BlockMarkFixture.key(block);
         return block.getChunk().getPersistentDataContainer().get(key, PersistentDataType.BYTE_ARRAY);
     }
 

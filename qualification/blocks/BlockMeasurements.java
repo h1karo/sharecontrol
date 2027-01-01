@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import qualification.BlockMarkFixture;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -24,7 +25,7 @@ final class BlockMeasurements implements Listener {
     private final BlockFixture fixture;
     private int benchmarkOrdinaryBytes;
     private int benchmarkDenseBytes;
-    private long benchmarkMarks;
+    private final Map<String, String> expectedDenseMarks = new TreeMap<>();
     private int stableDenseBytes;
     private Map<String, String> stableDenseMarks;
     private int unload32;
@@ -101,10 +102,7 @@ final class BlockMeasurements implements Listener {
             start = System.nanoTime();
             fixture.world.getChunkAt(35, 32);
             long stableLoad = System.nanoTime() - start;
-            stableDenseMarks = readChunkMarks(35);
-            stableDenseBytes = chunkPdcBytes(35);
-            fixture.check(stableDenseMarks.size() == 256, "unchanged dense chunk has 256 marks " + phase);
-            fixture.check(chunkMarkCount(32) == 0 && chunkMarkCount(33) == 256, "initial chunk mark counts " + phase);
+            checkInitialMarks(phase);
             fixture.plugin.getLogger().info("BLOCK METRIC " + phase + " cold_empty_ns=" + emptyNanos
                 + " cold_ordinary_load_ns=" + ordinaryLoad + " cold_dense_load_ns=" + denseLoad
                 + " stable_dense_load_ns=" + stableLoad + " stable_already_loaded=" + stableAlreadyLoaded
@@ -114,6 +112,20 @@ final class BlockMeasurements implements Listener {
             fixture.forceArea(512, 543, 512, 527);
             performanceBatch(phase, 0);
         });
+    }
+
+    private void checkInitialMarks(String phase) {
+        stableDenseMarks = readChunkMarks(35);
+        stableDenseBytes = chunkPdcBytes(35);
+        fixture.check(stableDenseMarks.size() == 256, "unchanged dense chunk has 256 marks " + phase);
+        String seed = HexFormat.of().formatHex(BlockMarkFixture.v1("stone", fixture.builder.getUniqueId()));
+        for (int x = 528; x < 544; x++) {
+            for (int z = 512; z < 528; z++) {
+                expectedDenseMarks.put(BlockMarkFixture.key(fixture.block(x, z)).toString(), seed);
+            }
+        }
+        fixture.check(chunkMarkCount(32) == 0 && expectedDenseMarks.equals(readChunkMarks(33)),
+            "initial ordinary and dense marks " + phase);
     }
 
     private int chunkPdcBytes(int cx) {
@@ -126,7 +138,7 @@ final class BlockMeasurements implements Listener {
 
     private long chunkMarkCount(int cx) {
         return fixture.world.getChunkAt(cx, 32).getPersistentDataContainer().getKeys().stream()
-            .filter(key -> key.getNamespace().equals("sharecontrol") && key.getKey().startsWith("block_mark_"))
+            .filter(BlockMarkFixture::isMark)
             .count();
     }
 
@@ -134,7 +146,7 @@ final class BlockMeasurements implements Listener {
         var data = fixture.world.getChunkAt(cx, 32).getPersistentDataContainer();
         Map<String, String> marks = new TreeMap<>();
         for (var key : data.getKeys()) {
-            if (key.getNamespace().equals("sharecontrol") && key.getKey().startsWith("block_mark_")) {
+            if (BlockMarkFixture.isMark(key)) {
                 byte[] bytes = data.get(key, PersistentDataType.BYTE_ARRAY);
                 if (bytes == null) {
                     throw new AssertionError("Unreadable mark " + key);
@@ -173,73 +185,97 @@ final class BlockMeasurements implements Listener {
 
         long denseNanos = System.nanoTime() - start;
         fixture.check(ordinary == 64 && dense == 64, "ordinary and dense workload " + phase + "/" + batch);
-        fixture.later(5, () -> {
-            boolean candidate = Bukkit.getPluginManager().isPluginEnabled("ShareControl");
-            long expectedMarks = candidate ? 256 - 64 * (batch + 1) : 256;
-            fixture.check(chunkMarkCount(33) == expectedMarks, "settled dense marks " + phase + "/" + batch);
-            fixture.check(chunkMarkCount(32) == 0, "ordinary chunk remains unmarked " + phase + "/" + batch);
-            benchmarkOrdinaryBytes = chunkPdcBytes(32);
-            benchmarkDenseBytes = chunkPdcBytes(33);
-            benchmarkMarks = expectedMarks;
-            fixture.plugin.getLogger().info("BLOCK METRIC " + phase + " batch=" + batch + " ordinary_64_ns=" + ordinaryNanos
-                + " dense_64_ns=" + denseNanos + " ordinary_pdc_bytes=" + benchmarkOrdinaryBytes
-                + " dense_pdc_bytes=" + benchmarkDenseBytes + " dense_marks=" + expectedMarks
-                + " average_tick_ms=" + Bukkit.getAverageTickTime());
-            fixture.world.getNearbyEntities(new Location(fixture.world, 528, 200, 520), 24, 8, 16).stream()
-                .filter(entity -> entity instanceof Item || entity instanceof ExperienceOrb)
-                .forEach(entity -> entity.remove());
-            if (batch < 3) {
+        fixture.later(5, () -> settleBatch(phase, batch, ordinaryNanos, denseNanos));
+    }
+
+    private void settleBatch(String phase, int batch, long ordinaryNanos, long denseNanos) {
+        if (phase.equals("performance")) {
+            for (int x = 528 + 4 * batch; x < 532 + 4 * batch; x++) {
+                for (int z = 512; z < 528; z++) {
+                    expectedDenseMarks.remove(BlockMarkFixture.key(fixture.block(x, z)).toString());
+                }
+            }
+        }
+        fixture.check(expectedDenseMarks.equals(readChunkMarks(33)), "settled dense marks " + phase + "/" + batch);
+        fixture.check(chunkMarkCount(32) == 0, "ordinary chunk remains unmarked " + phase + "/" + batch);
+        benchmarkOrdinaryBytes = chunkPdcBytes(32);
+        benchmarkDenseBytes = chunkPdcBytes(33);
+        fixture.plugin.getLogger().info("BLOCK METRIC " + phase + " batch=" + batch + " ordinary_64_ns=" + ordinaryNanos
+            + " dense_64_ns=" + denseNanos + " ordinary_pdc_bytes=" + benchmarkOrdinaryBytes
+            + " dense_pdc_bytes=" + benchmarkDenseBytes + " dense_marks=" + expectedDenseMarks.size()
+            + " average_tick_ms=" + Bukkit.getAverageTickTime());
+        fixture.world.getNearbyEntities(new Location(fixture.world, 528, 200, 520), 24, 8, 16).stream()
+            .filter(entity -> entity instanceof Item || entity instanceof ExperienceOrb)
+            .forEach(entity -> entity.remove());
+        continueAfterBatch(phase, batch);
+    }
+
+    private void continueAfterBatch(String phase, int batch) {
+        if (batch == 1) {
+            fixture.releaseForcedChunks();
+            unloadPerformance(phase, "midpoint", () -> {
+                fixture.forceArea(512, 543, 512, 527);
                 fixture.later(5, () -> performanceBatch(phase, batch + 1));
+            });
+        } else if (batch < 3) {
+            fixture.later(5, () -> performanceBatch(phase, batch + 1));
+        } else {
+            fixture.releaseForcedChunks();
+            fixture.returnToSpawn();
+            fixture.later(100, () -> finalReload(phase, 0));
+        }
+    }
+
+    private void finalReload(String phase, int cycle) {
+        unloadPerformance(phase, Integer.toString(cycle), () -> {
+            if (cycle < 2) {
+                finalReload(phase, cycle + 1);
             } else {
-                fixture.releaseForcedChunks();
-                fixture.returnToSpawn();
-                fixture.later(100, () -> unloadPerformance(phase, 0));
+                fixture.finish(phase);
             }
         });
     }
 
-    private void unloadPerformance(String phase, int cycle) {
-        int before32 = unload32;
-        int before33 = unload33;
-        int before35 = unload35;
+    private record Unloads(int ordinary, int dense, int stable) {}
+
+    private void unloadPerformance(String phase, String cycle, Runnable next) {
+        var before = new Unloads(unload32, unload33, unload35);
         fixture.world.getChunkAt(32, 32);
         fixture.world.getChunkAt(33, 32);
         fixture.world.getChunkAt(35, 32);
-        fixture.later(40, () -> confirmPerformanceUnload(phase, cycle, before32, before33, before35, 0));
+        fixture.later(40, () -> confirmPerformanceUnload(phase, cycle, before, 0, next));
     }
 
-    private void confirmPerformanceUnload(String phase, int cycle, int before32, int before33, int before35, int attempt) {
-        boolean done = !fixture.world.isChunkLoaded(32, 32) && !fixture.world.isChunkLoaded(33, 32) && !fixture.world.isChunkLoaded(35, 32)
-            && unload32 > before32 && unload33 > before33 && unload35 > before35;
+    private void confirmPerformanceUnload(String phase, String cycle, Unloads before, int attempt, Runnable next) {
+        boolean done = !fixture.world.isChunkLoaded(32, 32) && !fixture.world.isChunkLoaded(33, 32)
+            && !fixture.world.isChunkLoaded(35, 32) && unload32 > before.ordinary()
+            && unload33 > before.dense() && unload35 > before.stable();
         if (!done) {
-            if (fixture.world.isChunkLoaded(32, 32)) {
-                fixture.world.unloadChunkRequest(32, 32);
-            }
-
-            if (fixture.world.isChunkLoaded(33, 32)) {
-                fixture.world.unloadChunkRequest(33, 32);
-            }
-
-            if (fixture.world.isChunkLoaded(35, 32)) {
-                fixture.world.unloadChunkRequest(35, 32);
-            }
-
             if (attempt >= 10) {
                 throw new AssertionError("performance chunks did not unload " + phase + "/" + cycle);
             }
-
-            fixture.later(20, () -> confirmPerformanceUnload(phase, cycle, before32, before33, before35, attempt + 1));
+            for (int cx : new int[]{32, 33, 35}) {
+                if (fixture.world.isChunkLoaded(cx, 32)) {
+                    fixture.world.unloadChunkRequest(cx, 32);
+                }
+            }
+            fixture.later(20, () -> confirmPerformanceUnload(phase, cycle, before, attempt + 1, next));
             return;
         }
 
+        checkReload(phase, cycle);
+        next.run();
+    }
+
+    private void checkReload(String phase, String cycle) {
         fixture.check(true, "performance chunks unloaded " + phase + " " + cycle);
         var heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
         long maxTick = Arrays.stream(Bukkit.getTickTimes()).max().orElse(0);
         fixture.plugin.getLogger().info("BLOCK METRIC " + phase + " unload_cycle=" + cycle + " heap_used=" + heap.getUsed()
             + " average_tick_ms=" + Bukkit.getAverageTickTime() + " max_sample_tick_ns=" + maxTick);
         long ordinaryMarks = chunkMarkCount(32);
-        long denseMarks = chunkMarkCount(33);
-        fixture.check(ordinaryMarks == 0 && denseMarks == benchmarkMarks,
+        var denseMarks = readChunkMarks(33);
+        fixture.check(ordinaryMarks == 0 && expectedDenseMarks.equals(denseMarks),
             "saved marks after unload and reload " + phase + "/" + cycle);
         int ordinaryBytes = chunkPdcBytes(32);
         int denseBytes = chunkPdcBytes(33);
@@ -249,13 +285,7 @@ final class BlockMeasurements implements Listener {
         fixture.plugin.getLogger().info("BLOCK METRIC " + phase + " reload_cycle=" + cycle
             + " ordinary_pdc_bytes=" + ordinaryBytes + " dense_pdc_bytes=" + denseBytes
             + " stable_dense_pdc_bytes=" + stableBytes + " stable_dense_marks=" + stableDenseMarks.size()
-            + " dense_marks=" + denseMarks + " before_unload_bytes="
+            + " dense_marks=" + denseMarks.size() + " before_unload_bytes="
             + benchmarkOrdinaryBytes + "/" + benchmarkDenseBytes);
-        if (cycle < 2) {
-            unloadPerformance(phase, cycle + 1);
-            return;
-        }
-
-        fixture.finish(phase);
     }
 }

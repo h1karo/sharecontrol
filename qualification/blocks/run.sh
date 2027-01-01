@@ -42,11 +42,11 @@ offline_uuid() {
 printf '[{"uuid":"%s","name":"PlanEight"},{"uuid":"%s","name":"ObserverNine"}]\n' \
     "$(offline_uuid PlanEight)" "$(offline_uuid ObserverNine)" >"$server/whitelist.json"
 classpath=$(paper_libraries "$server")
-javac -proc:none -classpath "$CANDIDATE:$classpath" -d "$root/classes" \
+javac -proc:none -classpath "$CANDIDATE:$classpath" -d "$root/classes" "$script_dir/../BlockMarkFixture.java" \
     "$script_dir/QualificationBlocks.java" "$script_dir/BlockFixture.java" \
     "$script_dir/MiningScenario.java" "$script_dir/PistonScenario.java" \
     "$script_dir/ExplosionScenario.java" "$script_dir/BlockMeasurements.java" \
-    "$script_dir/InspectProbe.java" "$script_dir/BlockStorageProbe.java"
+    "$script_dir/BlockEnablement.java" "$script_dir/InspectProbe.java" "$script_dir/BlockStorageProbe.java"
 jar --create --file "$server/plugins/QualificationBlocks.jar" \
     -C "$root/classes" . -C "$script_dir" plugin.yml
 printf 'Candidate SHA-256 %s\nPaper SHA-256 %s\n%s\n' "$candidate_sha" "$paper_sha" "$version" \

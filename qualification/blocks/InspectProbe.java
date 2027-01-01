@@ -5,8 +5,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,7 +15,6 @@ import net.kyori.adventure.text.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.command.CommandAuthorizer;
 import ru.h1karo.sharecontrol.command.RootCommand;
@@ -30,7 +27,6 @@ import ru.h1karo.sharecontrol.paper.command.registration.BlockMarkCommandsModule
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit;
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult;
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks;
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark;
@@ -50,10 +46,7 @@ final class InspectProbe {
         return text.toString();
     }
 
-    static void check(JavaPlugin fixture, Player real, UUID owner, Block expected) throws Exception {
-        var plugin = (JavaPlugin) Bukkit.getPluginManager().getPlugin("ShareControl");
-        if (plugin == null || !plugin.isEnabled()) throw new AssertionError("ShareControl inactive");
-        BlockStorageProbe.check(plugin, expected);
+    static void check(JavaPlugin plugin, JavaPlugin fixture, Player real, UUID owner, Block expected) throws Exception {
         var policy = new PluginConfigurationReader().read(Files.readString(plugin.getDataFolder().toPath().resolve("config.yml")));
         PluginSettings settings = () -> policy;
         var catalog = new MessageCatalogStore(Set.of(BlockMarkMessages.INSTANCE.getDomain()));
@@ -71,8 +64,6 @@ final class InspectProbe {
         try {
             denied(fixture, command, real);
             authorized(fixture, command, real, owner, expected);
-            batchFailure(fixture, expected, false);
-            batchFailure(fixture, expected, true);
             var position = BlockPositionsKt.position(expected);
             var prior = ((BlockMarkReadResult.Marked) marks.read(position, "diamond_ore")).getMark();
             var present = new BlockMarks.Expected.Present(prior);
@@ -100,8 +91,17 @@ final class InspectProbe {
         var source = (CommandSourceStack) Proxy.newProxyInstance(
             plugin.getClass().getClassLoader(), new Class<?>[]{CommandSourceStack.class},
             (proxy, method, args) -> { throw new AssertionError(method.getName()); });
-        for (String prefix : List.of("", "U", "m", "in")) {
-            plugin.getLogger().info("BLOCK PASS suggestions [" + prefix + "] " + adapter.suggest(source, new String[]{prefix}));
+        var expected = Map.of(
+            "", Set.of("help", "version", "update", "inspect", "mark", "unmark", "locale", "reload"),
+            "U", Set.of("unmark", "update"),
+            "m", Set.of("mark"),
+            "in", Set.of("inspect"));
+        for (var entry : expected.entrySet()) {
+            String prefix = entry.getKey();
+            var actual = adapter.suggest(source, new String[]{prefix});
+            require(actual.size() == entry.getValue().size() && entry.getValue().equals(Set.copyOf(actual)),
+                "suggestions [" + prefix + "] expected " + entry.getValue() + ", got " + actual);
+            plugin.getLogger().info("BLOCK PASS suggestions [" + prefix + "] " + actual);
         }
         for (String tag : List.of("en", "ru")) {
             checkHelp(plugin, commands, tag);
@@ -114,15 +114,17 @@ final class InspectProbe {
             catalog.load(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8));
         }
         var help = catalog.getProperty("help");
-        var style = java.util.regex.Pattern.compile("(?i)&[0-9a-fk-or]");
+        String visible = help.replaceAll("(?i)[&§][0-9a-fk-or]", "").strip();
+        int heading = visible.indexOf(':');
+        require(heading > 0 && !visible.substring(0, heading).contains("/sc") && visible.endsWith("."),
+            tag + " invalid help list " + visible);
+        String hints = visible.substring(heading + 1, visible.length() - 1);
         var command = java.util.regex.Pattern.compile("/sc ([a-z-]+)(?: ([a-z-]+|<[a-z-]+(?:[|][a-z-]+)+>))?");
         var branches = new java.util.LinkedHashSet<String>();
         var permissions = new java.util.LinkedHashSet<String>();
-        // Each shipped command is a separate styled span. Punctuation inside it belongs to the command.
-        for (String span : style.split(help)) {
-            if (!span.contains("/sc")) continue;
-            var syntax = command.matcher(span.strip());
-            require(syntax.matches(), tag + " invalid command hint " + span);
+        for (String hintText : hints.split(",", -1)) {
+            var syntax = command.matcher(hintText.strip());
+            require(syntax.matches(), tag + " invalid command hint " + hintText);
             String name = syntax.group(1);
             require(branches.add(name), tag + " repeated branch " + name);
             String hint = syntax.group(2);
@@ -138,7 +140,7 @@ final class InspectProbe {
             .filter(node -> node.startsWith("sharecontrol.command.")).collect(java.util.stream.Collectors.toSet());
         require(branches.equals(commands.getBranchNames()), tag + " branches " + branches);
         require(permissions.equals(declared), tag + " command permissions " + permissions);
-        plugin.getLogger().info("BLOCK PASS help " + tag + " " + style.matcher(help).replaceAll(""));
+        plugin.getLogger().info("BLOCK PASS help " + tag + " " + visible);
     }
 
     private static void verifySyntax(PaperCommands commands, List<String> hint, Set<String> permissions) {
@@ -230,45 +232,6 @@ final class InspectProbe {
         require(sender.lookups == 1 && reply.contains(coordinates) && reply.contains("diamond_ore")
             && reply.contains(owner.toString()) && reply.contains("Creative origin recorded for")
             && reply.contains("Survival dismantling yields no items or experience"), "persisted mark response");
-    }
-
-    private static void batchFailure(JavaPlugin fixture, Block target, boolean repeated) {
-        var data = target.getChunk().getPersistentDataContainer().getAdapterContext().newPersistentDataContainer();
-        var key = new org.bukkit.NamespacedKey(fixture, "rollback");
-        byte[] original = {3, 5, 8};
-        data.set(key, PersistentDataType.BYTE_ARRAY, original);
-        var primary = new IllegalStateException("write");
-        var recovery = repeated ? primary : new IllegalArgumentException("recovery");
-        var type = org.bukkit.persistence.PersistentDataContainer.class;
-        int[] attempts = {0};
-        var wrapper = (org.bukkit.persistence.PersistentDataContainer) java.lang.reflect.Proxy.newProxyInstance(
-            type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
-                var result = method.invoke(data, args);
-                if (method.getName().equals("readFromBytes")) {
-                    if (attempts[0]++ % 2 == 0) {
-                        require(!data.has(key), "batch mutation took effect before failure");
-                        throw primary;
-                    }
-                    if (attempts[0] == 2) throw recovery;
-                }
-                return result;
-            });
-        for (int attempt = 1; attempt <= 2; attempt++) {
-            try {
-                ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkBatchWriteKt.writeChunkMarkBatch(
-                    wrapper, Collections.singletonMap(key, null));
-                throw new AssertionError("batch did not propagate failure");
-            } catch (BlockMarkUnavailableException failure) {
-                require(attempts[0] == 2 * attempt && failure.getCause() == primary, "retained primary cause");
-                var suppressed = failure.getSuppressed();
-                require(attempt == 1 ? suppressed.length == 1 && suppressed[0] == recovery : suppressed.length == 0,
-                    "recovery evidence belongs to this attempt");
-                require(primary.getSuppressed().length == 0, "provider exception remained reusable");
-                require(Arrays.equals(original, data.get(key, PersistentDataType.BYTE_ARRAY)),
-                    "batch restored original bytes");
-            }
-        }
-        fixture.getLogger().info("BLOCK PASS batch rollback after mutation repeatedCause=" + repeated);
     }
 
     private static void require(boolean condition, String detail) {
