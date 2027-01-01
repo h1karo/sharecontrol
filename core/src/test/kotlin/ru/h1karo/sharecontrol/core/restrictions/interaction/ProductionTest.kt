@@ -50,7 +50,8 @@ internal class ProductionTest {
                 assertEquals(Decision.Allow, directProduction(mode, admission, grant))
 
                 for (reason in AccessDenialReason.entries) {
-                    val denied = ActionAccessResult.Denied(reason)
+                    val cause = if (reason == AccessDenialReason.PROVIDER_FAILURE) IllegalStateException() else null
+                    val denied = ActionAccessResult.Denied(reason, cause)
                     assertEquals(Refusal.NoPermission(denied), directProduction(mode, admission, denied))
                 }
             }

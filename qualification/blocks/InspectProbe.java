@@ -33,6 +33,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark;
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarks;
 import ru.h1karo.sharecontrol.paper.blocks.position.BlockPositionsKt;
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges;
+import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkCommand;
 import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkCommands;
 import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkMessages;
 import ru.h1karo.sharecontrol.paper.config.PluginSettings;
@@ -55,7 +56,9 @@ final class InspectProbe {
         var messages = new MessageService(() -> snapshot);
         var pending = new PendingBlockChanges(plugin, ignored -> false);
         var marks = new PaperBlockMarks(plugin, Bukkit.getServer(), pending);
-        var access = new PaperAccess((sender, node) -> sender.hasPermission(node), node -> null);
+        var inspect = BlockMarkCommand.INSPECT.getPermission();
+        var access = new PaperAccess((sender, node) -> sender.hasPermission(node),
+            node -> node.equals(inspect.getNode()) ? inspect : null);
         var module = new BlockMarkCommandsModule();
         var commands = new BlockMarkCommands(new InspectBlockMark(marks), module.provideEdit(marks),
             settings, pending, new CommandAuthorizer(), plugin.getLogger());

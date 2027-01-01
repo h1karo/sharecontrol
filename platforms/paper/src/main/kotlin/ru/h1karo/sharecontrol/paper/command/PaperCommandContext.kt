@@ -8,7 +8,6 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.command.CommandContext
-import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
@@ -22,11 +21,7 @@ internal class PaperCommandContext(
     private val messages: MessageService,
     private val canDeliver: () -> Boolean,
 ) : CommandContext {
-    override fun checkPermissionAndReportFailure(permission: String): Boolean {
-        val result = access.checkCommand(sender, permission)
-        access.reportFailure(permission, result)
-        return result == ActionAccessResult.Allowed
-    }
+    override fun checkPermissionAndReportFailure(permission: String) = access.checkCommandAndReport(sender, permission)
 
     override fun reply(message: Message) {
         if (!canDeliver()) {

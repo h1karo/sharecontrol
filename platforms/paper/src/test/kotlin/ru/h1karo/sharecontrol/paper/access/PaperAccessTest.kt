@@ -6,6 +6,7 @@ package ru.h1karo.sharecontrol.paper.access
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -14,6 +15,7 @@ import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied.AccessDenial
 import ru.h1karo.sharecontrol.core.access.ActionPermission
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionDefault
 import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
+import ru.h1karo.sharecontrol.updates.UpdatePermissions
 import java.lang.reflect.Proxy
 
 internal class PaperAccessTest {
@@ -75,19 +77,17 @@ internal class PaperAccessTest {
                 }
             }
         val actions = listOf(ordinaryBuild, privilegedBypass).associateBy { it.node }
-        val access = PaperAccess(provider, actions::get) { node, cause -> reports += node to cause }
+        val access =
+            PaperAccess(provider, actions::get, UpdatePermissions.descriptorPermissions) { node, cause ->
+                reports += node to cause
+            }
         val sender = player("builder")
 
-        val denied = access.checkCommand(sender, ordinaryBuild.node)
-        assertEquals(ActionAccessResult.Denied(AccessDenialReason.PERMISSION_NOT_GRANTED), denied)
-        access.reportFailure(ordinaryBuild.node, denied)
+        assertFalse(access.checkCommandAndReport(sender, ordinaryBuild.node))
         assertTrue(reports.isEmpty())
 
-        val update = "sharecontrol.command.update-check"
-        val result = access.checkCommand(sender, update)
-        assertEquals(ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE, failure), result)
-        assertTrue(reports.isEmpty())
-        access.reportFailure(update, result)
+        val update = UpdatePermissions.UPDATE_CHECK
+        assertFalse(access.checkCommandAndReport(sender, update))
         assertEquals(listOf(update to failure), reports)
         assertEquals(
             ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE, failure),
@@ -129,7 +129,11 @@ internal class PaperAccessTest {
             ActionAccessResult.Denied(AccessDenialReason.ACTION_NOT_REGISTERED),
             access.check(player("builder"), ordinaryBuild),
         )
+        assertFalse(access.checkCommandAndReport(commandSender(), privilegedBypass.node))
+        assertFalse(access.checkCommandAndReport(player("builder"), ordinaryBuild.node))
         assertEquals(0, calls)
+        assertTrue(access.checkCommandAndReport(player("builder"), privilegedBypass.node))
+        assertEquals(1, calls)
     }
 
     private fun player(name: String): Player =

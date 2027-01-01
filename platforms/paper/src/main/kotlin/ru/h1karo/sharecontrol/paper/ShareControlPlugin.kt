@@ -6,21 +6,20 @@ package ru.h1karo.sharecontrol.paper
 import com.google.inject.Guice
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.paper.lifecycle.PaperStartup
-import ru.h1karo.sharecontrol.runtime.PluginRuntime
 
 class ShareControlPlugin : JavaPlugin() {
-    private var runtime: PluginRuntime? = null
+    private var startup: PaperStartup? = null
 
     override fun onEnable() {
         val injector = Guice.createInjector(paperModules(this))
-        val pluginRuntime = injector.getInstance(PluginRuntime::class.java)
-        runtime = pluginRuntime
-        injector.getInstance(PaperStartup::class.java).start(pluginRuntime)
+        val enablement = injector.getInstance(PaperStartup::class.java)
+        startup = enablement
+        enablement.start()
     }
 
     override fun onDisable() {
-        val pluginRuntime = runtime
-        runtime = null
-        pluginRuntime?.stop()
+        val enablement = startup
+        startup = null
+        enablement?.stop()
     }
 }

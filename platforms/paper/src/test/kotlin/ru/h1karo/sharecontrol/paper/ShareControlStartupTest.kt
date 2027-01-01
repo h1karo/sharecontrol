@@ -45,7 +45,6 @@ import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationModule
 import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.lifecycle.PaperStartup
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
-import ru.h1karo.sharecontrol.runtime.PluginRuntime
 import ru.h1karo.sharecontrol.runtime.RuntimeModule
 import ru.h1karo.sharecontrol.runtime.StartupCompletion
 import ru.h1karo.sharecontrol.runtime.StartupStage
@@ -69,7 +68,7 @@ internal class ShareControlStartupTest {
         val history = directory.resolve("locale-history.properties")
         val probe = StartupProbe()
         val injector = injector(probe, BaseMessages.domain)
-        val runtime = injector.getInstance(PluginRuntime::class.java)
+        val startup = injector.getInstance(PaperStartup::class.java)
         assertTrue(probe.events.isEmpty())
 
         injector.enable()
@@ -79,7 +78,7 @@ internal class ShareControlStartupTest {
         assertTrue(Files.size(history) > 0)
         assertTrue(probe.logs.isEmpty())
         assertTrue(backups().isEmpty())
-        runtime.stop()
+        startup.stop()
         assertFalse(checkNotNull(probe.session).invoke())
         probe.commands()
         assertEquals(listOf("sc" to listOf("sharecontrol")), probe.publications)
@@ -94,7 +93,7 @@ internal class ShareControlStartupTest {
         assertEquals(listOf("sc" to listOf("sharecontrol")), next.publications)
         assertEquals(1, next.events.count { it == "started" })
         assertEquals(unchanged, Files.getLastModifiedTime(history))
-        second.getInstance(PluginRuntime::class.java).stop()
+        second.getInstance(PaperStartup::class.java).stop()
     }
 
     @Test
@@ -103,7 +102,7 @@ internal class ShareControlStartupTest {
         val injector = injector(probe, BaseMessages.domain)
 
         val failure = assertThrows(IllegalStateException::class.java) { injector.enable() }
-        injector.getInstance(PluginRuntime::class.java).stop()
+        injector.getInstance(PaperStartup::class.java).stop()
 
         assertEquals("publication failed", failure.message)
         assertFalse(checkNotNull(probe.session)())
@@ -146,14 +145,14 @@ internal class ShareControlStartupTest {
         val messages = first.getInstance(MessageService::class.java)
         assertEquals("Custom help", messages.resolve(BaseMessages.help(), null).plainText())
         assertEquals(installed, Files.readString(russian))
-        first.getInstance(PluginRuntime::class.java).stop()
+        first.getInstance(PaperStartup::class.java).stop()
 
         val next = StartupProbe()
         val second = injector(next, BaseMessages.domain)
         second.enable()
         assertTrue(next.logs.isEmpty())
         assertEquals(listOf(backup), backups())
-        second.getInstance(PluginRuntime::class.java).stop()
+        second.getInstance(PaperStartup::class.java).stop()
     }
 
     @Test
@@ -169,7 +168,7 @@ internal class ShareControlStartupTest {
         assertTrue(warning.thrown is IOException)
         assertTrue(checkNotNull(probe.session)())
         assertEquals(1, probe.events.count { it == "started" })
-        injector.getInstance(PluginRuntime::class.java).stop()
+        injector.getInstance(PaperStartup::class.java).stop()
     }
 
     @Test
@@ -222,7 +221,7 @@ internal class ShareControlStartupTest {
             val probe = StartupProbe(deferred = true)
             val injector = injector(probe, BaseMessages.domain)
             injector.enable()
-            val runtime = injector.getInstance(PluginRuntime::class.java)
+            val startup = injector.getInstance(PaperStartup::class.java)
             val history = directory.resolve("locale-history.properties")
             assertEquals(0, probe.resolutions)
             assertFalse(Files.exists(history))
@@ -235,7 +234,7 @@ internal class ShareControlStartupTest {
             assertEquals(listOf("expose", "started", "expose"), probe.events.takeLast(3))
             assertEquals(1, probe.resolutions)
 
-            runtime.stop()
+            startup.stop()
             probe.commands()
             assertEquals(2, probe.events.count { it == "expose" })
         }
@@ -256,7 +255,7 @@ internal class ShareControlStartupTest {
             assertSame(cleanup, thrown.suppressed.single())
             assertFalse(checkNotNull(probe.session)())
             probe.commands()
-            injector.getInstance(PluginRuntime::class.java).stop()
+            injector.getInstance(PaperStartup::class.java).stop()
             assertEquals(0, probe.resolutions)
             assertEquals("version=2", Files.readString(history))
             assertTrue(backups().isEmpty())
@@ -281,7 +280,7 @@ internal class ShareControlStartupTest {
             val probe = StartupProbe(deferred = true)
             val injector = injector(probe, BaseMessages.domain)
             injector.enable()
-            injector.getInstance(PluginRuntime::class.java).stop()
+            injector.getInstance(PaperStartup::class.java).stop()
 
             probe.commands()
             assertFalse("expose" in probe.events)
@@ -293,7 +292,7 @@ internal class ShareControlStartupTest {
             val probe = StartupProbe(deferred = true)
             val injector = injector(probe, BaseMessages.domain)
             injector.enable()
-            probe.registration = injector.getInstance(PluginRuntime::class.java)::stop
+            probe.registration = injector.getInstance(PaperStartup::class.java)::stop
 
             probe.commands()
             assertFalse(checkNotNull(probe.session)())
@@ -307,12 +306,12 @@ internal class ShareControlStartupTest {
             injector.enable()
             assertEquals(listOf("attach", "started"), probe.events.takeLast(2))
             assertEquals(1, probe.resolutions)
-            injector.getInstance(PluginRuntime::class.java).stop()
+            injector.getInstance(PaperStartup::class.java).stop()
         }
     }
 
     private fun Injector.enable() {
-        getInstance(PaperStartup::class.java).start(getInstance(PluginRuntime::class.java))
+        getInstance(PaperStartup::class.java).start()
     }
 
     private fun injector(

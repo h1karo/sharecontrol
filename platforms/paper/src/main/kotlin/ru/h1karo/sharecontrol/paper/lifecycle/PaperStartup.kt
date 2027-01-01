@@ -14,15 +14,21 @@ import ru.h1karo.sharecontrol.runtime.StartupCompletion
 internal class PaperStartup
     @Inject
     constructor(
+        private val runtime: PluginRuntime,
         private val completion: Provider<StartupCompletion>,
     ) {
-        private var startedRuntime: PluginRuntime? = null
+        private var runtimeStarted = false
         private var commandsReady = false
 
-        fun start(runtime: PluginRuntime) {
+        fun start() {
             runtime.start()
-            startedRuntime = runtime
+            runtimeStarted = true
             duringStartup { finishStartup() }
+        }
+
+        fun stop() {
+            runtimeStarted = false
+            runtime.stop()
         }
 
         fun skipCommandPublication() {
@@ -53,7 +59,7 @@ internal class PaperStartup
         }
 
         private fun finishStartup() {
-            if (commandsReady && startedRuntime != null) {
+            if (commandsReady && runtimeStarted) {
                 completion.get().onStarted()
             }
         }
@@ -64,9 +70,12 @@ internal class PaperStartup
                 action()
             } catch (failure: Throwable) {
                 // A synchronous failure is still inside PluginRuntime.start and rolls back there.
-                val runtime = startedRuntime ?: throw failure
+                if (!runtimeStarted) {
+                    throw failure
+                }
+
                 val cleanup = Cleanup(failure)
-                cleanup.attempt { runtime.stop() }
+                cleanup.attempt { stop() }
                 cleanup.finish()
             }
         }
