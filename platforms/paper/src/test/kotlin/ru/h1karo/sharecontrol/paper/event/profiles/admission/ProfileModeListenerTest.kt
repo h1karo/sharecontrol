@@ -74,7 +74,7 @@ internal class ProfileModeListenerTest {
 
             fixture.runNextTick()
             assertEquals(
-                ProfileState(PlayerMode.ADVENTURE, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.ADVENTURE),
                 fixture.state(),
             )
         }
@@ -137,7 +137,7 @@ internal class ProfileModeListenerTest {
             assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             assertEquals(GameMode.SURVIVAL, fixture.mode)
             assertTrue(fixture.state().pendingOrQuarantined)
-            assertFalse(fixture.state().usableProfile)
+            assertFalse(fixture.state().ready)
             assertNull(fixture.records.saved?.transition)
         }
     }
@@ -196,7 +196,7 @@ internal class ProfileModeListenerTest {
             assertFalse(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
             assertEquals(1, fixture.replies.size)
             assertEquals(before, fixture.records.writes)
-            assertTrue(fixture.state().usableProfile)
+            assertTrue(fixture.state().ready)
             assertFalse(fixture.records.quarantined)
         }
     }
@@ -230,7 +230,7 @@ internal class ProfileModeListenerTest {
             assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))
             assertEquals(saved, fixture.records.saved)
             assertEquals(
-                ProfileState(PlayerMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.SURVIVAL),
                 fixture.state(),
             )
             assertFalse(fixture.hasScheduledTransition())
@@ -242,7 +242,7 @@ internal class ProfileModeListenerTest {
             assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))
             fixture.runNextTick()
             assertEquals(
-                ProfileState(PlayerMode.ADVENTURE, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.ADVENTURE),
                 fixture.state(),
             )
         }
@@ -274,7 +274,7 @@ internal class ProfileModeListenerTest {
             fixture.dead = false
             fixture.profiles.finish(fixture.player)
             assertEquals(
-                ProfileState(PlayerMode.ADVENTURE, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.ADVENTURE),
                 fixture.state(),
             )
             assertNull(fixture.records.saved?.transition)
@@ -301,7 +301,7 @@ internal class ProfileModeListenerTest {
             fixture.rejoin()
 
             assertEquals(
-                ProfileState(PlayerMode.ADVENTURE, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.ADVENTURE),
                 fixture.state(),
             )
             assertEquals(saved, fixture.records.saved)
@@ -322,9 +322,16 @@ internal class ProfileModeListenerTest {
             val source = InventorySnapshot.empty(INVENTORY_SIZE + 1)
             val record = ProfileRules.bootstrap(PlayerMode.SURVIVAL, emptySnapshot(), emptyList())
             val seeded = record.copy(inactive = record.inactive + (PlayerMode.CREATIVE to target))
-            val prepared = checkNotNull(ProfileRules.prepare(seeded, PlayerMode.CREATIVE, source, target))
-            val applied = checkNotNull(prepared.transition).copy(phase = ProfileTransition.Phase.APPLIED)
-            val journal = prepared.copy(transition = applied)
+            val applied =
+                ProfileTransition(
+                    generation = 1,
+                    source = PlayerMode.SURVIVAL,
+                    target = PlayerMode.CREATIVE,
+                    phase = ProfileTransition.Phase.APPLIED,
+                    sourceSnapshot = source,
+                    targetSnapshot = target,
+                )
+            val journal = seeded.copy(transition = applied)
 
             fixture.disconnect()
             fixture.records.write(fixture.player.uniqueId, journal)
@@ -333,7 +340,7 @@ internal class ProfileModeListenerTest {
             assertEquals(journal, fixture.records.saved)
             assertTrue(fixture.records.quarantined)
             assertEquals(
-                ProfileState(PlayerMode.SPECTATOR, usableProfile = false, pendingOrQuarantined = true),
+                ProfileState.Unavailable(PlayerMode.SPECTATOR),
                 fixture.state(),
             )
             assertEquals(INITIAL_EXPERIENCE, fixture.experience)
@@ -379,14 +386,14 @@ internal class ProfileModeListenerTest {
 
             assertEquals(GameMode.CREATIVE, fixture.mode)
             assertEquals(saved, fixture.records.saved)
-            assertFalse(fixture.state().usableProfile)
+            assertFalse(fixture.state().ready)
             assertFalse(fixture.hasScheduledTransition())
 
             fixture.protectedDeath = false
             fixture.completeRespawn()
             fixture.runNextTick()
             assertEquals(
-                ProfileState(PlayerMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.SURVIVAL),
                 fixture.state(),
             )
             val creative = requireNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
@@ -411,7 +418,7 @@ internal class ProfileModeListenerTest {
             fixture.completeRespawn()
 
             assertEquals(
-                ProfileState(PlayerMode.ADVENTURE, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.ADVENTURE),
                 fixture.state(),
             )
             val survival = requireNotNull(fixture.records.saved).inactive.getValue(PlayerMode.SURVIVAL)
@@ -431,7 +438,7 @@ internal class ProfileModeListenerTest {
             fixture.rejoin()
 
             assertEquals(
-                ProfileState(PlayerMode.ADVENTURE, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.ADVENTURE),
                 fixture.state(),
             )
             val survival = requireNotNull(fixture.records.saved).inactive.getValue(PlayerMode.SURVIVAL)
@@ -496,7 +503,7 @@ internal class ProfileModeListenerTest {
             assertTrue(fixture.protectedDeath)
             assertTrue(fixture.records.quarantined)
             assertEquals(
-                ProfileState(PlayerMode.SPECTATOR, usableProfile = false, pendingOrQuarantined = true),
+                ProfileState.Unavailable(PlayerMode.SPECTATOR),
                 fixture.state(),
             )
         }
@@ -525,7 +532,7 @@ internal class ProfileModeListenerTest {
             assertEquals(0, fixture.slot)
             assertEquals(0, fixture.experience)
             assertEquals(1, fixture.inventoryWrites)
-            assertTrue(fixture.profiles.state(fixture.player.uniqueId).usableProfile)
+            assertTrue(fixture.profiles.state(fixture.player.uniqueId).ready)
         }
     }
 
@@ -570,7 +577,7 @@ internal class ProfileModeListenerTest {
             assertNull(completed.transition)
             assertEquals(INITIAL_LEVEL, completed.inactive.getValue(PlayerMode.CREATIVE).level)
             assertEquals(
-                ProfileState(PlayerMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.SURVIVAL),
                 fixture.state(),
             )
             assertFalse(fixture.hasScheduledTransition())
@@ -616,7 +623,7 @@ internal class ProfileModeListenerTest {
 
             assertEquals(prepared, fixture.records.saved)
             assertEquals(
-                ProfileState(PlayerMode.SPECTATOR, usableProfile = false, pendingOrQuarantined = true),
+                ProfileState.Unavailable(PlayerMode.SPECTATOR),
                 fixture.state(),
             )
             assertTrue(fixture.records.quarantined)

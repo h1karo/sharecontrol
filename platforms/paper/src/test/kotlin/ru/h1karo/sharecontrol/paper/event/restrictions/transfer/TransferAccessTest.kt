@@ -24,7 +24,7 @@ import java.lang.reflect.Proxy
 import java.util.UUID
 
 internal class TransferAccessTest {
-    private val ready = ProfileState(ProfileMode.CREATIVE, usableProfile = true, pendingOrQuarantined = false)
+    private val ready = ProfileState.admitted(ProfileMode.CREATIVE)
     private var state = ready
     private var world = world("origin")
     private val player = player()
@@ -42,7 +42,7 @@ internal class TransferAccessTest {
 
         val switching =
             access { _, _ ->
-                state = ready.copy(pendingOrQuarantined = true)
+                state = ProfileState.Unavailable(ready.activeMode)
                 true
             }
         assertEquals(Decision.DENY, switching.decideAndReportFailure(player, click))
@@ -58,7 +58,7 @@ internal class TransferAccessTest {
                 checked += node
                 true
             }
-        state = ready.copy(usableProfile = false)
+        state = ProfileState.Unavailable(null)
         assertEquals(Decision.DENY, access.decideAndReportFailure(peer, transfer, player))
         state = ready
         world = world("restricted")
@@ -79,7 +79,7 @@ internal class TransferAccessTest {
             access { sender, _ ->
                 checked += (sender as Player).uniqueId
                 if (changeProfile && sender === peer) {
-                    state = ready.copy(pendingOrQuarantined = true)
+                    state = ProfileState.Unavailable(ready.activeMode)
                 }
 
                 true
@@ -95,7 +95,7 @@ internal class TransferAccessTest {
 
     @Test
     fun onlyTheViewingSpectatorCanOpenStorageWithoutAPlayableProfile() {
-        state = ProfileState(ProfileMode.SPECTATOR, usableProfile = false, pendingOrQuarantined = false)
+        state = ProfileState.admitted(ProfileMode.SPECTATOR)
         val viewer = player(player.uniqueId, GameMode.SPECTATOR)
         val open = click.copy(operation = Operation.OPEN)
         val access = access { _, _ -> error("No Creative permission lookup expected") }
@@ -103,7 +103,7 @@ internal class TransferAccessTest {
         assertEquals(Decision.ALLOW, access.decideAndReportFailure(viewer, open))
         assertEquals(Decision.DENY, access.decideAndReportFailure(viewer, click))
         assertEquals(Decision.DENY, access.decideAndReportFailure(player(), open, viewer))
-        state = state.copy(pendingOrQuarantined = true)
+        state = ProfileState.Unavailable(state.activeMode)
         assertEquals(Decision.DENY, access.decideAndReportFailure(viewer, open))
     }
 

@@ -136,7 +136,7 @@ internal class ProfileTemporaryItems(
     ) {
         val state = profiles.state(player.uniqueId)
         try {
-            retain(player, state.activeMode.takeIf { state.usableProfile }, view)
+            retain(player, state.playableMode, view)
         } catch (_: SettlementFailure) {
             // Close and quit cannot be cancelled. Failed retention must not start a restore.
             return
@@ -245,7 +245,7 @@ internal class ProfileTemporaryItems(
         }
 
         val state = profiles.state(player.uniqueId)
-        val owner = state.activeMode?.takeIf { state.usableProfile } ?: return
+        val owner = state.playableMode ?: return
         try {
             val items = store.readQueue(player, owner)
             if (items.isNotEmpty()) {

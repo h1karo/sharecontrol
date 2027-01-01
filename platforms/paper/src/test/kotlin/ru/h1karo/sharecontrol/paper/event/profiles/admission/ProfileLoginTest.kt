@@ -33,7 +33,7 @@ internal class ProfileLoginTest {
                     fun deny(event: PlayerJoinEvent) {
                         assertEquals(fixture.player, event.player)
                         assertTrue(fixture.state().pendingOrQuarantined)
-                        assertFalse(fixture.state().usableProfile)
+                        assertFalse(fixture.state().ready)
                         fixture.denied += PlayerMode.CREATIVE
                     }
                 },
@@ -41,7 +41,7 @@ internal class ProfileLoginTest {
             fixture.rejoin()
 
             assertEquals(GameMode.SURVIVAL, fixture.mode)
-            assertTrue(fixture.state().usableProfile)
+            assertTrue(fixture.state().ready)
             assertEquals(0, fixture.experience)
             val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
             assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
@@ -217,7 +217,7 @@ internal class ProfileLoginTest {
             initialWorld = "restricted",
         ).runCase { fixture ->
             assertEquals(GameMode.SURVIVAL, fixture.mode)
-            assertTrue(fixture.state().usableProfile)
+            assertTrue(fixture.state().ready)
             assertTrue(fixture.kicks.isEmpty())
             val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
             assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
@@ -340,7 +340,7 @@ internal class ProfileLoginTest {
             fixture.rejoin()
 
             assertEquals(
-                ProfileState(PlayerMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.SURVIVAL),
                 fixture.state(),
             )
             assertEquals(INITIAL_LEVEL, fixture.level)
@@ -368,7 +368,7 @@ internal class ProfileLoginTest {
             fixture.rejoin()
 
             assertEquals(
-                ProfileState(PlayerMode.ADVENTURE, usableProfile = true, pendingOrQuarantined = false),
+                ProfileState.admitted(PlayerMode.ADVENTURE),
                 fixture.state(),
             )
             assertEquals(saved, fixture.records.saved)

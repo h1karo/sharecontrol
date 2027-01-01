@@ -22,48 +22,86 @@ object ProfileRules {
         return ProfileRecord(mode, 0, inactive)
     }
 
-    /** Returns the target snapshot before the adapter validates its item data. */
-    fun target(
+    /** The lookup binds the snapshot to the mode and record whose bytes the adapter validates. */
+    fun findTarget(
         record: ProfileRecord,
         requested: ProfileMode,
         slots: Int,
-    ): InventorySnapshot? {
-        if (requested == ProfileMode.SPECTATOR) {
-            return InventorySnapshot.empty(slots)
-        }
+    ): Target? = Target.find(record, requested, slots)
 
-        return record.inactive[requested]
+    class Target private constructor(
+        internal val record: ProfileRecord,
+        internal val mode: ProfileMode,
+        val snapshot: InventorySnapshot,
+    ) {
+        companion object {
+            internal fun find(
+                record: ProfileRecord,
+                requested: ProfileMode,
+                slots: Int,
+            ): Target? {
+                val snapshot =
+                    if (requested == ProfileMode.SPECTATOR) {
+                        InventorySnapshot.empty(slots)
+                    } else {
+                        record.inactive[requested] ?: return null
+                    }
+                return Target(record, requested, snapshot)
+            }
+        }
+    }
+
+    sealed interface Preparation {
+        data class Prepared(
+            val record: ProfileRecord,
+        ) : Preparation
+
+        data object Blocked : Preparation
+
+        data object TargetChanged : Preparation
+
+        data object Exhausted : Preparation
     }
 
     fun prepare(
         record: ProfileRecord,
-        requested: ProfileMode,
+        target: Target,
         source: InventorySnapshot,
-        targetSnapshot: InventorySnapshot,
-    ): ProfileRecord? {
-        val blocked = record.transition != null || record.quarantine != null || record.activeMode == requested
-        val targetChanged = targetSnapshot != target(record, requested, source.slots.size)
+    ): Preparation {
+        val blocked = record.transition != null || record.quarantine != null || record.activeMode == target.mode
+        val changed = target.record !== record || target.snapshot.slots.size != source.slots.size
         val generation = record.nextGeneration()
-        if (blocked || targetChanged || generation == null) {
-            return null
+        return when {
+            blocked -> Preparation.Blocked
+            changed -> Preparation.TargetChanged
+            generation == null -> Preparation.Exhausted
+            else -> prepared(target, source, generation)
         }
+    }
 
+    private fun prepared(
+        target: Target,
+        source: InventorySnapshot,
+        generation: Long,
+    ): Preparation.Prepared {
+        val record = target.record
         val transition =
             ProfileTransition(
                 generation = generation,
                 source = record.activeMode,
-                target = requested,
+                target = target.mode,
                 phase = ProfileTransition.Phase.PREPARED,
                 sourceSnapshot = source,
-                targetSnapshot = targetSnapshot,
+                targetSnapshot = target.snapshot,
             )
-        return record.copy(transition = transition)
+        return Preparation.Prepared(record.copy(transition = transition))
     }
 
-    fun complete(
-        record: ProfileRecord,
-        transition: ProfileTransition,
-    ): ProfileRecord {
+    /** Only the confirmed APPLIED checkpoint can supply the next active generation. */
+    fun complete(record: ProfileRecord): ProfileRecord {
+        val transition = requireNotNull(record.transition)
+        require(transition.phase == ProfileTransition.Phase.APPLIED && record.isValid())
+
         val inactive = record.inactive - transition.target
         val withSource =
             if (transition.source == ProfileMode.SPECTATOR) {

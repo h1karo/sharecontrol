@@ -16,8 +16,8 @@ import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 
 internal class TransferTest {
-    private val creative = ProfileState(ProfileMode.CREATIVE, usableProfile = true, pendingOrQuarantined = false)
-    private val survival = creative.copy(activeMode = ProfileMode.SURVIVAL)
+    private val creative = ProfileState.admitted(ProfileMode.CREATIVE)
+    private val survival = ProfileState.admitted(ProfileMode.SURVIVAL)
     private val grants = TransferGrant.entries.associateWith { ActionAccessResult.Allowed }
     private val chest =
         TransferRequest(
@@ -77,18 +77,19 @@ internal class TransferTest {
         val unknown = chest.transfer.copy(operation = Operation.UNKNOWN)
         assertEquals(Decision.DENY, allowed.copy(transfer = unknown).decide())
         for (profile in listOf(creative, survival)) {
-            val pending = profile.copy(pendingOrQuarantined = true)
+            val pending = ProfileState.Unavailable(profile.activeMode)
             assertEquals(Decision.DENY, allowed.copy(profile = pending).decide())
-            assertEquals(Decision.DENY, allowed.copy(profile = profile.copy(usableProfile = false)).decide())
         }
+
+        assertEquals(Decision.DENY, allowed.copy(profile = ProfileState.Unavailable(null)).decide())
     }
 
     @Test
     fun onlyASettledSpectatorCanViewStorageAndCannotMoveItems() {
-        val spectator = ProfileState(ProfileMode.SPECTATOR, usableProfile = false, pendingOrQuarantined = false)
+        val spectator = ProfileState.admitted(ProfileMode.SPECTATOR)
         val view = chest.copy(profile = spectator, transfer = chest.transfer.copy(operation = Operation.OPEN))
         assertEquals(Decision.ALLOW, view.decide())
-        val blocked = spectator.copy(pendingOrQuarantined = true)
+        val blocked = ProfileState.Unavailable(spectator.activeMode)
         assertEquals(Decision.DENY, view.copy(profile = blocked).decide())
         assertEquals(Decision.DENY, chest.copy(profile = spectator, permissions = grants).decide())
     }

@@ -50,43 +50,50 @@ internal class LiveProfile(
     }
 
     /** Deserialize the entire snapshot before any slot changes. */
-    fun decode(snapshot: InventorySnapshot): Array<ItemStack?> {
+    fun decode(snapshot: InventorySnapshot): Decoded {
         require(snapshot.slots.size == size) { "Profile size does not match the player inventory" }
-        return snapshot.slots
-            .map { item ->
-                item?.let {
-                    val decoded = ItemStack.deserializeBytes(it.bytes())
-                    require(!decoded.isEmpty) { "Occupied profile slot decoded to an empty item" }
-                    decoded
-                }
-            }.toTypedArray()
+        return Decoded.decode(snapshot)
     }
 
-    fun matches(
-        snapshot: InventorySnapshot,
-        items: Array<ItemStack?>,
-    ): Boolean {
-        if (!matchesExperience(snapshot) || player.inventory.heldItemSlot != snapshot.selectedSlot) {
-            return false
+    class Decoded private constructor(
+        private val snapshot: InventorySnapshot,
+        private val items: List<ItemStack?>,
+    ) {
+        fun matches(player: Player): Boolean {
+            if (!matchesExperience(player) || player.inventory.heldItemSlot != snapshot.selectedSlot) {
+                return false
+            }
+
+            return player.inventory.contents.map { it.present() } == items
         }
 
-        return player.inventory.contents.map { it.present() } == items.asList()
-    }
+        private fun matchesExperience(player: Player): Boolean {
+            val sameLevel = player.level == snapshot.level && player.exp == snapshot.progress
+            return sameLevel && player.totalExperience == snapshot.totalExperience
+        }
 
-    private fun matchesExperience(snapshot: InventorySnapshot): Boolean {
-        val sameLevel = player.level == snapshot.level && player.exp == snapshot.progress
-        return sameLevel && player.totalExperience == snapshot.totalExperience
-    }
+        fun applyTo(player: Player) {
+            // A setter or a later listener can mutate the stacks it receives.
+            player.inventory.contents = Array(items.size) { items[it]?.clone() }
+            player.inventory.heldItemSlot = snapshot.selectedSlot
+            player.level = snapshot.level
+            player.exp = snapshot.progress
+            player.totalExperience = snapshot.totalExperience
+        }
 
-    fun apply(
-        snapshot: InventorySnapshot,
-        items: Array<ItemStack?>,
-    ) {
-        player.inventory.contents = items
-        player.inventory.heldItemSlot = snapshot.selectedSlot
-        player.level = snapshot.level
-        player.exp = snapshot.progress
-        player.totalExperience = snapshot.totalExperience
+        companion object {
+            fun decode(snapshot: InventorySnapshot): Decoded {
+                val items =
+                    snapshot.slots.map { item ->
+                        item?.let {
+                            val decoded = ItemStack.deserializeBytes(it.bytes())
+                            require(!decoded.isEmpty) { "Occupied profile slot decoded to an empty item" }
+                            decoded
+                        }
+                    }
+                return Decoded(snapshot, items)
+            }
+        }
     }
 
     fun clearEffects() {
@@ -94,6 +101,6 @@ internal class LiveProfile(
             player.removePotionEffect(effect.type)
         }
     }
-
-    private fun ItemStack?.present(): ItemStack? = this?.takeUnless { it.isEmpty }
 }
+
+private fun ItemStack?.present(): ItemStack? = this?.takeUnless { it.isEmpty }

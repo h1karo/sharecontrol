@@ -108,7 +108,7 @@ internal class BlockProfileActionGuardTest {
 
     @Test
     fun restoresTheVetoOnPlacementInARestrictedCreativeWorld() {
-        val state = ProfileState(ProfileMode.CREATIVE, usableProfile = true, pendingOrQuarantined = false)
+        val state = ProfileState.admitted(ProfileMode.CREATIVE)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val listener = placementListener(actions)
         val block = proxy(Block::class.java)
@@ -128,7 +128,7 @@ internal class BlockProfileActionGuardTest {
 
     @Test
     fun restoresTheVetoOnBreakingDuringAProfileTransition() {
-        val state = ProfileState(ProfileMode.SURVIVAL, usableProfile = false, pendingOrQuarantined = true)
+        val state = ProfileState.Unavailable(ProfileMode.SURVIVAL)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val listener = miningListener(actions)
         val event = BlockBreakEvent(proxy(Block::class.java), player(GameMode.SURVIVAL))
@@ -138,7 +138,7 @@ internal class BlockProfileActionGuardTest {
 
     @Test
     fun keepsPreparedCompositePlacementVetoedAfterALateHighestListenerReopensIt() {
-        val state = ProfileState(ProfileMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = true)
+        val state = ProfileState.Unavailable(ProfileMode.SURVIVAL)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val listener = placementListener(actions)
         val event = compositePlace(player(GameMode.SURVIVAL))
@@ -148,7 +148,7 @@ internal class BlockProfileActionGuardTest {
 
     @Test
     fun keepsAnInitiallyCancelledQuarantinedCompositePlacementVetoedAfterReopen() {
-        val state = ProfileState(null, usableProfile = false, pendingOrQuarantined = true)
+        val state = ProfileState.Unavailable(null)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val listener = placementListener(actions)
         val event = compositePlace(player(GameMode.SURVIVAL))
@@ -158,7 +158,7 @@ internal class BlockProfileActionGuardTest {
 
     @Test
     fun keepsAQuarantinedBedBreakVetoedAfterALateHighestListenerReopensIt() {
-        val state = ProfileState(null, usableProfile = false, pendingOrQuarantined = true)
+        val state = ProfileState.Unavailable(null)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val listener = miningListener(actions)
         val bed = proxy(Block::class.java) { if (it == "getType") Material.WHITE_BED else error(it) }
@@ -169,7 +169,7 @@ internal class BlockProfileActionGuardTest {
 
     @Test
     fun allowsOrdinaryBreakForAReadySurvivalProfile() {
-        val state = ProfileState(ProfileMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false)
+        val state = ProfileState.admitted(ProfileMode.SURVIVAL)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val readableMarks =
             proxy(BlockMarks::class.java) { method ->
@@ -207,7 +207,7 @@ internal class BlockProfileActionGuardTest {
         clicked: Block?,
         originalMaterial: Material = material,
     ) {
-        val state = ProfileState(ProfileMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false)
+        val state = ProfileState.admitted(ProfileMode.SURVIVAL)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val inventoryUses = ProfileInventoryUses()
         val itemUses = PlacementItemUses(NoRefunds, actions, inventoryUses, ItemChecks(material))

@@ -31,14 +31,14 @@ internal class ProductionTest {
     fun pendingAndQuarantinedActorsNeverReachPermissionLookup() {
         val world = WorldId(UUID(0, 1))
         val actor = Producer(PlayerMode.SURVIVAL, world)
-        val ready = ProfileState(PlayerMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false)
+        val ready = ProfileState.admitted(PlayerMode.SURVIVAL)
         assertTrue(actor.ready(ready, admitsCreative = false))
-        assertFalse(actor.ready(ready.copy(pendingOrQuarantined = true), admitsCreative = true))
-        assertFalse(actor.ready(ready.copy(usableProfile = false), admitsCreative = true))
-        assertFalse(actor.ready(ready.copy(activeMode = PlayerMode.CREATIVE), admitsCreative = true))
+        assertFalse(actor.ready(ProfileState.Unavailable(ready.activeMode), admitsCreative = true))
+        assertFalse(actor.ready(ProfileState.Unavailable(null), admitsCreative = true))
+        assertFalse(actor.ready(ProfileState.admitted(PlayerMode.CREATIVE), admitsCreative = true))
 
         val builder = Producer(PlayerMode.CREATIVE, world)
-        val creative = ready.copy(activeMode = PlayerMode.CREATIVE)
+        val creative = ProfileState.admitted(PlayerMode.CREATIVE)
         assertFalse(builder.ready(creative, admitsCreative = false))
         assertTrue(builder.ready(creative, admitsCreative = true))
     }

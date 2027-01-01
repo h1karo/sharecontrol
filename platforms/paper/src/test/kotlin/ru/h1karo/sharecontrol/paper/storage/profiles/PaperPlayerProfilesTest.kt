@@ -454,7 +454,10 @@ internal class PaperPlayerProfilesTest {
     fun rejectsAStalePhaseEvenWhenTheGenerationMatches() {
         val fixture = ProfileFixture()
         val empty = InventorySnapshot.empty(43)
-        val prepared = checkNotNull(ProfileRules.prepare(fixture.record, ProfileMode.CREATIVE, empty, empty))
+        val target = checkNotNull(ProfileRules.findTarget(fixture.record, ProfileMode.CREATIVE, empty.slots.size))
+        val decision = ProfileRules.prepare(fixture.record, target, empty)
+        check(decision is ProfileRules.Preparation.Prepared)
+        val prepared = decision.record
         fixture.store.write(fixture.playerId, prepared)
 
         val original = Files.readAllBytes(fixture.playerFile)

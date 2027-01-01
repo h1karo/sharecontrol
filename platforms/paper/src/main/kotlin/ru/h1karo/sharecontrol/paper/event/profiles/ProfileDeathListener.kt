@@ -60,7 +60,7 @@ internal class ProfileDeathListener
                 }
 
                 try {
-                    temporaryItems.retain(player, state.activeMode.takeIf { state.usableProfile })
+                    temporaryItems.retain(player, state.playableMode)
                 } catch (_: ProfileTemporaryItems.SettlementFailure) {
                     if (!alreadyProtected) {
                         player.clearProtectedProfileDeath()
