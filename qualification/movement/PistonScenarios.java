@@ -150,9 +150,23 @@ final class PistonScenarios implements Listener {
     }
 
     private void beginFailures() {
+        checkReplayAfterReload();
+        fixture.nearby(132);
+        byte[] unknown = powerRejectedChains();
+        powerTorchLanes();
+        fixture.later(8, () -> {
+            checkRejectedChains(unknown);
+            checkTorchOutcomes();
+            noPull();
+        });
+    }
+
+    private void checkReplayAfterReload() {
         fixture.check(fixture.journalCount(130)==0 && fixture.marked(fixture.lane(133,130),"stone") && fixture.empty(fixture.lane(134,130)),
             "already applied batch replays once after chunk reload");
-        fixture.nearby(132);
+    }
+
+    private byte[] powerRejectedChains() {
         // A later listener cancels the real event after ShareControl has planned it.
         fixture.piston(132,132,true); fixture.chain(132,132); fixture.power(132,132,true);
         fixture.piston(132,133,true); fixture.chain(132,133);
@@ -160,6 +174,10 @@ final class PistonScenarios implements Listener {
         fixture.power(132,133,true);
         fixture.piston(142,134,true); // Crosses x=143 to x=144.
         fixture.lane(143,134).setType(Material.STONE,false); fixture.mark(fixture.lane(143,134)); fixture.power(142,134,true);
+        return unknown;
+    }
+
+    private void powerTorchLanes() {
         fixture.piston(132,135,true); fixture.lane(133,135).setType(Material.STONE,false);
         fixture.at(134,199,135).setType(Material.STONE,false); fixture.lane(134,135).setType(Material.TORCH,false);
         fixture.power(132,135,true);
@@ -169,33 +187,37 @@ final class PistonScenarios implements Listener {
         fixture.piston(132,136,true); fixture.lane(133,136).setType(Material.STONE,false);
         fixture.at(134,199,136).setType(Material.STONE,false); fixture.lane(134,136).setType(Material.TORCH,false);
         fixture.mark(fixture.lane(133,136)); fixture.mark(fixture.lane(134,136)); fixture.power(132,136,true);
-        fixture.later(8, () -> {
-            fixture.check(extendsSeen.getOrDefault(132,0)>0 && fixture.lane(133,132).getType()==Material.STONE &&
-                fixture.marked(fixture.lane(133,132),"stone") && fixture.lane(134,132).getType()==Material.GLASS,"cancelled chain intact");
-            fixture.check(extendsSeen.getOrDefault(133,0)>0 && fixture.lane(133,133).getType()==Material.STONE &&
-                Arrays.equals(fixture.bytes(fixture.lane(133,133)),unknown) && fixture.lane(134,133).getType()==Material.GLASS,
-                "unknown record blocks whole chain");
-            fixture.check(extendsSeen.getOrDefault(134,0)>0 && fixture.lane(143,134).getType()==Material.STONE &&
-                fixture.marked(fixture.lane(143,134),"stone") && fixture.lane(144,134).getType()==Material.AIR && fixture.empty(fixture.lane(144,134)),
-                "cross chunk chain rejected intact");
-            fixture.check(fixture.lane(134,135).getType()==Material.STONE && fixture.empty(fixture.lane(134,135)) &&
-                fixture.empty(fixture.lane(133,135)),"ordinary break-only torch and unmarked push");
-            fixture.check(fixture.lane(133,129).getType()==Material.STONE && fixture.marked(fixture.lane(133,129),"stone") &&
-                fixture.lane(134,129).getType()==Material.TORCH && fixture.empty(fixture.lane(134,129)) &&
-                torchSpawns.getOrDefault(129,0)==0 && torchXp.getOrDefault(129,0)==0,
-                "ordinary torch cannot pay before marked transfer");
-            fixture.check(fixture.lane(133,136).getType()==Material.STONE && fixture.marked(fixture.lane(133,136),"stone") &&
-                fixture.lane(134,136).getType()==Material.TORCH && fixture.marked(fixture.lane(134,136),"torch"),
-                "marked break-only torch blocks chain");
-            Location torchArea=new Location(fixture.world,134.5,200.5,135.5);
-            int live=fixture.itemCount(torchArea,4,Material.TORCH), xp=fixture.xpCount(torchArea,4);
-            fixture.check(torchSpawns.getOrDefault(135,0)==1 && torchSpawns.getOrDefault(136,0)==0 &&
-                torchXp.getOrDefault(135,0)==0 && torchXp.getOrDefault(136,0)==0 && live==1 && xp==0,
-                "ordinary break-only torch drops once and vetoed torch adds no items or XP live=" + live +
-                " xp=" + xp + " spawned=" + torchSpawns);
-            noPull();
-        });
     }
+
+    private void checkRejectedChains(byte[] unknown) {
+        fixture.check(extendsSeen.getOrDefault(132,0)>0 && fixture.lane(133,132).getType()==Material.STONE &&
+            fixture.marked(fixture.lane(133,132),"stone") && fixture.lane(134,132).getType()==Material.GLASS,"cancelled chain intact");
+        fixture.check(extendsSeen.getOrDefault(133,0)>0 && fixture.lane(133,133).getType()==Material.STONE &&
+            Arrays.equals(fixture.bytes(fixture.lane(133,133)),unknown) && fixture.lane(134,133).getType()==Material.GLASS,
+            "unknown record blocks whole chain");
+        fixture.check(extendsSeen.getOrDefault(134,0)>0 && fixture.lane(143,134).getType()==Material.STONE &&
+            fixture.marked(fixture.lane(143,134),"stone") && fixture.lane(144,134).getType()==Material.AIR && fixture.empty(fixture.lane(144,134)),
+            "cross chunk chain rejected intact");
+    }
+
+    private void checkTorchOutcomes() {
+        fixture.check(fixture.lane(134,135).getType()==Material.STONE && fixture.empty(fixture.lane(134,135)) &&
+            fixture.empty(fixture.lane(133,135)),"ordinary break-only torch and unmarked push");
+        fixture.check(fixture.lane(133,129).getType()==Material.STONE && fixture.marked(fixture.lane(133,129),"stone") &&
+            fixture.lane(134,129).getType()==Material.TORCH && fixture.empty(fixture.lane(134,129)) &&
+            torchSpawns.getOrDefault(129,0)==0 && torchXp.getOrDefault(129,0)==0,
+            "ordinary torch cannot pay before marked transfer");
+        fixture.check(fixture.lane(133,136).getType()==Material.STONE && fixture.marked(fixture.lane(133,136),"stone") &&
+            fixture.lane(134,136).getType()==Material.TORCH && fixture.marked(fixture.lane(134,136),"torch"),
+            "marked break-only torch blocks chain");
+        Location torchArea=new Location(fixture.world,134.5,200.5,135.5);
+        int live=fixture.itemCount(torchArea,4,Material.TORCH), xp=fixture.xpCount(torchArea,4);
+        fixture.check(torchSpawns.getOrDefault(135,0)==1 && torchSpawns.getOrDefault(136,0)==0 &&
+            torchXp.getOrDefault(135,0)==0 && torchXp.getOrDefault(136,0)==0 && live==1 && xp==0,
+            "ordinary break-only torch drops once and vetoed torch adds no items or XP live=" + live +
+            " xp=" + xp + " spawned=" + torchSpawns);
+    }
+
     private void noPull() {
         fixture.piston(132,137,true); fixture.power(132,137,true);
         fixture.piston(132,138,true); fixture.power(132,138,true);
