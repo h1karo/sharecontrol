@@ -10,7 +10,9 @@ sha256sum "$CANDIDATE"
 mkdir classes server
 prepare_server server
 classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar:$(paper_libraries /paper-dist)"
-javac -proc:none -cp "$classpath" -d classes "$src/../BlockMarkFixture.java" "$src/BedProbe.java"
+javac -proc:none -cp "$classpath" -d classes "$src/../BlockMarkFixture.java" "$src/BedProbe.java" \
+    "$src/BedFixture.java" "$src/SyntheticPlacement.java" "$src/NativeBedUse.java" \
+    "$src/NativePlacement.java" "$src/BedBreaks.java" "$src/OfflineSettlement.java"
 printf 'name: BedProbe\nversion: 1.0\nmain: qualification.BedProbe\napi-version: "26.3"\ndepend: [ShareControl]\n' > classes/plugin.yml
 jar cf server/plugins/probe.jar -C classes .
 mkdir server/plugins/ShareControl
