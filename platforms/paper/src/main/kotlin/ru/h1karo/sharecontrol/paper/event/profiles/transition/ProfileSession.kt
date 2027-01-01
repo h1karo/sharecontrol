@@ -220,7 +220,7 @@ internal class ProfileSession(
     fun restrict(markerSaved: Boolean) {
         status = Status.Blocked
         player.clearActiveItem()
-        if (markerSaved && actualMode != ProfileMode.SPECTATOR) {
+        if (markerSaved && !detached && actualMode != ProfileMode.SPECTATOR) {
             requestSpectator()
         }
     }

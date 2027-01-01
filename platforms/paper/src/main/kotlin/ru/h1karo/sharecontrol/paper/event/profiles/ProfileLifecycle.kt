@@ -9,6 +9,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileItemGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileWorldGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.AdmissionContinuations
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeRequests
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileModeListener
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryItemListener
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryItemRecovery
@@ -19,7 +20,8 @@ internal class ProfileLifecycle
     @Inject
     @Suppress("LongParameterList")
     constructor(
-        plugin: JavaPlugin,
+        private val plugin: JavaPlugin,
+        private val requests: ModeRequests,
         private val continuations: AdmissionContinuations,
         mode: ProfileModeListener,
         death: ProfileDeathListener,
@@ -39,6 +41,10 @@ internal class ProfileLifecycle
         }
 
         private fun detach() {
+            if (!plugin.isEnabled) {
+                requests.cancelLoginsOnDisable()
+            }
+
             continuations.detach()
             recovery.detach()
         }

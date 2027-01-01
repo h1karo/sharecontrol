@@ -33,7 +33,7 @@ internal class ProfileModeListener
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         fun onModeChange(event: PlayerGameModeChangeEvent) {
             if (!event.isInitialModeAssignment()) {
-                decisions[event] = handleModeRequest(event)
+                decisions[event] = handleModeRequest(event) ?: return
             }
         }
 
@@ -60,8 +60,8 @@ internal class ProfileModeListener
         private fun handleReopened(event: PlayerGameModeChangeEvent): ModeRequests.Decision? =
             if (event.isCancelled) null else handleModeRequest(event)
 
-        private fun handleModeRequest(event: PlayerGameModeChangeEvent): ModeRequests.Decision {
-            val decision = requests.prepareModeChange(event)
+        private fun handleModeRequest(event: PlayerGameModeChangeEvent): ModeRequests.Decision? {
+            val decision = requests.prepareModeChange(event) ?: return null
             if (decision.outcome is TransitionOutcome.Refusal) {
                 event.isCancelled = true
                 admission.reportDenial(event.player, decision.outcome)

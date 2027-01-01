@@ -53,6 +53,7 @@ internal class ModePlayer(
     var inventoryReads = 0
         private set
     var activeItem = false
+    var onUseFinished: () -> Unit = {}
     var dead = false
     private val data by lazy { TestPersistentData().container() }
     val protectedDeath: Boolean
@@ -123,8 +124,15 @@ internal class ModePlayer(
             "setTotalExperience" -> experience = args.single() as Int
             "getActivePotionEffects" -> readEffects()
             "closeInventory" -> onClose()
-            "clearActiveItem" -> activeItem = false
+            "clearActiveItem" -> stopUsingItem()
             else -> error("Unexpected player call: $method")
+        }
+    }
+
+    private fun stopUsingItem() {
+        if (activeItem) {
+            activeItem = false
+            onUseFinished()
         }
     }
 
@@ -149,6 +157,8 @@ internal class ModePlayer(
 
         return !event.isCancelled
     }
+
+    fun enterOrdinaryWorld() = enterWorld(world("ordinary"))
 
     fun enterRestrictedWorld() = enterWorld(world("restricted"))
 
