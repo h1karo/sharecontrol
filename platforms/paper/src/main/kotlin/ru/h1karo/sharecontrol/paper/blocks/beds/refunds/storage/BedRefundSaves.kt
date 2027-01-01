@@ -6,7 +6,7 @@ package ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
 import org.bukkit.persistence.PersistentDataType
-import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerStorageDiagnostics
+import ru.h1karo.sharecontrol.paper.diagnostics.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import ru.h1karo.sharecontrol.paper.storage.saves.SavedPlayerEvidence
 import java.util.UUID
@@ -58,19 +58,9 @@ internal class BedRefundSaves(
             rollback: RuntimeException? = null,
             operation: String = "verify the primary player save",
         ) {
-            if (rollback == null) {
-                collect { diagnostics.report(operation, id, failure) }
-                return
+            collect {
+                diagnostics.report(operation, id, failure, rollback, recovery = "the inventory slot or receipt")
             }
-
-            val diagnostic =
-                if (rollback === failure) {
-                    failure
-                } else {
-                    IllegalStateException("Bed credit checkpoint failed", failure).apply { addSuppressed(rollback) }
-                }
-            val recovery = "$operation and restore the inventory slot or receipt"
-            collect { diagnostics.report(recovery, id, diagnostic) }
         }
     }
 
@@ -82,8 +72,9 @@ internal class BedRefundSaves(
         bytes: ByteArray,
     ) {
         val data = player.persistentDataContainer
-        data.remove(key)
         try {
+            data.remove(key)
+            check(!data.has(key)) { "Cannot remove completed bed debit" }
             player.saveData()
             val snapshot = files.readPrimary(player.uniqueId)
             if (snapshot.marker(key) != SavedPlayerEvidence.SavedMarker.Missing) {

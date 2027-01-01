@@ -8,6 +8,7 @@ import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
+import ru.h1karo.sharecontrol.paper.diagnostics.PlayerStorageDiagnostics
 import java.util.UUID
 import java.util.logging.Logger
 

@@ -3,6 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage
 
+import org.bukkit.NamespacedKey
 import org.bukkit.persistence.PersistentDataType
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -14,6 +15,7 @@ import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund.Conflict
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund.PublicationFailure
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundReceiptCodec
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundRecordCodec
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundStore.Credit
@@ -32,6 +34,54 @@ internal class BedRefundStoreTest {
             mode = PlayerMode.ADVENTURE,
             item = ItemData(byteArrayOf(1, 2, 3)),
         )
+
+    @Test
+    fun retriesUnconfirmedWorldPublicationWithoutRewritingMatchingProgress() {
+        val log = BedRefundLog(Logger.getAnonymousLogger())
+        for (fault in WriteFault.entries) {
+            val provider = InterruptedWrite(fault)
+            val store = BedRefundStore(provider.container(), log)
+            val failure = assertThrows(PublicationFailure::class.java) { store.write(refund) }
+            if (fault != WriteFault.SILENT) {
+                assertEquals(provider.failure, failure.cause)
+            }
+
+            val saved = if (fault == WriteFault.AFTER) listOf(refund) else emptyList()
+            assertEquals(saved, store.load())
+            store.write(refund)
+            assertEquals(listOf(refund), store.load())
+            assertEquals(1, provider.writes)
+        }
+    }
+
+    private enum class WriteFault { BEFORE, AFTER, SILENT }
+
+    private class InterruptedWrite(
+        private var fault: WriteFault?,
+    ) : TestPersistentData() {
+        val failure = IllegalStateException("interrupted rollback publication")
+        var writes = 0
+
+        override fun write(
+            key: NamespacedKey,
+            type: PersistentDataType<*, *>,
+            value: Any,
+        ) {
+            val current = fault
+            fault = null
+            when (current) {
+                WriteFault.BEFORE -> throw failure
+                WriteFault.SILENT -> return
+                else -> Unit
+            }
+
+            super.write(key, type, value)
+            writes++
+            if (current == WriteFault.AFTER) {
+                throw failure
+            }
+        }
+    }
 
     @Test
     fun encodesTheFixedFormatAndRejectsChangedRecordBytes() {

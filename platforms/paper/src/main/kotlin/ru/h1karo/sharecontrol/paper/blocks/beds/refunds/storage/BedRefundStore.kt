@@ -8,6 +8,7 @@ import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund.Conflict
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund.PublicationFailure
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundRecordCodec
 import java.util.UUID
 import java.util.logging.Level
@@ -31,24 +32,24 @@ internal class BedRefundStore(
                 }
             }
 
-    /** Persist this debt or accept the same record. A different or unreadable entry raises [Conflict]. */
-    @Throws(Conflict::class)
+    /** A write may take effect before throwing. A retry accepts only that same record. */
+    @Suppress("TooGenericExceptionCaught")
+    @Throws(Conflict::class, PublicationFailure::class)
     fun write(refund: PendingBedRefund) {
         val key = key(refund.id)
-        if (data.has(key)) {
-            try {
-                requireMatching(key, refund)
-            } catch (conflict: Conflict) {
-                report(key, conflict)
-                throw conflict
+        try {
+            if (!data.has(key)) {
+                data.set(key, PersistentDataType.BYTE_ARRAY, BedRefundRecordCodec.encode(refund))
+                check(data.has(key)) { "Bed rollback was not stored" }
             }
 
+            requireMatching(key, refund)
             reported.remove(key)
-            return
+        } catch (conflict: Conflict) {
+            throw conflict
+        } catch (failure: RuntimeException) {
+            throw PublicationFailure(failure)
         }
-
-        data.set(key, PersistentDataType.BYTE_ARRAY, BedRefundRecordCodec.encode(refund))
-        reported.remove(key)
     }
 
     fun hasRollback(id: UUID): Boolean = data.has(key(id))
@@ -96,6 +97,7 @@ internal class BedRefundStore(
         val key = key(refund.id)
         requireMatching(key, refund)
         data.remove(key)
+        check(!data.has(key)) { "Bed rollback removal was not confirmed" }
         reported.remove(key)
     }
 

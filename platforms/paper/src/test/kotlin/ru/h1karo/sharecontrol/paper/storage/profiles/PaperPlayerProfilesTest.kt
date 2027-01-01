@@ -24,6 +24,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
 import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves
+import ru.h1karo.sharecontrol.paper.diagnostics.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import ru.h1karo.sharecontrol.paper.testing.TestPersistentData
 import java.io.IOException

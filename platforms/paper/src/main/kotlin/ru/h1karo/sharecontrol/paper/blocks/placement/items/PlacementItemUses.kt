@@ -45,6 +45,8 @@ internal class PlacementItemUses(
         try {
             refund.enqueueIfConsumed(refunds)
             true
+        } catch (_: SaveBedRefund.PublicationFailure) {
+            false
         } catch (_: SaveBedRefund.Conflict) {
             false
         }
@@ -161,18 +163,19 @@ internal class PlacementItemUses(
         interactions.clear()
         itemUses.clear()
 
-        val entries = cancelled.iterator()
-        while (entries.hasNext()) {
-            val (refund, confirmRollback) = entries.next()
+        for ((refund, confirmRollback) in cancelled.toMap()) {
             val restored = confirmRollback()
-            if (restored) {
-                val settled = settleRollback(refund)
-                if (!settled) {
-                    continue
-                }
+            if (!restored) {
+                cancelled.keys.remove(refund)
+                continue
             }
 
-            entries.remove()
+            // Once confirmed, only publication remains. A later placement can reuse the position.
+            cancelled[refund] = { true }
+            val settled = settleRollback(refund)
+            if (settled) {
+                cancelled.keys.remove(refund)
+            }
         }
     }
 }

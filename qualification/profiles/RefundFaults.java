@@ -1,0 +1,415 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+package probe;
+
+import java.nio.file.*;
+import java.util.*;
+import org.bukkit.*;
+import org.bukkit.inventory.*;
+import org.bukkit.persistence.*;
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles;
+import org.bukkit.plugin.java.JavaPlugin;
+import ru.h1karo.sharecontrol.libs.adventure.nbt.*;
+import ru.h1karo.sharecontrol.core.context.PlayerMode;
+import ru.h1karo.sharecontrol.core.profiles.ProfileAccess;
+import ru.h1karo.sharecontrol.core.profiles.ProfileState;
+import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData;
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund;
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund;
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundQueue;
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
+
+final class RefundFaults extends ProfileActor {
+    private final JavaPlugin sc;
+    private boolean blocked, failedSave;
+    private enum Fault { BEFORE, AFTER, SILENT }
+    private Fault saveFault;
+    private Runnable beforeSave;
+    private boolean duringCredit;
+    private BedRefundQueue refunds;
+    private PlayerFiles files;
+
+    RefundFaults(JavaPlugin sc, java.util.logging.Logger log) {
+        super(new UUID(8, 166), PlayerMode.SURVIVAL, log);
+        this.sc = sc;
+    }
+
+    @Override void savePlayer() throws Exception {
+        if (beforeSave != null) {
+            var callback = beforeSave;
+            beforeSave = null;
+            callback.run();
+        }
+        if (saveFault != null && duringCredit == (count() > 0)) {
+            var fault = saveFault;
+            saveFault = null;
+            tick();
+            if (fault == Fault.SILENT) return;
+            if (fault == Fault.AFTER) save();
+            throw new IllegalStateException("interrupted save " + fault);
+        }
+        if (!failedSave) save();
+    }
+
+    void run(Path directory) throws Exception {
+        var level = Files.createTempDirectory(directory, "refund-faults-");
+        files = new PlayerFiles(() -> level);
+        prepare(Files.createDirectories(level.resolve("players/data")));
+        Arrays.setAll(slots, i -> ItemStack.of(Material.STONE, 64));
+        var world = emptyContainer();
+        refunds = queue(world);
+        checkRecoveryBoundaries(world);
+        checkPublicationFaults();
+        refunds.close();
+    }
+
+    private PendingBedRefund debt(int id) {
+        return new PendingBedRefund(new UUID(164,id),owner,id,PlayerMode.SURVIVAL,
+            new ItemData(ItemStack.of(Material.WHITE_BED).serializeAsBytes()));
+    }
+
+    private void checkRecoveryBoundaries(PersistentDataContainer world) throws Exception {
+        slots[7] = null;
+        check(Files.notExists(file), "first checkpoint has no primary");
+        var first = debt(7);
+        refunds.record(player, first);
+        refunds.enqueue(first);
+        refunds.enqueue(first);
+        tick();
+        check(paid(7) && count() == 1 && !world.has(key("rollback")), "one first-save credit despite repeated publication");
+        slots[7] = null;
+        save();
+        for (String part : List.of("BukkitValues", "debit_", "due_", "receipt_", "")) checkMalformed(part);
+        for (boolean conflict : List.of(false, true)) checkWorldProgress(conflict);
+        for (String marker : List.of("debit", "due", "receipt")) checkCleanup(marker);
+        for (Fault fault : Fault.values()) checkCompensation(fault);
+        checkNestedCredit();
+        checkEligibilityAfterSave(true);
+        checkEligibilityAfterSave(false);
+        checkFinalPublication(false);
+        checkFinalPublication(true);
+    }
+
+    private PersistentDataContainer emptyContainer() {
+        return ItemStack.of(Material.DIAMOND).getItemMeta().getPersistentDataContainer();
+    }
+
+    private BedRefundQueue queue(PersistentDataContainer world) {
+        ProfileAccess access = id -> blocked ? new ProfileState.Unavailable(mode) : ProfileState.admitted(mode);
+        var guard = new ProfileActionGuard(access, () -> ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot.Companion.recovery());
+        var recipients = new BedRefundQueue.Recipients(access, guard, id -> online && id.equals(owner) ? player : null);
+        return BedRefundQueue.Companion.load(sc, recipients, files, world);
+    }
+
+    private NamespacedKey key(String part) {
+        return new NamespacedKey(sc, "bed_refund_" + part + "_" + debt(7).getId());
+    }
+
+    private void checkMalformed(String part) throws Exception {
+        var world = emptyContainer();
+        var queue = queue(world);
+        var tag = CompoundBinaryTag.builder();
+        if (part.equals("BukkitValues")) tag.putString(part, "wrong type");
+        else tag.put("BukkitValues", CompoundBinaryTag.builder()
+            .putString("sharecontrol:bed_refund_" + part + debt(7).getId(), "wrong type").build());
+        BinaryTagIO.writer().write(tag.build(), file, BinaryTagIO.Compression.GZIP);
+        var before = Files.readAllBytes(file);
+        queue.record(player, debt(7));
+        queue.enqueue(debt(7));
+        queue.retry();
+        check(Arrays.equals(before, Files.readAllBytes(file)) && count() == 0 && world.has(key("rollback")),
+            "preserve malformed primary " + part);
+        queue.close();
+        data = emptyContainer();
+        save();
+    }
+
+    private void checkWorldProgress(boolean conflict) throws Exception {
+        var world = emptyContainer();
+        var queue = queue(interruptMarker(world, key("rollback"), Fault.AFTER));
+        queue.record(player, debt(7));
+        failedSave = true;
+        try {
+            queue.enqueue(debt(7));
+            throw new AssertionError("world interruption escaped publication");
+        } catch (SaveBedRefund.PublicationFailure failure) {
+            check(failure.getCause() != null && world.has(key("rollback")), "world write took effect before throw");
+        } finally {
+            failedSave = false;
+        }
+        save();
+        var bytes = world.get(key("rollback"), PersistentDataType.BYTE_ARRAY);
+        if (conflict) world.set(key("rollback"), PersistentDataType.BYTE_ARRAY, new byte[]{9, 8, 7});
+        blocked = true;
+        queue.recover(player);
+        blocked = false;
+        if (conflict) {
+            try {
+                queue.enqueue(debt(7));
+                throw new AssertionError("accepted different world evidence");
+            } catch (SaveBedRefund.Conflict expected) {
+                queue.retry();
+                check(count() == 0 && Arrays.equals(world.get(key("rollback"), PersistentDataType.BYTE_ARRAY),
+                    new byte[]{9, 8, 7}), "preserve world conflict after recovery");
+            }
+            world.set(key("rollback"), PersistentDataType.BYTE_ARRAY, bytes);
+            queue.recover(player);
+        }
+        queue.enqueue(debt(7));
+        queue.retry();
+        check(paid(7) && count() == 1 && world.isEmpty() && data.isEmpty(), "recover both publication records " + conflict);
+        queue.close();
+        slots[7] = null;
+        save();
+    }
+
+    private void checkCleanup(String marker) throws Exception {
+        var original = data;
+        var world = emptyContainer();
+        var queue = queue(world);
+        data = interruptRemoval(original, key(marker), marker.equals("receipt") ? Fault.SILENT : Fault.AFTER);
+        queue.record(player, debt(7));
+        queue.enqueue(debt(7));
+        data = original;
+        check(count() == 1 && data.has(key("receipt")), "confirmed before cleanup failure " + marker);
+        if (marker.equals("receipt")) {
+            var other = new byte[]{1, 1, 6};
+            data.set(key(marker), PersistentDataType.BYTE_ARRAY, other);
+            queue.retry();
+            check(Arrays.equals(other, data.get(key(marker), PersistentDataType.BYTE_ARRAY)), "preserve changed receipt");
+            data.set(key(marker), PersistentDataType.BYTE_ARRAY, new byte[]{1, 1, 7});
+        }
+        queue.recover(player);
+        queue.enqueue(debt(7));
+        queue.retry();
+        check(count() == 1 && paid(7) && data.isEmpty() && world.isEmpty(), "cleanup only after login " + marker);
+        queue.close();
+        slots[7] = null;
+        save();
+    }
+
+    private void checkCompensation(Fault fault) throws Exception {
+        var world = emptyContainer();
+        var queue = queue(world);
+        var original = data;
+        var receipt = key("receipt");
+        var once = new java.util.concurrent.atomic.AtomicBoolean();
+        data = (PersistentDataContainer) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[]{PersistentDataContainer.class}, (proxy, method, args) -> {
+                if (method.getName().equals("remove") && receipt.equals(args[0]) && once.compareAndSet(false, true)) {
+                    if (fault == Fault.SILENT) return null;
+                    if (fault == Fault.AFTER) method.invoke(original, args);
+                    throw new IllegalStateException("rollback removal " + fault);
+                }
+                return method.invoke(original, args);
+            });
+        queue.record(player, debt(7));
+        duringCredit = true;
+        saveFault = fault == Fault.SILENT ? Fault.SILENT : Fault.BEFORE;
+        var id = debt(7).getId().toString();
+        var warnings = new ArrayList<java.util.logging.LogRecord>();
+        var handler = new java.util.logging.Handler() {
+            public void publish(java.util.logging.LogRecord record) {
+                if (record.getMessage().contains(id)) warnings.add(record);
+            }
+            public void close() {}
+            public void flush() {}
+        };
+        sc.getLogger().addHandler(handler);
+        try {
+            queue.enqueue(debt(7));
+        } finally {
+            sc.getLogger().removeHandler(handler);
+        }
+        check(warnings.stream().noneMatch(w -> w.getMessage().contains("also failed")) &&
+            warnings.stream().anyMatch(w -> w.getMessage().contains("retry succeeded") && w.getThrown() != null),
+            "recovered rollback warning retains technical cause " + fault);
+        check(once.get() && !data.has(receipt) && count() == 0, "verified compensation " + fault);
+        data = original;
+        save();
+        queue.close();
+        data = emptyContainer();
+        load();
+        var reopened = queue(world);
+        reopened.recover(player);
+        reopened.retry();
+        check(count() == 1 && paid(7) && data.isEmpty(), "one payment after saved compensation " + fault);
+        reopened.close();
+        slots[7] = null;
+        save();
+    }
+
+    private void checkNestedCredit() throws Exception {
+        var queue = queue(emptyContainer());
+        var other = new PendingBedRefund(new UUID(164, 170), owner, 7, PlayerMode.SURVIVAL,
+            new ItemData(ItemStack.of(Material.DIAMOND).serializeAsBytes()));
+        slots[6] = slots[8] = null;
+        blocked = true;
+        for (var value : List.of(debt(7), other)) {
+            queue.record(player, value);
+            queue.enqueue(value);
+        }
+        blocked = false;
+        duringCredit = true;
+        saveFault = Fault.AFTER;
+        beforeSave = () -> blocked = true;
+        queue.retry();
+        check(count() == 0 && slots[7] == null, "rollback after first disk credit");
+        blocked = false;
+        beforeSave = () -> {
+            queue.retry();
+            check(slots[7] == null, "same recipient excluded during compensation save");
+            slots[7] = ItemStack.of(Material.GOLD_INGOT);
+        };
+        queue.retry();
+        check(paid(6) && ItemStack.of(Material.GOLD_INGOT).equals(slots[7]) &&
+            ItemStack.of(Material.DIAMOND).equals(slots[8]) && data.isEmpty(), "fresh slot and independent second credit");
+        queue.close();
+        slots[6] = slots[8] = ItemStack.of(Material.STONE, 64);
+        slots[7] = null;
+        save();
+    }
+
+    private void checkEligibilityAfterSave(boolean checkpoint) throws Exception {
+        var world = emptyContainer();
+        var queue = queue(world);
+        queue.record(player, debt(7));
+        duringCredit = !checkpoint;
+        saveFault = checkpoint ? Fault.SILENT : Fault.AFTER;
+        queue.enqueue(debt(7));
+        check(count() == 0, "credit not confirmed before eligibility change");
+        beforeSave = () -> mode = PlayerMode.ADVENTURE;
+        queue.retry();
+        queue.retry();
+        check(count() == 0 && data.has(key("debit")) && !data.has(key("receipt")),
+            "new profile receives nothing after " + (checkpoint ? "checkpoint" : "rollback save"));
+        mode = PlayerMode.SURVIVAL;
+        queue.retry();
+        queue.retry();
+        check(paid(7) && count() == 1 && data.isEmpty() && world.isEmpty(), "original profile remains eligible");
+        queue.close();
+        slots[7] = null;
+        save();
+    }
+
+    private void checkFinalPublication(boolean bothFail) throws Exception {
+        var world = emptyContainer();
+        var queue = queue(bothFail ? interruptMarker(world, key("rollback"), Fault.BEFORE) : world);
+        queue.record(player, debt(7));
+        save();
+        var original = data;
+        data = interruptMarker(original, key("due"), Fault.BEFORE);
+        queue.close();
+        try {
+            queue.enqueue(debt(7));
+            if (bothFail) throw new AssertionError("missing final publication failure");
+        } catch (SaveBedRefund.PublicationFailure failure) {
+            check(bothFail && failure.getCause() != null, "double failure reported at stop");
+        } finally {
+            data = original;
+        }
+        queue.retry();
+        check(world.has(key("rollback")) != bothFail && count() == 0 && data.has(key("debit")),
+            "closed queue retains evidence without delivery " + bothFail);
+        if (!bothFail) {
+            var recovered = queue(interruptRemoval(world, key("rollback"), Fault.AFTER));
+            recovered.recover(player);
+            check(paid(7) && world.isEmpty() && data.has(key("receipt")), "world removal before exception");
+            recovered.retry();
+            check(count() == 1 && data.isEmpty(), "finish world retirement without another credit");
+            recovered.close();
+        }
+        slots[7] = null;
+        data = emptyContainer();
+        save();
+    }
+
+    private void checkPublicationFaults() throws Exception {
+        int sequence = 100;
+        for (String step : List.of("debit", "due", "checkpoint", "receipt", "credit")) {
+            for (Fault fault : Fault.values()) {
+                var debt = new PendingBedRefund(new UUID(164, sequence++), owner, 7, PlayerMode.SURVIVAL, debt(7).getItem());
+                slots[7] = null;
+                save();
+                var original = data;
+                try {
+                    exerciseFault(debt, step, fault);
+                } finally {
+                    data = original;
+                    saveFault = null;
+                }
+                check(count() == 0, "no provisional credit " + step + " " + fault);
+                if (step.equals("credit")) verifyCreditCheckpoint(debt, fault);
+                if (step.equals("debit")) refunds.record(player, debt);
+                if (step.equals("debit") || step.equals("due") || step.equals("checkpoint")) refunds.enqueue(debt);
+                tick();
+                tick();
+                check(count() == 1 && paid(7) && data.getKeys().isEmpty(),
+                    "one matching credit after " + step + " " + fault);
+                slots[7] = ItemStack.of(Material.STONE, 64);
+                save();
+            }
+        }
+    }
+
+    private void verifyCreditCheckpoint(PendingBedRefund debt, Fault fault) throws Exception {
+        var tag = BinaryTagIO.reader().read(file, BinaryTagIO.Compression.GZIP);
+        var key = new NamespacedKey(sc, "bed_refund_receipt_" + debt.getId());
+        var values = tag.getCompound("BukkitValues");
+        if (fault == Fault.AFTER) {
+            check(ItemStack.deserializeBytes(tag.getByteArray("slot7")).equals(ItemStack.of(Material.WHITE_BED)) &&
+                Arrays.equals(values.getByteArray(key.toString()), new byte[]{1, 1, 7}),
+                "saved credit and receipt before exception");
+        } else {
+            check(tag.get("slot7") == null && values.get(key.toString()) == null, "missing credit and receipt " + fault);
+        }
+    }
+
+    private void exerciseFault(PendingBedRefund debt, String step, Fault fault) {
+        boolean checkpoint = step.equals("checkpoint");
+        if (checkpoint || step.equals("credit")) {
+            duringCredit = !checkpoint;
+            saveFault = fault;
+        } else {
+            data = interruptMarker(data, new NamespacedKey(sc, "bed_refund_" + step + "_" + debt.getId()), fault);
+        }
+        try {
+            refunds.record(player, debt);
+            if (step.equals("debit")) throw new AssertionError("unconfirmed debit accepted");
+            refunds.enqueue(debt);
+            if (step.equals("due") || (checkpoint && fault != Fault.SILENT))
+                throw new AssertionError("unconfirmed publication accepted");
+        } catch (SaveBedRefund.DebitFailure failure) {
+            check(step.equals("debit") && failure.getCause() != null, "typed debit failure " + fault);
+        } catch (SaveBedRefund.PublicationFailure failure) {
+            check((step.equals("due") || checkpoint) && failure.getCause() != null, "typed publication failure " + fault);
+        }
+    }
+
+    private PersistentDataContainer interruptMarker(PersistentDataContainer target, NamespacedKey key, Fault fault) {
+        return interrupt(target, key, fault, "set");
+    }
+
+    private PersistentDataContainer interruptRemoval(PersistentDataContainer target, NamespacedKey key, Fault fault) {
+        return interrupt(target, key, fault, "remove");
+    }
+
+    private PersistentDataContainer interrupt(PersistentDataContainer target, NamespacedKey key, Fault fault, String op) {
+        return (PersistentDataContainer) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[]{PersistentDataContainer.class}, (proxy, method, args) -> {
+                if (method.getName().equals(op) && key.equals(args[0])) {
+                    if (fault == Fault.SILENT) return null;
+                    if (fault == Fault.AFTER) method.invoke(target, args);
+                    throw new IllegalStateException("interrupted marker " + fault);
+                }
+                return method.invoke(target, args);
+            });
+    }
+
+    private boolean paid(int slot) {
+        return ItemStack.of(Material.WHITE_BED).equals(slots[slot]);
+    }
+
+    private void tick() { refunds.retry(); }
+    private long count() { return Arrays.stream(slots).filter(i -> i!=null && i.getType()==Material.WHITE_BED).mapToInt(ItemStack::getAmount).sum(); }
+}

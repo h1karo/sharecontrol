@@ -45,7 +45,7 @@ run_phase() {
     local phase=$1 log="../$1.log" actor_log=$2
     cmp plugins/ShareControl.jar "$CANDIDATE"
     sha256sum plugins/ShareControl.jar
-    start_server . "$log" 160s 5s -Xmx1G -Dterminal.jline=false -Dbed.phase="$phase" </dev/null
+    start_server . "$log" 160s 5s -Xmx1G -Dterminal.jline=false -Dbed.phase="$phase" -Dbed.rollback="${rollback:-}" </dev/null
     await_marker "$log" 'Done (' 115
     start_actor 31148 PlanEight 70s "$actor_log"
     finish_phase "$log"
@@ -69,3 +69,6 @@ placed=$(awk '/BED PASS offline commit / {print $NF}' ../credit.log)
 
 run_phase placed ../actor-placed.log
 grep -Fq "BED PASS restart no credit $placed" ../placed.log
+grep -Fq "BED PASS retained original named credit $rollback" ../placed.log
+grep -Fq "BED PASS native interrupted credit persisted=false " ../placed.log
+grep -Fq "BED PASS native interrupted credit persisted=true " ../placed.log

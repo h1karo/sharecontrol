@@ -21,8 +21,8 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
+import ru.h1karo.sharecontrol.paper.diagnostics.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
-import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore
 import java.util.IdentityHashMap
 

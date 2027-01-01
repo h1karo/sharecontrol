@@ -113,7 +113,8 @@ internal class BedPlacementRefund private constructor(
 
     /**
      * Publish at most one recorded debit. An attempt without a debit needs no credit.
-     * @throws SaveBedRefund.Conflict if the queue cannot accept this rollback yet.
+     * @throws SaveBedRefund.Conflict on conflicting evidence.
+     * @throws SaveBedRefund.PublicationFailure if the queue cannot confirm publication.
      */
     fun enqueueIfConsumed(refunds: SaveBedRefund) {
         val refund = debit ?: return

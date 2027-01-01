@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing
 
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
+import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
@@ -14,13 +15,14 @@ import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundDeli
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundEvidence
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundEvidence.Debit
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundLog
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundPlayerKeys
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves.Reads
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundStore
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundStore.Credit
 import ru.h1karo.sharecontrol.paper.context.playerMode
+import ru.h1karo.sharecontrol.paper.diagnostics.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
-import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import java.util.UUID
 import java.util.logging.Level
@@ -34,25 +36,74 @@ internal class BedRefundQueue private constructor(
     private val evidence: BedRefundEvidence,
     private val delivery: BedRefundDelivery,
 ) : SaveBedRefund {
-    // An offline rollback may follow the quit save. Never rewrite a disconnected player.
-    private val external = mutableMapOf<UUID, PendingBedRefund>()
-    private val pending = mutableMapOf<UUID, PendingBedRefund>()
-    private val delivering = mutableSetOf<UUID>()
-    private val checkpointRetries = mutableSetOf<UUID>()
-    private val reported = mutableSetOf<UUID>()
-    private val suspended = mutableSetOf<UUID>()
+    private val pending = mutableMapOf<UUID, Debt>()
+    private val activeRecipients = mutableSetOf<UUID>()
     private var closed = false
 
-    private fun verifySavedDebits(reads: Reads) {
-        val unverified = mutableListOf<PendingBedRefund>()
-        for (refund in external.values) {
-            val debit = evidence.inspectSavedDebit(reads, refund)
-            if (debit == Debit.UNVERIFIED) {
-                unverified += refund
+    private class Debt(
+        val refund: PendingBedRefund,
+        var origin: Origin,
+    ) {
+        enum class Origin { PUBLISHING, PLAYER, WORLD, RETIRED }
+
+        enum class Phase { READY, RETRY, SUSPENDED }
+
+        val credit = BedRefundDelivery.State()
+        var phase = Phase.READY
+        var retryCheckpoint = false
+        var confirmed: Result.Confirmed? = null
+        var busy = false
+        val external: Boolean get() = origin == Origin.WORLD
+
+        /** A failed publication may have left both a due marker and a world record. */
+        fun reconcileOrigin(store: BedRefundStore) {
+            if (confirmed != null || origin == Origin.PUBLISHING) {
+                return
+            }
+
+            val world = external || store.hasRollback(refund.id)
+            if (store.inspectCredit(refund, world) == Credit.CONFLICT) {
+                throw SaveBedRefund.Conflict()
+            }
+
+            if (world) {
+                origin = Origin.WORLD
             }
         }
 
-        unverified.forEach { defer(it) }
+        @Suppress("TooGenericExceptionCaught")
+        fun checkpoint(
+            evidence: BedRefundEvidence,
+            reads: Reads,
+            player: Player,
+            finalSettlement: Boolean,
+        ): Debit =
+            try {
+                evidence.checkpoint(reads, player, refund)
+            } catch (failure: RuntimeException) {
+                if (!finalSettlement) {
+                    throw failure
+                }
+
+                // Final settlement cannot leave another attempt with the reservation.
+                reads.recordFailure(refund.playerId, failure, operation = "checkpoint final bed rollback ${refund.id}")
+                Debit.UNVERIFIED
+            }
+
+        fun canAttempt(login: Boolean): Boolean {
+            val active = !busy && origin != Origin.PUBLISHING
+            return active && (login || phase != Phase.SUSPENDED)
+        }
+    }
+
+    private fun verifySavedDebits(reads: Reads) {
+        for (debt in pending.values.toList()) {
+            val saved = reads.readAndCollectFailure(debt.refund.playerId)
+            val debit = evidence.inspectSavedDebit(saved, debt.refund)
+            if (debit == Debit.UNVERIFIED) {
+                defer(debt)
+            }
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -70,52 +121,101 @@ internal class BedRefundQueue private constructor(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     override fun committed(refund: PendingBedRefund) {
-        val player = recipients.find(refund.playerId)
-        if (player != null && player.isConnected) {
-            evidence.clear(player, refund.id)
-        } else {
-            store.recordPlacementIfAbsent(refund)
+        try {
+            val player = recipients.find(refund.playerId)
+            if (player != null && player.isConnected) {
+                evidence.clear(player, refund)
+            } else {
+                store.recordPlacementIfAbsent(refund)
+            }
+        } catch (failure: RuntimeException) {
+            log.report(Level.WARNING, "Check committed bed ${refund.id} for ${refund.playerId}.", failure)
         }
     }
 
-    @Throws(SaveBedRefund.Conflict::class)
+    @Suppress("TooGenericExceptionCaught")
+    @Throws(SaveBedRefund.Conflict::class, SaveBedRefund.PublicationFailure::class)
     override fun enqueue(refund: PendingBedRefund) {
-        val existing = pending[refund.id]
-        if (existing == null) {
-            saves.withDeferredDiagnostics { reads -> publish(reads, refund) }
-        } else if (existing != refund) {
-            throw SaveBedRefund.Conflict()
+        saves.withDeferredDiagnostics { reads ->
+            try {
+                accept(reads, refund)
+            } catch (failure: RuntimeException) {
+                val action = if (closed) "publish final bed rollback" else "publish bed rollback"
+                reads.recordFailure(refund.playerId, failure, operation = "$action ${refund.id}")
+                when (failure) {
+                    is SaveBedRefund.Conflict, is SaveBedRefund.PublicationFailure -> throw failure
+                    else -> throw SaveBedRefund.PublicationFailure(failure)
+                }
+            }
+        }
+    }
+
+    private fun accept(
+        reads: Reads,
+        refund: PendingBedRefund,
+    ) {
+        val debt = Debt(refund, Debt.Origin.PUBLISHING)
+        val existing = pending.putIfAbsent(refund.id, debt)
+        if (existing != null) {
+            if (existing.refund != refund || existing.origin == Debt.Origin.PUBLISHING) {
+                throw SaveBedRefund.Conflict()
+            }
+
+            existing.reconcileOrigin(store)
+            return
+        }
+
+        try {
+            publish(reads, debt)
+        } finally {
+            if (debt.origin == Debt.Origin.PUBLISHING) {
+                pending.remove(refund.id)
+            }
+        }
+
+        if (refund.mode == null) {
+            log.report(Level.WARNING, "Bed refund ${refund.id} for ${refund.playerId} requires manual recovery.")
+        } else if (debt.origin == Debt.Origin.PLAYER) {
+            deliver(reads, debt)
         }
     }
 
     private fun publish(
         reads: Reads,
-        refund: PendingBedRefund,
+        debt: Debt,
     ) {
+        val refund = debt.refund
         val player = recipients.find(refund.playerId)
-        val online = player != null && player.isConnected
-        val debit = if (online) evidence.checkpoint(reads, player, refund) else Debit.UNVERIFIED
-        if (debit == Debit.UNVERIFIED) {
+        val world = store.hasRollback(refund.id)
+        if (world) {
             store.write(refund)
-            external[refund.id] = refund
-            if (online) {
-                checkpointRetries.add(refund.id)
-                defer(refund)
-            } else {
-                val saved = evidence.inspectSavedDebit(reads, refund)
-                if (saved == Debit.UNVERIFIED) {
-                    defer(refund)
-                }
-            }
         }
 
-        pending[refund.id] = refund
-        if (refund.mode == null) {
-            val message = "Bed refund ${refund.id} for ${refund.playerId} requires manual recovery."
-            log.report(Level.WARNING, message)
-        } else if (refund.id !in external) {
-            deliver(reads, refund)
+        if (player != null && player.isConnected) {
+            val debit = debt.checkpoint(evidence, reads, player, closed)
+            if (debit == Debit.VERIFIED) {
+                debt.origin = if (world) Debt.Origin.WORLD else Debt.Origin.PLAYER
+                return
+            }
+
+            debt.retryCheckpoint = true
+        }
+
+        val saved = reads.readAndCollectFailure(refund.playerId)
+        if (!world && delivery.alreadyPaid(saved, refund)) {
+            debt.origin = Debt.Origin.RETIRED
+            pending.remove(refund.id)
+        } else {
+            if (!world) {
+                store.write(refund)
+            }
+
+            debt.origin = Debt.Origin.WORLD
+            if (debt.retryCheckpoint || evidence.inspectSavedDebit(saved, refund) == Debit.UNVERIFIED) {
+                defer(debt)
+            }
         }
     }
 
@@ -124,27 +224,20 @@ internal class BedRefundQueue private constructor(
     }
 
     fun recover(player: Player) {
+        if (player.uniqueId in activeRecipients) {
+            return
+        }
+
         saves.withDeferredDiagnostics { reads ->
             evidence.reconcilePlacements(player, store)
-            for (refund in evidence.readPendingRollbacks(player)) {
-                pending.putIfAbsent(refund.id, refund)
+            val clearing = pending.values.filter { it.confirmed != null }.map { it.refund.id }
+            for (refund in evidence.readPendingRollbacks(player, clearing)) {
+                pending.putIfAbsent(refund.id, Debt(refund, Debt.Origin.PLAYER))
             }
 
-            for (refund in pending.values.filter { it.playerId == player.uniqueId }) {
-                checkpointRetries.remove(refund.id)
-                suspended.remove(refund.id)
-                reported.remove(refund.id)
-
-                // Check once even if the player cannot receive items or has no storage space.
-                if (refund.mode == null) {
-                    defer(refund)
-                    continue
-                }
-
-                val debit = evidence.inspectDebit(reads, player, refund, refund.id in external)
-                when (debit) {
-                    Debit.UNVERIFIED -> defer(refund)
-                    Debit.VERIFIED -> deliver(reads, refund)
+            for (debt in pending.values.toList()) {
+                if (debt.refund.playerId == player.uniqueId) {
+                    deliver(reads, debt, player)
                 }
             }
         }
@@ -152,8 +245,8 @@ internal class BedRefundQueue private constructor(
 
     fun retry() {
         saves.withDeferredDiagnostics { reads ->
-            for (refund in pending.values.toList()) {
-                deliver(reads, refund)
+            for (debt in pending.values.toList()) {
+                deliver(reads, debt)
             }
         }
     }
@@ -161,88 +254,136 @@ internal class BedRefundQueue private constructor(
     @Suppress("TooGenericExceptionCaught")
     private fun deliver(
         reads: Reads,
-        refund: PendingBedRefund,
+        debt: Debt,
+        joining: Player? = null,
     ) {
-        if (refund.id in suspended || refund.id in delivering) {
+        val refund = debt.refund
+        if (closed || pending[refund.id] !== debt || !debt.canAttempt(joining != null)) {
             return
         }
 
-        delivering.add(refund.id)
-        try {
-            Attempt(reads, refund).run()
-        } catch (conflict: SaveBedRefund.Conflict) {
-            val cause = conflict.cause
-            if (cause is Exception) {
-                reads.recordFailure(refund.playerId, cause, operation = "read bed rollback " + refund.id)
-            }
+        val acquired = activeRecipients.add(refund.playerId)
+        if (!acquired) {
+            return
+        }
 
-            defer(refund)
+        debt.busy = true
+        try {
+            val attempt = Attempt(reads, debt)
+            if (joining == null) {
+                attempt.run()
+            } else {
+                attempt.resume(joining)
+            }
         } catch (failure: RuntimeException) {
             reads.recordFailure(refund.playerId, failure, operation = "settle bed refund " + refund.id)
-            defer(refund)
+            defer(debt)
         } finally {
-            delivering.remove(refund.id)
+            debt.busy = false
+            activeRecipients.remove(refund.playerId)
         }
     }
 
     private inner class Attempt(
         private val reads: Reads,
-        private val refund: PendingBedRefund,
+        private val debt: Debt,
     ) {
-        fun run() {
-            val mode = refund.mode?.takeUnless { closed }
-            val player = recipients.findReady(refund.playerId, mode) ?: return
-            val retryCheckpoint = checkpointRetries.remove(refund.id)
-            if (retryCheckpoint) {
-                val debit = evidence.checkpoint(reads, player, refund)
-                if (debit == Debit.UNVERIFIED) {
-                    defer(refund)
-                    return
-                }
+        private val refund = debt.refund
+
+        fun resume(player: Player) {
+            debt.phase = Debt.Phase.READY
+            debt.retryCheckpoint = false
+            debt.reconcileOrigin(store)
+            if (debt.confirmed != null) {
+                run()
+                return
             }
 
-            val offline = refund.id in external
-            val permission = store.inspectCredit(refund, offline)
-            val result =
-                when (permission) {
-                    Credit.CONFLICT -> Result.DEFERRED
-                    Credit.ALLOWED -> delivery.attempt(reads, refund, player, offline)
-                }
+            val debit = evidence.inspectDebit(reads, player, refund, debt.external)
+            val ready = refund.mode != null && debit == Debit.VERIFIED
+            if (ready) {
+                run()
+            } else {
+                defer(debt)
+            }
+        }
 
-            when (result) {
-                Result.CONFIRMED -> retire(player, offline)
-                Result.DEFERRED -> defer(refund)
-                Result.FULL -> Unit
+        fun run() {
+            val player = recipients.findReady(refund.playerId, refund.mode) ?: return
+            val confirmed = debt.confirmed
+            if (confirmed != null) {
+                retire(player, confirmed)
+            } else {
+                credit(player)
+            }
+        }
+
+        private fun credit(player: Player) {
+            // Each recheck consumes one checkpoint or rollback. The next pass reads all evidence anew.
+            do {
+                val result = advance(player)
+                when (result) {
+                    is Result.Confirmed -> retire(player, result)
+                    Result.Deferred -> defer(debt)
+                    Result.Full, Result.Recheck -> Unit
+                }
+            } while (result == Result.Recheck && stillReady(player))
+        }
+
+        private fun stillReady(player: Player): Boolean {
+            if (closed) {
+                return false
+            }
+
+            return recipients.findReady(refund.playerId, refund.mode) === player
+        }
+
+        private fun advance(player: Player): Result {
+            if (debt.retryCheckpoint) {
+                val debit = evidence.checkpoint(reads, player, refund)
+                debt.retryCheckpoint = debit == Debit.UNVERIFIED
+                return if (debt.retryCheckpoint) Result.Deferred else Result.Recheck
+            }
+
+            val permission = store.inspectCredit(refund, debt.external)
+            return when (permission) {
+                Credit.CONFLICT -> Result.Deferred
+                Credit.ALLOWED -> delivery.attempt(reads, refund, player, debt.external, debt.credit)
             }
         }
 
         private fun retire(
             player: Player,
-            offline: Boolean,
+            confirmed: Result.Confirmed,
         ) {
-            if (offline) {
+            debt.confirmed = confirmed
+            if (debt.external && store.hasRollback(refund.id)) {
                 store.remove(refund)
-                external.remove(refund.id)
             }
 
+            delivery.complete(refund, player, confirmed)
             pending.remove(refund.id)
-            reported.remove(refund.id)
-            delivery.complete(refund.id, player)
         }
     }
 
-    private fun defer(refund: PendingBedRefund) {
-        val first = reported.add(refund.id)
-        if (first) {
-            val message = "Unverified bed refund ${refund.id} for ${refund.playerId}. Check world and player saves."
+    private fun defer(debt: Debt) {
+        val refund = debt.refund
+        if (debt.phase == Debt.Phase.READY) {
+            debt.phase = Debt.Phase.RETRY
+            val identity = "${refund.id} for ${refund.playerId}"
+            val message =
+                if (debt.confirmed == null) {
+                    "Unverified bed refund $identity. Check world and player saves."
+                } else {
+                    "Bed refund $identity was credited. Check remaining evidence before cleanup."
+                }
             log.report(Level.WARNING, message)
         } else {
-            // Permit one retry for a transient save error, then wait for the next login.
-            suspended.add(refund.id)
+            debt.phase = Debt.Phase.SUSPENDED
         }
     }
 
-    private class Recipients(
+    class Recipients(
         private val profiles: ProfileAccess,
         private val actions: ProfileActionGuard,
         private val findPlayer: (UUID) -> Player?,
@@ -273,16 +414,28 @@ internal class BedRefundQueue private constructor(
             findPlayer: (UUID) -> Player?,
         ): BedRefundQueue {
             val primary = requireNotNull(plugin.server.getWorld(NamespacedKey.minecraft("overworld")))
+            val recipients = Recipients(profiles, actions, findPlayer)
+            return load(plugin, recipients, files, primary.persistentDataContainer)
+        }
+
+        fun load(
+            plugin: JavaPlugin,
+            recipients: Recipients,
+            files: PlayerFiles,
+            worldData: PersistentDataContainer,
+        ): BedRefundQueue {
             val log = BedRefundLog(plugin.logger)
-            val store = BedRefundStore(primary.persistentDataContainer, log)
+            val store = BedRefundStore(worldData, log)
             val diagnostics = PlayerStorageDiagnostics { plugin.logger }
             val saves = BedRefundSaves(files, diagnostics)
-            val evidence = BedRefundEvidence(plugin, saves, log)
-            val delivery = BedRefundDelivery(plugin, evidence, log)
-            val recipients = Recipients(profiles, actions, findPlayer)
+            val keys = BedRefundPlayerKeys(plugin)
+            val evidence = BedRefundEvidence(keys, saves, log)
+            val delivery = BedRefundDelivery(keys, evidence, log)
             val queue = BedRefundQueue(log, recipients, store, saves, evidence, delivery)
-            store.load().associateByTo(queue.external, PendingBedRefund::id)
-            queue.pending.putAll(queue.external)
+            for (refund in store.load()) {
+                queue.pending[refund.id] = Debt(refund, Debt.Origin.WORLD)
+            }
+
             saves.withDeferredDiagnostics(queue::verifySavedDebits)
             return queue
         }

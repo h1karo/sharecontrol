@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.storage.profiles
+package ru.h1karo.sharecontrol.paper.diagnostics
 
-import ru.h1karo.sharecontrol.paper.diagnostics.failureFingerprint
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -23,9 +22,10 @@ internal class PlayerStorageDiagnostics(
         id: UUID,
         failure: Exception,
         rollback: RuntimeException? = null,
+        recovery: String = "the previous state",
     ) {
         val incident = Incident(operation, id, failureFingerprint(failure), rollback?.let(::failureFingerprint))
-        report(incident, failure, rollback)
+        report(incident, failure, rollback, recovery)
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -33,6 +33,7 @@ internal class PlayerStorageDiagnostics(
         incident: Incident,
         failure: Exception,
         rollback: RuntimeException?,
+        recovery: String,
     ) {
         expireWarnings()
         if (incident in recent) {
@@ -42,15 +43,15 @@ internal class PlayerStorageDiagnostics(
         // Reserve before invoking handlers, which may call back into storage.
         recent[incident] = time.markNow()
         try {
-            val recovery = if (rollback == null) "" else " Restoring the previous bytes also failed."
+            val suffix = if (rollback == null) "" else " Restoring $recovery also failed."
             val diagnostic =
                 if (rollback == null || rollback === failure) {
                     failure
                 } else {
                     // Providers may reuse an exception. Attach rollback evidence to this attempt only.
-                    IllegalStateException("Profile checkpoint failed", failure).apply { addSuppressed(rollback) }
+                    IllegalStateException("Player storage operation failed", failure).apply { addSuppressed(rollback) }
                 }
-            logger().log(Level.WARNING, "Cannot ${incident.operation} for ${incident.player}.$recovery", diagnostic)
+            logger().log(Level.WARNING, "Cannot ${incident.operation} for ${incident.player}.$suffix", diagnostic)
         } catch (_: RuntimeException) {
             // A broken logging handler must neither change recovery nor consume the next attempt.
             recent.remove(incident)

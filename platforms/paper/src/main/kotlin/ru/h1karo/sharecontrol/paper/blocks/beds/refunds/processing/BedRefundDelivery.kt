@@ -9,31 +9,76 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
-import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundReceiptCodec
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundRecordCodec
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundEvidence
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundEvidence.Debit
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundLog
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundPlayerKeys
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves.Reads
+import ru.h1karo.sharecontrol.paper.storage.saves.SavedPlayerEvidence
 import ru.h1karo.sharecontrol.paper.storage.saves.SavedPlayerEvidence.SavedMarker
 import java.lang.ref.WeakReference
-import java.util.UUID
 
 /** Applies a single inventory credit. A receipt can outlive external debt deletion or a restart. */
 internal class BedRefundDelivery(
-    private val plugin: JavaPlugin,
+    private val keys: BedRefundPlayerKeys,
     private val evidence: BedRefundEvidence,
     private val log: BedRefundLog,
 ) {
-    private val decoded = mutableMapOf<UUID, ItemStack>()
-    private val rollbacks = mutableMapOf<UUID, Rollback>()
-    private val interruptedRollbacks = mutableSetOf<UUID>()
+    class State {
+        private var item: ItemStack? = null
+        var rollback: Rollback? = null
 
-    enum class Result {
-        CONFIRMED,
-        FULL,
-        DEFERRED,
+        fun getItem(refund: PendingBedRefund): ItemStack {
+            val cached = item
+            if (cached != null) {
+                return cached
+            }
+
+            val decoded = ItemStack.deserializeBytes(refund.item.bytes())
+            require(!decoded.isEmpty && decoded.amount == 1)
+            item = decoded
+            return decoded
+        }
+    }
+
+    sealed interface Rollback {
+        data object Interrupted : Rollback
+
+        class Restored(
+            val player: WeakReference<Player>,
+            val receipt: ByteArray,
+        ) : Rollback
+    }
+
+    sealed interface Result {
+        class Confirmed(
+            receipt: ByteArray,
+        ) : Result {
+            private val bytes = receipt.copyOf()
+
+            fun matches(receipt: ByteArray?): Boolean = bytes.contentEquals(receipt)
+        }
+
+        /** A save invalidated the chosen slot and the caller's eligibility snapshot. */
+        data object Recheck : Result
+
+        data object Full : Result
+
+        data object Deferred : Result
+    }
+
+    /** A repeated handoff can arrive after live cleanup but before the next player save. */
+    fun alreadyPaid(
+        saved: SavedPlayerEvidence,
+        refund: PendingBedRefund,
+    ): Boolean {
+        val marker = saved.marker(keys.receipt(refund.id)) as? SavedMarker.Available ?: return false
+        val debit = keys.debit(refund.id)
+        val matches = saved.contains(debit, BedRefundRecordCodec.encode(refund))
+        return matches && BedRefundReceiptCodec.matches(refund, marker.bytes)
     }
 
     fun attempt(
@@ -41,27 +86,35 @@ internal class BedRefundDelivery(
         refund: PendingBedRefund,
         player: Player,
         external: Boolean,
-    ): Result = Attempt(reads, refund, player).run(external)
+        state: State,
+    ): Result = Attempt(reads, refund, player, state).run(external)
 
     fun complete(
-        id: UUID,
+        refund: PendingBedRefund,
         player: Player,
+        confirmed: Result.Confirmed,
     ) {
-        decoded.remove(id)
-        rollbacks.remove(id)
-        evidence.clear(player, id)
-        player.persistentDataContainer.remove(receiptKey(id))
+        val id = refund.id
+        evidence.clear(player, refund)
+        val data = player.persistentDataContainer
+        val key = keys.receipt(id)
+        if (data.has(key)) {
+            check(confirmed.matches(data.get(key, PersistentDataType.BYTE_ARRAY))) { "Bed credit receipt changed" }
+            data.remove(key)
+            check(!data.has(key)) { "Bed credit receipt cleanup failed" }
+        }
     }
 
     private inner class Attempt(
         private val reads: Reads,
         private val refund: PendingBedRefund,
         private val player: Player,
+        private val state: State,
     ) {
         fun run(external: Boolean): Result {
-            val key = receiptKey(refund.id)
+            val key = keys.receipt(refund.id)
             return when {
-                refund.id in interruptedRollbacks -> Result.DEFERRED
+                state.rollback == Rollback.Interrupted -> Result.Deferred
                 player.persistentDataContainer.has(key) -> inspectReceipt(key, external)
                 else -> prepareCredit(key, external)
             }
@@ -74,7 +127,7 @@ internal class BedRefundDelivery(
             val debit = evidence.inspectDebit(reads, player, refund, external)
             return when (debit) {
                 Debit.VERIFIED -> reconcileReceipt(key)
-                Debit.UNVERIFIED -> Result.DEFERRED
+                Debit.UNVERIFIED -> Result.Deferred
             }
         }
 
@@ -82,21 +135,19 @@ internal class BedRefundDelivery(
             key: NamespacedKey,
             external: Boolean,
         ): Result {
-            val item = cacheItem()
-            val credit = findCredit(refund.mainHandSlot, player.inventory, item) ?: return Result.FULL
+            val item = state.getItem(refund)
+            val credit = findCredit(refund.mainHandSlot, player.inventory, item) ?: return Result.Full
             val debit = evidence.inspectDebit(reads, player, refund, external)
             return when (debit) {
                 Debit.VERIFIED -> processCredit(key, credit)
-                Debit.UNVERIFIED -> Result.DEFERRED
+                Debit.UNVERIFIED -> Result.Deferred
             }
         }
-
-        private fun cacheItem(): ItemStack = decoded.getOrPut(refund.id) { decodeItem(refund) }
 
         private fun reconcileReceipt(key: NamespacedKey): Result {
             val receipt = player.persistentDataContainer.get(key, PersistentDataType.BYTE_ARRAY)
             if (receipt == null || !BedRefundReceiptCodec.matches(refund, receipt)) {
-                return Result.DEFERRED
+                return Result.Deferred
             }
 
             val saved = reads.readAndCollectFailure(refund.playerId)
@@ -116,7 +167,7 @@ internal class BedRefundDelivery(
                         false
                     }
                 }
-            return if (confirmed) Result.CONFIRMED else Result.DEFERRED
+            return if (confirmed) Result.Confirmed(receipt) else Result.Deferred
         }
 
         private fun processCredit(
@@ -126,32 +177,36 @@ internal class BedRefundDelivery(
             val saved = reads.readAndCollectFailure(refund.playerId)
             return when (val marker = saved.marker(key)) {
                 SavedMarker.Missing -> startCredit(key, credit)
-                SavedMarker.Unavailable -> Result.DEFERRED
-                is SavedMarker.Available -> resumeCredit(key, credit, marker.bytes)
+                SavedMarker.Unavailable -> Result.Deferred
+                is SavedMarker.Available -> resumeCredit(key, marker.bytes)
             }
         }
 
         private fun resumeCredit(
             key: NamespacedKey,
-            credit: SlotCredit,
             receipt: ByteArray,
         ): Result {
-            val rollback = rollbacks[refund.id]
+            val rollback = state.rollback as? Rollback.Restored
             if (rollback == null || rollback.player.get() !== player || !receipt.contentEquals(rollback.receipt)) {
-                return Result.DEFERRED
+                return Result.Deferred
             }
 
             // A save succeeded before confirmation failed. Persist the rollback before regranting.
             player.saveData()
             val updated = reads.readAndCollectFailure(refund.playerId)
-            return if (updated.marker(key) == SavedMarker.Missing) startCredit(key, credit) else Result.DEFERRED
+            return if (updated.marker(key) == SavedMarker.Missing && !player.persistentDataContainer.has(key)) {
+                state.rollback = null
+                Result.Recheck
+            } else {
+                Result.Deferred
+            }
         }
 
         private fun startCredit(
             key: NamespacedKey,
             credit: SlotCredit,
         ): Result {
-            rollbacks.remove(refund.id)
+            state.rollback = null
             return log.duringCredit { applyCredit(key, credit) }
         }
 
@@ -167,11 +222,13 @@ internal class BedRefundDelivery(
             val problem =
                 try {
                     records.set(key, PersistentDataType.BYTE_ARRAY, receipt)
+                    check(records.matches(key, receipt)) { "Bed credit receipt was not stored" }
                     player.inventory.setRefundSlot(credit.slot, credit.after)
+                    check(player.inventory.refundSlot(credit.slot) == credit.after) { "Bed credit was not applied" }
                     player.saveData()
                     val snapshot = reads.readPrimary(refund.playerId)
-                    if (snapshot.contains(key, receipt)) {
-                        return Result.CONFIRMED
+                    if (snapshot.contains(key, receipt) && records.matches(key, receipt)) {
+                        return Result.Confirmed(receipt)
                     }
 
                     snapshot.failure
@@ -179,16 +236,9 @@ internal class BedRefundDelivery(
                     failure
                 }
 
-            val recovery =
-                try {
-                    restore(records, key, credit, receipt)
-                    null
-                } catch (rollback: RuntimeException) {
-                    rollback
-                }
-
+            val recovery = compensate(records, key, credit, receipt)
             reportFailure(problem = problem, recovery = recovery)
-            return Result.DEFERRED
+            return Result.Deferred
         }
 
         private fun reportFailure(
@@ -211,33 +261,61 @@ internal class BedRefundDelivery(
             }
         }
 
+        @Suppress("TooGenericExceptionCaught")
+        private fun compensate(
+            records: PersistentDataContainer,
+            key: NamespacedKey,
+            credit: SlotCredit,
+            receipt: ByteArray,
+        ): RuntimeException? {
+            state.rollback = Rollback.Interrupted
+            try {
+                restore(records, key, credit, receipt)
+            } catch (first: RuntimeException) {
+                // A provider can throw before or after a mutation. Recheck ownership before one repair.
+                try {
+                    restore(records, key, credit, receipt)
+                } catch (second: RuntimeException) {
+                    val problem = IllegalStateException("Cannot restore bed credit", first)
+                    if (second !== first) {
+                        problem.addSuppressed(second)
+                    }
+
+                    return problem
+                }
+
+                val action = "complete the first rollback attempt for bed refund ${refund.id} (retry succeeded)"
+                reads.recordFailure(refund.playerId, first, operation = action)
+            }
+
+            state.rollback = Rollback.Restored(WeakReference(player), receipt)
+            return null
+        }
+
         private fun restore(
             records: PersistentDataContainer,
             key: NamespacedKey,
             credit: SlotCredit,
             receipt: ByteArray,
         ) {
-            // Keep the guard if either the slot or marker cannot be restored.
-            interruptedRollbacks.add(refund.id)
-            player.inventory.setRefundSlot(credit.slot, credit.before)
-            records.remove(key)
-            rollbacks[refund.id] = Rollback(WeakReference(player), receipt)
-            interruptedRollbacks.remove(refund.id)
+            val inventory = player.inventory
+            val current = inventory.refundSlot(credit.slot)
+            check(current == credit.before || current == credit.after) { "Bed credit slot changed during rollback" }
+
+            // Never deliberately leave a live receipt after taking back its item.
+            if (records.has(key)) {
+                check(records.matches(key, receipt)) { "Bed credit receipt changed during rollback" }
+                records.remove(key)
+                check(!records.has(key)) { "Bed credit receipt removal failed" }
+            }
+
+            if (inventory.refundSlot(credit.slot) == credit.after) {
+                inventory.setRefundSlot(credit.slot, credit.before)
+            }
+
+            check(inventory.refundSlot(credit.slot) == credit.before) { "Bed credit slot was not restored" }
         }
     }
-
-    private fun decodeItem(refund: PendingBedRefund): ItemStack {
-        val item = ItemStack.deserializeBytes(refund.item.bytes())
-        require(!item.isEmpty && item.amount == 1)
-        return item
-    }
-
-    private fun receiptKey(id: UUID): NamespacedKey = NamespacedKey(plugin, "bed_refund_receipt_$id")
-
-    private class Rollback(
-        val player: WeakReference<Player>,
-        val receipt: ByteArray,
-    )
 
     private class SlotCredit(
         val slot: Int,
@@ -253,7 +331,7 @@ internal class BedRefundDelivery(
         val preferred = mainHandSlot ?: OFF_HAND
         val held = if (preferred == OFF_HAND) inventory.itemInOffHand else inventory.getItem(preferred)
         if (held?.isEmpty != false) {
-            return SlotCredit(preferred, before = held?.clone(), after = item.clone())
+            return SlotCredit(preferred, before = null, after = item.clone())
         }
 
         val limit = minOf(item.maxStackSize, inventory.maxStackSize)
@@ -279,10 +357,20 @@ internal class BedRefundDelivery(
 
         val empty = storage.indexOfFirst { it?.isEmpty != false }
         return if (empty >= 0) {
-            SlotCredit(empty, before = storage[empty]?.clone(), after = item.clone())
+            SlotCredit(empty, before = null, after = item.clone())
         } else {
             null
         }
+    }
+
+    private fun PersistentDataContainer.matches(
+        key: NamespacedKey,
+        receipt: ByteArray,
+    ): Boolean = get(key, PersistentDataType.BYTE_ARRAY)?.contentEquals(receipt) == true
+
+    private fun PlayerInventory.refundSlot(slot: Int): ItemStack? {
+        val item = if (slot == OFF_HAND) itemInOffHand else getItem(slot)
+        return item?.takeUnless { it.isEmpty }
     }
 
     private fun PlayerInventory.setRefundSlot(

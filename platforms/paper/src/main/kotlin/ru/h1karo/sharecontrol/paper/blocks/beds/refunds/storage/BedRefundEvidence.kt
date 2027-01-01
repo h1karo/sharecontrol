@@ -6,16 +6,17 @@ package ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
 import org.bukkit.persistence.PersistentDataType
-import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundRecordCodec
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves.Reads
+import ru.h1karo.sharecontrol.paper.storage.saves.SavedPlayerEvidence
+import ru.h1karo.sharecontrol.paper.storage.saves.SavedPlayerEvidence.SavedMarker
 import java.util.UUID
 import java.util.logging.Level
 
 /** The debit record checkpoints with the inventory. Only a separate rollback record makes it payable. */
 internal class BedRefundEvidence(
-    private val plugin: JavaPlugin,
+    private val keys: BedRefundPlayerKeys,
     private val saves: BedRefundSaves,
     private val log: BedRefundLog,
 ) {
@@ -24,7 +25,14 @@ internal class BedRefundEvidence(
         refund: PendingBedRefund,
     ) {
         val bytes = BedRefundRecordCodec.encode(refund)
-        player.persistentDataContainer.set(debitKey(refund.id), PersistentDataType.BYTE_ARRAY, bytes)
+        require(player.uniqueId == refund.playerId)
+        val key = keys.debit(refund.id)
+        val data = player.persistentDataContainer
+        if (!data.has(key)) {
+            data.set(key, PersistentDataType.BYTE_ARRAY, bytes)
+        }
+
+        check(player.hasEvidence(key, bytes)) { "Cannot confirm bed debit" }
     }
 
     fun checkpoint(
@@ -33,33 +41,46 @@ internal class BedRefundEvidence(
         refund: PendingBedRefund,
     ): Debit {
         val bytes = BedRefundRecordCodec.encode(refund)
-        val debit = debitKey(refund.id)
-        val due = dueKey(refund.id)
+        val debit = keys.debit(refund.id)
+        val due = keys.due(refund.id)
         val data = player.persistentDataContainer
         val conflict = data.has(due) && !player.hasEvidence(due, bytes)
         if (conflict || !player.hasEvidence(debit, bytes)) {
             return Debit.UNVERIFIED
         }
 
-        data.set(due, PersistentDataType.BYTE_ARRAY, bytes)
-        val expected = mapOf(debit to bytes, due to bytes)
-        val before = reads.readAndCollectFailure(player.uniqueId)
-        if (!before.containsAll(expected)) {
-            player.saveData()
+        if (!data.has(due)) {
+            data.set(due, PersistentDataType.BYTE_ARRAY, bytes)
         }
 
-        val saved = reads.readAndCollectFailure(player.uniqueId)
-        return Debit.from(saved.containsAll(expected))
+        check(player.hasEvidence(due, bytes)) { "Cannot confirm bed refund due marker" }
+        val expected = mapOf(debit to bytes, due to bytes)
+        val before = reads.readAndCollectFailure(player.uniqueId)
+        return when {
+            before.containsAll(expected) -> {
+                Debit.VERIFIED
+            }
+
+            before.canSave(player, keys, refund.id, expected) -> {
+                player.saveData()
+                val saved = reads.readAndCollectFailure(player.uniqueId)
+                Debit.from(saved.containsAll(expected))
+            }
+
+            else -> {
+                Debit.UNVERIFIED
+            }
+        }
     }
 
     fun inspectSavedDebit(
-        reads: Reads,
+        saved: SavedPlayerEvidence,
         refund: PendingBedRefund,
     ): Debit {
-        val key = debitKey(refund.id)
+        val key = keys.debit(refund.id)
         val bytes = BedRefundRecordCodec.encode(refund)
-        val saved = reads.readAndCollectFailure(refund.playerId)
-        return Debit.from(saved.contains(key, bytes))
+        val legacy = keys.legacy(refund.id)
+        return Debit.from(saved.contains(key, bytes) && saved.marker(legacy) == SavedMarker.Missing)
     }
 
     fun inspectDebit(
@@ -69,10 +90,10 @@ internal class BedRefundEvidence(
         externalRollback: Boolean,
     ): Debit {
         val bytes = BedRefundRecordCodec.encode(refund)
-        val debit = debitKey(refund.id)
-        val due = dueKey(refund.id)
+        val debit = keys.debit(refund.id)
+        val due = keys.due(refund.id)
         val data = player.persistentDataContainer
-        val legacy = NamespacedKey(plugin, "bed_refund_${refund.id}")
+        val legacy = keys.legacy(refund.id)
         if (data.has(legacy)) {
             return Debit.UNVERIFIED
         }
@@ -82,7 +103,9 @@ internal class BedRefundEvidence(
         val matches = expected.all { (key, value) -> player.hasEvidence(key, value) }
         return if (matches) {
             val saved = reads.readAndCollectFailure(player.uniqueId)
-            Debit.from(saved.containsAll(expected))
+            val legacyAbsent = saved.marker(legacy) == SavedMarker.Missing
+            val dueMatches = !externalOnly || saved.marker(due) == SavedMarker.Missing
+            Debit.from(legacyAbsent && dueMatches && saved.containsAll(expected))
         } else {
             Debit.UNVERIFIED
         }
@@ -103,7 +126,7 @@ internal class BedRefundEvidence(
         store: BedRefundStore,
     ) {
         val data = player.persistentDataContainer
-        val debitPrefix = NamespacedKey(plugin, DEBIT_PREFIX)
+        val debitPrefix = keys.debitPrefix()
         val debits = data.keys.filter { it.namespace == debitPrefix.namespace && it.key.startsWith(debitPrefix.key) }
         for (key in debits) {
             reconcilePlacement(player, key, store)
@@ -117,12 +140,12 @@ internal class BedRefundEvidence(
         store: BedRefundStore,
     ) {
         try {
-            val id = UUID.fromString(key.key.removePrefix(DEBIT_PREFIX))
+            val id = UUID.fromString(key.key.removePrefix(BedRefundPlayerKeys.DEBIT_PREFIX))
             val data = player.persistentDataContainer
             val bytes = requireNotNull(data.get(key, PersistentDataType.BYTE_ARRAY))
             val debit = BedRefundRecordCodec.decode(id, bytes)
-            require(key == debitKey(id) && debit.playerId == player.uniqueId)
-            if (data.has(dueKey(id)) || store.hasRollback(id)) {
+            require(key == keys.debit(id) && debit.playerId == player.uniqueId)
+            if (data.has(keys.due(id)) || store.hasRollback(id)) {
                 return
             }
 
@@ -138,19 +161,31 @@ internal class BedRefundEvidence(
         }
     }
 
-    fun readPendingRollbacks(player: Player): List<PendingBedRefund> {
-        val duePrefix = NamespacedKey(plugin, DUE_PREFIX)
+    fun readPendingRollbacks(
+        player: Player,
+        clearing: List<UUID>,
+    ): List<PendingBedRefund> {
+        val confirmed = clearing.mapTo(mutableSetOf(), keys::due)
+        val duePrefix = keys.duePrefix()
         return player.persistentDataContainer.keys
             .filter { it.namespace == duePrefix.namespace && it.key.startsWith(duePrefix.key) }
+            .filterNot { it in confirmed }
             .mapNotNull { readRollback(player, it) }
     }
 
     fun clear(
         player: Player,
-        id: UUID,
+        refund: PendingBedRefund,
     ) {
-        player.persistentDataContainer.remove(debitKey(id))
-        player.persistentDataContainer.remove(dueKey(id))
+        val bytes = BedRefundRecordCodec.encode(refund)
+        val data = player.persistentDataContainer
+        for (key in listOf(keys.debit(refund.id), keys.due(refund.id))) {
+            if (data.has(key)) {
+                check(player.hasEvidence(key, bytes)) { "Bed evidence changed before cleanup" }
+                data.remove(key)
+                check(!data.has(key)) { "Bed evidence cleanup failed" }
+            }
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -159,26 +194,17 @@ internal class BedRefundEvidence(
         key: NamespacedKey,
     ): PendingBedRefund? =
         try {
-            val id = UUID.fromString(key.key.removePrefix(DUE_PREFIX))
+            val id = UUID.fromString(key.key.removePrefix(BedRefundPlayerKeys.DUE_PREFIX))
             val bytes = requireNotNull(player.persistentDataContainer.get(key, PersistentDataType.BYTE_ARRAY))
             val refund = BedRefundRecordCodec.decode(id, bytes)
-            require(key == dueKey(id) && refund.playerId == player.uniqueId)
-            require(player.hasEvidence(debitKey(id), bytes))
+            require(key == keys.due(id) && refund.playerId == player.uniqueId)
+            require(player.hasEvidence(keys.debit(id), bytes))
             refund
         } catch (failure: RuntimeException) {
             val message = "Cannot read bed refund recovery record $key for ${player.uniqueId}."
             log.report(Level.WARNING, message, failure)
             null
         }
-
-    private fun debitKey(id: UUID): NamespacedKey = NamespacedKey(plugin, "$DEBIT_PREFIX$id")
-
-    private fun dueKey(id: UUID): NamespacedKey = NamespacedKey(plugin, "$DUE_PREFIX$id")
-
-    private companion object {
-        const val DEBIT_PREFIX = "bed_refund_debit_"
-        const val DUE_PREFIX = "bed_refund_due_"
-    }
 }
 
 private fun Player.hasEvidence(
@@ -190,4 +216,28 @@ private fun Player.hasEvidence(
     }
 
     return persistentDataContainer.get(key, PersistentDataType.BYTE_ARRAY)?.contentEquals(bytes) == true
+}
+
+private fun SavedPlayerEvidence.canSave(
+    player: Player,
+    keys: BedRefundPlayerKeys,
+    id: UUID,
+    expected: Map<NamespacedKey, ByteArray>,
+): Boolean {
+    val receipt = keys.receipt(id)
+    val legacy = keys.legacy(id)
+    val data = player.persistentDataContainer
+    if (data.has(receipt) || data.has(legacy) || failure != null) {
+        return false
+    }
+
+    // Do not save over an earlier payment or a different debit on disk.
+    return (expected.keys + receipt + legacy).all { key ->
+        val marker = marker(key)
+        when (marker) {
+            is SavedMarker.Available -> marker.bytes.contentEquals(expected[key])
+            SavedMarker.Missing -> true
+            SavedMarker.Unavailable -> absent
+        }
+    }
 }
