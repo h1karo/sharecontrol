@@ -1,141 +1,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { hasMarkdownFragment } from "./markdown.mjs";
-
-const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const sourceScript = path.join(projectRoot, ".ai", "tools", "routing.mjs");
-const startMarker = "<!-- BEGIN GENERATED RULES -->";
-const endMarker = "<!-- END GENERATED RULES -->";
-
-function ensureInside(parent, target) {
-  const relative = path.relative(parent, target);
-  assert.notEqual(relative, "", "refusing to remove the temporary directory itself");
-  assert.notEqual(relative, "..", "temporary fixture escaped its parent");
-  assert.ok(!relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative), "temporary fixture escaped its parent");
-}
-
-function fixtureCleanup(root) {
-  const tempRoot = fs.realpathSync(os.tmpdir());
-  const realRoot = fs.realpathSync(root);
-  ensureInside(tempRoot, realRoot);
-  fs.rmSync(realRoot, { recursive: true, force: true });
-}
-
-function makeCheckout(t, siblingLayout = false) {
-  assert.ok(fs.existsSync(sourceScript), `routing CLI is missing: ${sourceScript}`);
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "sharecontrol-routing-test-"));
-  const root = siblingLayout ? path.join(base, "Plugins", "sharecontrol") : base;
-  t.after(() => fixtureCleanup(base));
-  const script = path.join(root, ".ai", "tools", "routing.mjs");
-  fs.mkdirSync(path.dirname(script), { recursive: true });
-  fs.mkdirSync(path.join(root, ".ai", "rules"), { recursive: true });
-  for (const name of fs.readdirSync(path.dirname(sourceScript))) {
-    if (name.endsWith(".mjs") && !name.endsWith(".test.mjs")) {
-      fs.copyFileSync(path.join(path.dirname(sourceScript), name), path.join(path.dirname(script), name));
-    }
-  }
-  return root;
-}
-
-function put(root, relative, content = "") {
-  const target = path.join(root, ...relative.split(/[\\/]/));
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, content, "utf8");
-  return target;
-}
-
-function rule({
-  title = "Fixture rule",
-  routing = "Fixture routing intent",
-  scope = {},
-  includes = [],
-  extra = {},
-}) {
-  const metadata = { routing, scope, includes, ...extra };
-  return `---\n${JSON.stringify(metadata)}\n---\n# ${title}\n\nFixture rule body.\n`;
-}
-
-function run(root, ...args) {
-  const script = path.join(root, ".ai", "tools", "routing.mjs");
-  const result = spawnSync(process.execPath, [script, ...args], {
-    cwd: os.tmpdir(),
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  if (result.error) throw result.error;
-  return {
-    status: result.status,
-    output: `${result.stdout ?? ""}${result.stderr ?? ""}`,
-  };
-}
-
-function runProject(...args) {
-  const result = spawnSync(process.execPath, [sourceScript, ...args], {
-    cwd: os.tmpdir(),
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  if (result.error) throw result.error;
-  return { status: result.status, output: `${result.stdout ?? ""}${result.stderr ?? ""}` };
-}
-
-function runCheck(root) {
-  const result = spawnSync(process.execPath, [path.join(root, ".ai", "tools", "check.mjs")], {
-    cwd: os.tmpdir(),
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  if (result.error) throw result.error;
-  return { status: result.status, output: `${result.stdout ?? ""}${result.stderr ?? ""}` };
-}
-
-function makeCheckFixture(t) {
-  const root = makeCheckout(t, true);
-  put(root, "AGENTS.md", "# Fixture instructions\n");
-  put(root, "README.md", "# Setup\n\n[Jump to setup](#setup)\n");
-  put(root, "ROADMAP.md", "# Release roadmap\n\n[First release criteria](docs/release/criteria.md)\n");
-  put(root, ".ai/metadata/10-project.md", "# Project\n");
-  put(root, ".ai/rules/00-governance.md", "# Governance\n");
-  put(root, ".ai/rules/01-rule-routing.md", [
-    "# Routing",
-    "",
-    startMarker,
-    "stale",
-    endMarker,
-    "",
-  ].join("\n"));
-  put(root, "docs/development/kotlin.md", "# Kotlin\n");
-  put(root, "docs/development/testing.md", "# Testing\n");
-  put(root, "docs/release/criteria.md", "# Release criteria\n");
-  fs.mkdirSync(path.join(root, ".ai", "skills"), { recursive: true });
-  fs.symlinkSync(".ai", path.join(root, ".agents"), "dir");
-  return root;
-}
-
-function putSkill(root, frontmatter) {
-  return put(root, ".ai/skills/fixture/SKILL.md", `---\n${frontmatter}\n---\n# Fixture skill\n`);
-}
-
-function generateSkillFixtureIndex(root) {
-  put(root, ".ai/rules/01-rule-routing.md", [
-    "# Routing",
-    "",
-    startMarker,
-    "",
-    endMarker,
-    "",
-    "## Skills",
-    "[Fixture skill](../skills/fixture/SKILL.md)",
-    "",
-  ].join("\n"));
-  const result = run(root, "index");
-  assert.equal(result.status, 0, result.output);
-}
+import { validateInclude } from "./checkout.mjs";
+import { endMarker, makeCheckFixture, makeCheckout, put, rule, run, runCheck, runProject, startMarker } from "./fixtures/project.mjs";
 
 function rulePath(filename) {
   return `.ai/rules/${filename}`;
@@ -274,35 +143,57 @@ test("project routes cover the planned Gradle release and design documents", () 
   assert.deepEqual(matchedRuleNames(packageBuild.output), ["20-build-and-release.md"], packageBuild.output);
 });
 
-test("rule includes validate decoded headings and report the offending file and field", (t) => {
-  const root = makeCheckout(t, true);
-  makeIndex(root);
+test("include validation throws the returned error at the first invalid step", (t) => {
+  const root = makeCheckout(t);
+  const errorFor = (message) => new Error(message);
+  assert.throws(() => validateInclude(root, null, errorFor), {
+    message: "must be a non-empty repo-relative Markdown path",
+  });
+  assert.throws(() => validateInclude(root, "missing.md#setup", errorFor), {
+    message: 'include target "missing.md#setup" does not exist',
+  });
+});
+
+test("checker and router report the first invalid include with its file and index", (t) => {
+  const root = makeCheckFixture(t);
   put(root, "docs/guide.md", "# Setup\n~~~\n## Setup\n~~~\n## Setup\n");
   put(root, ".local/private.md", "# Setup\n");
   put(root, "../outside.md", "# Setup\n");
+  fs.mkdirSync(path.join(root, "docs", "directory.md"));
   fs.symlinkSync("../.local", path.join(root, "docs", "private"), "dir");
   fs.symlinkSync("../..", path.join(root, "docs", "outside"), "dir");
 
-  const writeIncludes = (second) => put(root, ".ai/rules/02-guide.md", rule({
-    includes: ["docs/guide.md#setup", second],
+  const writeIncludes = (...targets) => put(root, ".ai/rules/02-guide.md", rule({
+    scope: { paths: ["README.md"] },
+    includes: ["docs/guide.md#setup", ...targets],
   }));
+  const select = () => run(root, "select", "--file", "README.md");
   writeIncludes("docs\\guide.md#%73etup-1");
   const valid = run(root, "index");
   assert.equal(valid.status, 0, valid.output);
+  const checked = runCheck(root);
+  assert.equal(checked.status, 0, checked.output);
+  const selected = select();
+  assert.equal(selected.status, 0, selected.output);
+  assert.ok(selected.output.includes("docs/guide.md#%73etup-1"), selected.output);
 
   for (const [target, diagnostic] of [
-    ["docs/guide.md#setup-2", "include heading fragment"],
-    ["docs/guide.md#%zz", "include heading fragment"],
-    ["docs/../docs/guide.md", "must be a normalized .md path"],
-    [".local/private.md", "points into private .local"],
-    ["docs/private/private.md", "resolves to private .local"],
-    ["docs/outside/outside.md", "resolves outside the checkout"],
+    ["docs/guide.md#setup-2", 'include heading fragment "setup-2" was not found in "docs/guide.md"'],
+    ["docs/guide.md#%zz", 'include heading fragment "%zz" was not found in "docs/guide.md"'],
+    ["docs/missing.md#setup", 'include target "docs/missing.md#setup" does not exist'],
+    ["docs/directory.md#setup", 'include target "docs/directory.md#setup" is not a regular file'],
+    ["docs/../docs/guide.md", 'include target "docs/../docs/guide.md" must be a normalized .md path'],
+    [".local/private.md", 'include target ".local/private.md" points into private .local checkout artifacts'],
+    ["docs/private/private.md", 'include target "docs/private/private.md" resolves to private .local checkout artifacts'],
+    ["docs/outside/outside.md", 'include target "docs/outside/outside.md" resolves outside the checkout'],
   ]) {
-    writeIncludes(target);
-    const result = run(root, "index", "--check");
-    assert.notEqual(result.status, 0, result.output);
-    assert.ok(result.output.includes(".ai/rules/02-guide.md: includes[1]:"), result.output);
-    assert.ok(result.output.includes(diagnostic), result.output);
+    writeIncludes(target, "later.md");
+    const expected = ".ai/rules/02-guide.md: includes[1]: " + diagnostic;
+    for (const result of [select(), run(root, "index", "--check"), runCheck(root)]) {
+      assert.equal(result.status, 1, result.output);
+      assert.ok(result.output.includes(expected), result.output);
+      assert.ok(!result.output.includes("includes[2]"), result.output);
+    }
   }
 });
 
@@ -346,192 +237,6 @@ test("included Markdown fragments stop resolving when their heading is renamed",
   assert.ok(renamed.output.includes("include heading fragment"), renamed.output);
   assert.ok(renamed.output.includes("reviewing-evidence"), renamed.output);
   assert.equal(hasMarkdownFragment("## Review evidence moved\n", "reviewing-evidence"), false);
-});
-
-test("Markdown fragments preserve code text and ignore punctuation, fences, and comments", () => {
-  const markdown = [
-    "## Hello,world with `:core` and **bold**",
-    "## Hello — world",
-    "",
-    "<!-- ## Hidden section -->",
-    "",
-    "```md",
-    "## Fenced section",
-    "```",
-    "",
-    "## Alpha",
-    "## Alpha",
-    "## Alpha-1",
-  ].join("\n");
-  assert.equal(hasMarkdownFragment(markdown, "helloworld-with-core-and-bold"), true);
-  assert.equal(hasMarkdownFragment(markdown, "hello--world"), true);
-  assert.equal(hasMarkdownFragment(markdown, "hidden-section"), false);
-  assert.equal(hasMarkdownFragment(markdown, "fenced-section"), false);
-  assert.equal(hasMarkdownFragment(markdown, "alpha-1"), true);
-  assert.equal(hasMarkdownFragment(markdown, "alpha-1-1"), true);
-});
-
-test("GitHub fragments preserve the slug for punctuation and inline code in headings", () => {
-  const heading = "### `:core` — what is allowed and how game state changes";
-  assert.equal(hasMarkdownFragment(heading, "core--what-is-allowed-and-how-game-state-changes"), true);
-});
-
-test("the normal checker entry point validates README and ROADMAP links", (t) => {
-  const root = makeCheckFixture(t);
-
-  const indexed = run(root, "index");
-  assert.equal(indexed.status, 0, indexed.output);
-  const baseline = runCheck(root);
-  assert.equal(baseline.status, 0, baseline.output);
-
-  put(root, "README.md", "# Installation\n\n[Jump to setup](#setup)\n");
-  const renamed = runCheck(root);
-  assert.notEqual(renamed.status, 0, renamed.output);
-  assert.ok(renamed.output.includes('README.md:3: missing heading fragment "setup"'), renamed.output);
-
-  put(root, "README.md", "# Setup\n\n[Jump to setup](#setup)\n");
-  put(root, "ROADMAP.md", "# Release roadmap\n\n[Missing criteria](docs/missing-criteria.md)\n");
-  const missingRoadmapTarget = runCheck(root);
-  assert.notEqual(missingRoadmapTarget.status, 0, missingRoadmapTarget.output);
-  assert.ok(missingRoadmapTarget.output.includes('ROADMAP.md:3: broken relative link: "docs/missing-criteria.md"'), missingRoadmapTarget.output);
-});
-
-test("the normal checker rejects public links to private or outside paths", (t) => {
-  const root = makeCheckFixture(t);
-  const outside = put(root, "../../outside.md", "# Outside checkout\n");
-  assert.ok(fs.existsSync(outside));
-  put(root, "ROADMAP.md", [
-    "# Release roadmap",
-    "",
-    "[Private reference](.local/reference.md)",
-    "[Outside reference](../../outside.md)",
-    "",
-  ].join("\n"));
-
-  const result = runCheck(root);
-  assert.notEqual(result.status, 0, result.output);
-  assert.ok(result.output.includes('ROADMAP.md:3: shared instructions link to a private checkout artifact: ".local/reference.md"'), result.output);
-  assert.ok(result.output.includes('ROADMAP.md:4: local link escapes checkout: "../../outside.md"'), result.output);
-});
-
-test("the normal checker validates Markdown issue template links", (t) => {
-  const root = makeCheckFixture(t);
-  put(root, ".github/ISSUE_TEMPLATE/bug-report.md", "[Troubleshooting](docs/missing-guide.md)\n");
-
-  const result = runCheck(root);
-  assert.notEqual(result.status, 0, result.output);
-  assert.ok(result.output.includes('.github/ISSUE_TEMPLATE/bug-report.md:1: broken relative link: "docs/missing-guide.md"'), result.output);
-});
-
-test("the normal checker entry point rejects malformed skill name and description fields", (t) => {
-  const root = makeCheckFixture(t);
-  putSkill(root, "name: fixture\ndescription: A valid description");
-  generateSkillFixtureIndex(root);
-  const baseline = runCheck(root);
-  assert.equal(baseline.status, 0, baseline.output);
-
-  const invalid = [
-    {
-      name: "duplicate name",
-      frontmatter: "name: fixture\nname: fixture\ndescription: A valid description",
-      expected: "duplicate front matter field: name",
-    },
-    {
-      name: "duplicate quoted key",
-      frontmatter: 'name: fixture\n"name": replacement\ndescription: OK',
-      expected: "duplicate front matter field: name",
-    },
-    {
-      name: "missing space after the key separator",
-      frontmatter: "name: fixture\ndescription:invalid",
-      expected: "missing non-empty front matter field: description",
-    },
-    {
-      name: "unsafe separator on a continuation line",
-      frontmatter: "name: fixture\ndescription: A first line\n  includes: a mapping marker",
-      expected: "unquoted mapping separator",
-    },
-    {
-      name: "duplicate description",
-      frontmatter: "name: fixture\ndescription: First description\ndescription: Second description",
-      expected: "duplicate front matter field: description",
-    },
-    {
-      name: "unterminated quoted description",
-      frontmatter: 'name: fixture\ndescription: "unfinished description',
-      expected: "unterminated quoted scalar",
-    },
-    {
-      name: "unquoted colon-space description",
-      frontmatter: "name: fixture\ndescription: A description: with a mapping marker",
-      expected: "unquoted mapping separator",
-    },
-    {
-      name: "unquoted colon at the scalar end before a comment",
-      frontmatter: "name: fixture\ndescription: Ends: # trailing comment",
-      expected: "unquoted mapping separator",
-    },
-    {
-      name: "unquoted colon at the scalar end",
-      frontmatter: "name: fixture\ndescription: Ends: ",
-      expected: "unquoted mapping separator",
-    },
-    {
-      name: "unterminated multiline quote stops at the next top-level field",
-      frontmatter: 'name: fixture\ndescription: "first line\nlicense: MIT',
-      expected: "unterminated quoted scalar",
-    },
-  ];
-  const results = invalid.map((scenario) => {
-    putSkill(root, scenario.frontmatter);
-    return { ...scenario, result: runCheck(root) };
-  });
-
-  assert.deepEqual(
-    results.filter(({ result }) => result.status === 0).map(({ name }) => name),
-    [],
-    "check.mjs must reject every malformed field through its ordinary entry point",
-  );
-  for (const { name, expected, result } of results) {
-    assert.ok(result.output.includes(expected), `${name}: expected ${expected}\n${result.output}`);
-  }
-});
-
-test("the normal checker entry point preserves supported skill scalar forms and optional metadata", (t) => {
-  const root = makeCheckFixture(t);
-  putSkill(root, "name: fixture\ndescription: A valid description");
-  generateSkillFixtureIndex(root);
-  const valid = [
-    `"name": fixture\n'description': A plain description\n  on two lines`,
-    String.raw`name: fixture # trailing key comment
-description: https://example.test/path#section # trailing value comment
-license: MIT
-metadata:
-  category: maintenance`,
-    String.raw`name: fixture
-description: "A quoted: colon, escaped \"quote\", and \\ path # inside quotes" # trailing comment
-optional: {status: stable}`,
-    String.raw`name: fixture
-description: 'A quoted: colon and doubled ''quote'''`,
-    String.raw`name: fixture
-description: "A multiline
-  quoted description with: colon and escaped \"quote\""
-license: MIT`,
-    String.raw`name: fixture
-description: >-
-  A folded value containing: a mapping marker
-  and the text "name: ignored duplicate"`,
-    String.raw`name: fixture
-description: |-
-  A literal value containing: a mapping marker
-  and the text "description: ignored duplicate"`,
-  ];
-
-  for (const frontmatter of valid) {
-    putSkill(root, frontmatter);
-    const result = runCheck(root);
-    assert.equal(result.status, 0, result.output);
-  }
 });
 
 test("path-only selectors accept new paths and normalize Windows separators", (t) => {
@@ -636,8 +341,7 @@ test("index reports an unknown metadata key", (t) => {
   }));
   const result = run(root, "index", "--check");
   assert.notEqual(result.status, 0, result.output);
-  assert.ok(result.output.includes("02-unknown.md"), result.output);
-  assert.ok(result.output.toLowerCase().includes("mystery"), result.output);
+  assert.equal(result.output.trim(), "ERROR: .ai/rules/02-unknown.md: mystery: unknown field");
 });
 
 test("index reports an invalid content regular expression", (t) => {
