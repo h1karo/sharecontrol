@@ -14,6 +14,7 @@ import org.bukkit.block.data.type.Lectern
 import org.bukkit.block.data.type.RespawnAnchor
 import org.bukkit.event.player.PlayerInteractEvent
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.isSpawnEgg
 
 internal fun Block.activation(
     event: PlayerInteractEvent,

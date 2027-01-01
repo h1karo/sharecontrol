@@ -12,6 +12,7 @@ import ru.h1karo.sharecontrol.core.restrictions.interaction.MachineProduction.AL
 import ru.h1karo.sharecontrol.core.restrictions.interaction.MachineProduction.UNAVAILABLE
 import ru.h1karo.sharecontrol.paper.blocks.position.isBlockChunkLoaded
 import ru.h1karo.sharecontrol.paper.event.restrictions.production.ProductionOrigins
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.isSpawnEgg
 
 private const val FRAME_DISTANCE = 2
 private val offsets = -1..1

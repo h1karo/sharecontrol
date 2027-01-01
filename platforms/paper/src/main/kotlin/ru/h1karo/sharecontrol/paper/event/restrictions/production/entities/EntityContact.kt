@@ -27,6 +27,7 @@ import org.bukkit.inventory.InventoryHolder
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.SpawnEggMeta
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.isSpawnEgg
 
 // A null decision defers to the menu, mount or leash event that identifies the actual operation.
 internal fun Entity.contactAction(
@@ -57,7 +58,7 @@ private fun Entity.ordinaryContact(
     }
 
 private fun ItemStack.spawns(target: Mob): Boolean {
-    if (!type.name.endsWith("_SPAWN_EGG")) {
+    if (!type.isSpawnEgg()) {
         return false
     }
 

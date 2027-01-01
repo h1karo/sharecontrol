@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.event.restrictions.production.items
 
 import org.bukkit.Material
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
+import ru.h1karo.sharecontrol.paper.event.restrictions.production.isSpawnEgg
 
 internal fun itemAction(material: Material): ProductionAction =
     when {
@@ -19,8 +20,6 @@ internal fun itemAction(material: Material): ProductionAction =
         material in projectiles -> ProductionAction.PROJECTILE
         else -> ProductionAction.ITEM
     }
-
-internal fun Material.isSpawnEgg(): Boolean = name.endsWith("_SPAWN_EGG")
 
 private val spawnItems =
     setOf(Material.ARMOR_STAND, Material.ITEM_FRAME, Material.GLOW_ITEM_FRAME, Material.PAINTING, Material.END_CRYSTAL)
