@@ -26,7 +26,7 @@ class PluginConfigurationReader {
         )
     }
 
-    private fun readUpdates(root: Map<*, *>): UpdateSettings {
+    private fun readUpdates(root: Map<String, *>): UpdateSettings {
         val defaults = UpdateSettings()
         if ("updates" !in root) {
             return defaults

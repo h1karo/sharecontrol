@@ -21,7 +21,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.transition.LiveProfile;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileItemGuard;
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerProfileCodec;
-import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles;
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles;
 import java.util.*;
 import java.util.function.Consumer;
 

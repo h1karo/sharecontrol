@@ -14,6 +14,7 @@ import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.paper.command.PaperBranch
 import ru.h1karo.sharecontrol.paper.command.registration.CommandAssemblyLifecycle
 import ru.h1karo.sharecontrol.paper.command.registration.PaperCommandRegistrationLifecycle
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import ru.h1karo.sharecontrol.paper.updates.PaperBuildCompatibility
 import ru.h1karo.sharecontrol.paper.updates.PaperUpdateEnvironment
 import ru.h1karo.sharecontrol.paper.updates.PaperUpdatePlatform
@@ -44,6 +45,10 @@ internal class PaperModule(
 
     @Provides
     fun provideServer(plugin: JavaPlugin): Server = plugin.server
+
+    @Provides
+    @Singleton
+    fun providePlayerFiles(server: Server): PlayerFiles = PlayerFiles { server.levelDirectory }
 
     @Provides
     @Named("sharecontrol.commands")

@@ -1,23 +1,20 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.bootstrap
+package ru.h1karo.sharecontrol.paper.worldpolicy.admission
 
 import net.kyori.adventure.nbt.IntBinaryTag
 import org.bukkit.GameMode
-import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles
-import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles.Save
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles.Save
 import java.io.IOException
-import java.nio.file.Path
 import java.util.UUID
 
 /** Reads Paper 26.3's saved mode before the server loads or migrates the player file. */
 internal class SavedPlayerMode(
-    levelDirectory: Path,
+    private val files: PlayerFiles,
     private val onlineMode: Boolean,
 ) {
-    private val files = PlayerFiles { levelDirectory }
-
     /**
      * A missing file means a new player. An unrecognizable or unreadable save prevents recovery admission.
      * Paper tries the primary data before its backup and checks the offline UUID in online mode.

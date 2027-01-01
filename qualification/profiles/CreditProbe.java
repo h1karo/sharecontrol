@@ -13,6 +13,7 @@ import org.bukkit.inventory.*;
 import org.bukkit.persistence.*;
 import org.bukkit.potion.*;
 import ru.h1karo.sharecontrol.paper.storage.profiles.*;
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles;
 import org.bukkit.plugin.java.JavaPlugin;
 import net.kyori.adventure.text.Component;
 import ru.h1karo.sharecontrol.libs.adventure.nbt.*;
@@ -126,7 +127,8 @@ public final class CreditProbe extends JavaPlugin {
           });
         ProfileAccess access = id -> new ProfileState(mode,!blocked,blocked);
         ProfileActionGuard guard = new ProfileActionGuard(access, () -> ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot.Companion.recovery());
-        refunds = BedRefundQueue.Companion.load(sc,access,guard,id -> online && id.equals(owner) ? player : null);
+        var files = new PlayerFiles(sc.getServer()::getLevelDirectory);
+        refunds = BedRefundQueue.Companion.load(sc,access,guard,files,id -> online && id.equals(owner) ? player : null);
         listener = new BedRefundListener(refunds);
     }
 
@@ -397,7 +399,8 @@ public final class CreditProbe extends JavaPlugin {
                 case "getLevelDirectory" -> Bukkit.getServer().getLevelDirectory();
                 default -> throw new AssertionError(m);
             });
-        var coordinator = new ProfileCoordinator(PaperPlayerProfiles.create(sc,server),getLogger());
+        var files = new PlayerFiles(server::getLevelDirectory);
+        var coordinator = new ProfileCoordinator(PaperPlayerProfiles.create(sc,server,files),getLogger());
         coordinator.join(player);
         check(coordinator.state(owner).getPendingOrQuarantined() && data.has(marker),"Spectator quarantined");
         byte[] bytes=data.get(key,PersistentDataType.BYTE_ARRAY);

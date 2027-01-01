@@ -5,11 +5,12 @@ package ru.h1karo.sharecontrol.paper.worldpolicy
 
 import com.google.inject.Inject
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.paper.bootstrap.CreativeAdmission
-import ru.h1karo.sharecontrol.paper.bootstrap.SavedPlayerMode
-import ru.h1karo.sharecontrol.paper.bootstrap.readInitialPlayerMode
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
+import ru.h1karo.sharecontrol.paper.worldpolicy.admission.CreativeAdmission
+import ru.h1karo.sharecontrol.paper.worldpolicy.admission.SavedPlayerMode
+import ru.h1karo.sharecontrol.paper.worldpolicy.admission.readInitialPlayerMode
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 
 internal class WorldPolicyLifecycle
@@ -17,6 +18,7 @@ internal class WorldPolicyLifecycle
     constructor(
         private val plugin: JavaPlugin,
         private val settings: PluginSettings,
+        private val files: PlayerFiles,
     ) : LifecycleComponent {
         private val group = ListenerGroup(plugin)
 
@@ -27,7 +29,7 @@ internal class WorldPolicyLifecycle
                     CreativeAdmission(
                         creativeAdmissionEnabled = { settings.current.worlds.creativeAdmissionEnabled },
                         defaultGameMode = { server.readInitialPlayerMode() },
-                        savedMode = SavedPlayerMode(server.levelDirectory, server.onlineMode),
+                        savedMode = SavedPlayerMode(files.forCurrentLevel(), server.onlineMode),
                         logger = plugin.logger,
                     )
                 listOf(admission)

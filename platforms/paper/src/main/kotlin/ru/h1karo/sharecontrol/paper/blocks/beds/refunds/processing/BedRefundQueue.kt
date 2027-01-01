@@ -20,8 +20,8 @@ import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundStore
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundStore.Credit
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
-import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerFiles
 import ru.h1karo.sharecontrol.paper.storage.profiles.PlayerStorageDiagnostics
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import java.util.UUID
 import java.util.logging.Level
 
@@ -269,12 +269,12 @@ internal class BedRefundQueue private constructor(
             plugin: JavaPlugin,
             profiles: ProfileAccess,
             actions: ProfileActionGuard,
+            files: PlayerFiles,
             findPlayer: (UUID) -> Player?,
         ): BedRefundQueue {
             val primary = requireNotNull(plugin.server.getWorld(NamespacedKey.minecraft("overworld")))
             val log = BedRefundLog(plugin.logger)
             val store = BedRefundStore(primary.persistentDataContainer, log)
-            val files = PlayerFiles { plugin.server.levelDirectory }
             val diagnostics = PlayerStorageDiagnostics { plugin.logger }
             val saves = BedRefundSaves(files, diagnostics)
             val evidence = BedRefundEvidence(plugin, saves, log)

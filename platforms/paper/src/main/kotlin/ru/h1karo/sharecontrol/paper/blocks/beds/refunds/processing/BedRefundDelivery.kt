@@ -16,7 +16,7 @@ import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundEvidenc
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundEvidence.Debit
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundLog
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves.Reads
-import ru.h1karo.sharecontrol.paper.storage.profiles.SavedPlayerEvidence.SavedMarker
+import ru.h1karo.sharecontrol.paper.storage.saves.SavedPlayerEvidence.SavedMarker
 import java.lang.ref.WeakReference
 import java.util.UUID
 
