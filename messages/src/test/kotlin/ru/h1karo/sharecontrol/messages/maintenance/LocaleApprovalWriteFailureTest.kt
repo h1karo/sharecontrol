@@ -5,12 +5,15 @@ package ru.h1karo.sharecontrol.messages.maintenance
 
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import ru.h1karo.sharecontrol.messages.argumentNames
 import ru.h1karo.sharecontrol.messages.history.LocaleMetadataStore
+import ru.h1karo.sharecontrol.messages.maintenance.report.LocaleReportLine
+import ru.h1karo.sharecontrol.messages.maintenance.report.lines
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -95,9 +98,13 @@ internal class LocaleApprovalWriteFailureTest {
         val originalHistory = Files.readAllBytes(history)
 
         val failing = createService(root, currentReference)
-        val result = failing.approve("es", scope)
+        val failure = assertThrows(LocaleResult.Failure::class.java) { failing.approve("es", scope) }
+        assertEquals(history, failure.path)
+        val result = failure.lines()
+        assertEquals(listOf("file-error", "approved"), result.takeLast(2).map { it.key })
 
         if (Files.isRegularFile(history)) {
+            assertEquals("Simulated metadata publication failure", failure.cause.message)
             assertArrayEquals(originalHistory, Files.readAllBytes(history))
         } else {
             assertTrue(Files.isDirectory(history))

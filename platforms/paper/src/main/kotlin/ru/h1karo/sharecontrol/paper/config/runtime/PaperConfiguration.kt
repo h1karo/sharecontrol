@@ -80,7 +80,7 @@ internal class PaperConfiguration(
 
         val messages =
             try {
-                catalogs.loadInstalled(dataDirectory, settings.locales, exportShipped = true)
+                catalogs.installAndLoad(dataDirectory, settings.locales)
             } catch (failure: IOException) {
                 logger.log(Level.WARNING, "Cannot load installed locales. Using packaged catalogs.", failure)
                 catalogs.loadPackaged(settings.locales)
@@ -93,7 +93,7 @@ internal class PaperConfiguration(
     fun loadCandidate(): Snapshot {
         checkNotNull(active) { "ShareControl configuration is unavailable" }
         val settings = readSettings()
-        val messages = catalogs.loadInstalled(dataDirectory, settings.locales, exportShipped = false)
+        val messages = catalogs.loadInstalled(dataDirectory, settings.locales)
         return Snapshot(settings, messages)
     }
 

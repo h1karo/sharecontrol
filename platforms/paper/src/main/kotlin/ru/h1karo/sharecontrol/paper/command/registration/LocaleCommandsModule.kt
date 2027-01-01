@@ -16,8 +16,10 @@ import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleApprovalScope
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
-import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenanceMessages
-import ru.h1karo.sharecontrol.messages.maintenance.LocaleReportLine
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult
+import ru.h1karo.sharecontrol.messages.maintenance.report.LocaleMaintenanceMessages
+import ru.h1karo.sharecontrol.messages.maintenance.report.lines
+import ru.h1karo.sharecontrol.messages.maintenance.report.reportLines
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import ru.h1karo.sharecontrol.paper.command.PaperBranch
 
@@ -44,7 +46,13 @@ internal class LocaleCommandsModule : AbstractModule() {
             val operation = Operation.entries.find { it.name.equals(arguments.firstOrNull(), ignoreCase = true) }
             val request = operation?.parse(arguments) ?: return@PaperBranch false
             authorizer.authorize(context, operation.permission.node, BaseMessages.denied()) {
-                for (line in request.execute(maintenance.get())) {
+                val lines =
+                    try {
+                        reportLines(request.execute(maintenance.get()))
+                    } catch (failure: LocaleResult.Failure) {
+                        failure.lines()
+                    }
+                for (line in lines) {
                     val message = Message(LocaleMaintenanceMessages.domain.name, line.key, line.arguments)
                     context.reply(message)
                 }
@@ -85,7 +93,7 @@ internal class LocaleCommandsModule : AbstractModule() {
     }
 
     private sealed interface Request {
-        fun execute(maintenance: LocaleMaintenance): List<LocaleReportLine>
+        fun execute(maintenance: LocaleMaintenance): LocaleResult
 
         class Check(
             private val tag: String,

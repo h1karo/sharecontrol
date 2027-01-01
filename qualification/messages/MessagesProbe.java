@@ -317,7 +317,12 @@ public final class MessagesProbe extends JavaPlugin {
         Files.writeString(pack, spanish);
         fixture.fingerprint(pack, "operator restored Spanish");
         writeConfig("force", false, 1);
+        Path russian = locales.resolve("ru.properties");
+        byte[] beforeReload = Files.readAllBytes(russian);
+        Files.delete(russian);
         command("sc reload");
+        fixture.need(Files.notExists(russian), "reload leaves missing shipped catalog absent");
+        Files.write(russian, beforeReload);
         command("sc version");
         command("sc help");
         command("sharecontrol help");
@@ -340,7 +345,7 @@ public final class MessagesProbe extends JavaPlugin {
                 "usage", Set.of("branches"), "no-permission", Set.of()), Set.of());
         var store = new MessageCatalogStore(Set.of(domain));
         var auto = store.loadInstalled(data, new LocaleSettings(Locale.forLanguageTag("es"),
-            Locale.forLanguageTag("es"), LocaleSettings.Mode.AUTO), false);
+            Locale.forLanguageTag("es"), LocaleSettings.Mode.AUTO));
         var messages = new MessageService(() -> auto);
         var message = new Message("base", "version", Map.of("version", "&c{literal}"),
             Message.Cause.PERMISSION_DENIAL, Message.Channel.CHAT);
@@ -351,7 +356,7 @@ public final class MessagesProbe extends JavaPlugin {
         fixture.need(messages.resolve(message, Locale.JAPANESE).plainText()
             .equals("[ShareControl] Version de prueba &c{literal}"), "default locale fallback");
         var force = store.loadInstalled(data, new LocaleSettings(Locale.ENGLISH,
-            Locale.forLanguageTag("es"), LocaleSettings.Mode.FORCE), false);
+            Locale.forLanguageTag("es"), LocaleSettings.Mode.FORCE));
         fixture.need(new MessageService(() -> force).resolve(message, Locale.forLanguageTag("es-MX")).plainText()
             .equals("[ShareControl] Version de prueba &c{literal}"), "forced locale");
         Files.delete(locales.resolve("es-MX.properties"));
@@ -362,7 +367,7 @@ public final class MessagesProbe extends JavaPlugin {
         command("sc version");
         command("sc help");
         var broken = store.loadInstalled(data, new LocaleSettings(Locale.forLanguageTag("es"),
-            Locale.forLanguageTag("es"), LocaleSettings.Mode.FORCE), false);
+            Locale.forLanguageTag("es"), LocaleSettings.Mode.FORCE));
         fixture.need(broken.getDiagnostics().stream().anyMatch(d -> "base.version".equals(d.getKey())),
             "bad placeholder diagnosed");
         fixture.need(new MessageService(() -> broken).resolve(message, null).plainText()

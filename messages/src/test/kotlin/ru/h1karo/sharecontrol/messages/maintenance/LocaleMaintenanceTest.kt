@@ -14,9 +14,18 @@ import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import ru.h1karo.sharecontrol.messages.argumentNames
 import ru.h1karo.sharecontrol.messages.files.publishLocaleFile
 import ru.h1karo.sharecontrol.messages.history.LocaleMetadataStore
+import ru.h1karo.sharecontrol.messages.maintenance.report.LocaleReportLine
+import ru.h1karo.sharecontrol.messages.maintenance.report.lines
+import ru.h1karo.sharecontrol.messages.maintenance.report.reportLines
 import java.io.IOException
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.LockSupport
 import java.util.logging.Logger
 
 internal class LocaleMaintenanceTest {
@@ -28,16 +37,16 @@ internal class LocaleMaintenanceTest {
         val first = start("base.old" to "Old", "base.present" to "English")
         val savedLines = listOf("# owner", "base.present=Español", """retired.x=uno\""", "  dos")
         val spanish = install("es", savedLines.joinToString("\r\n"))
-        assertTrue(first.check("es").containsLine("history-gap"))
+        assertTrue(reportLines(first.check("es")).containsLine("history-gap"))
 
         val next = start("base.old" to "Old", "base.present" to "English", "new-domain.added" to "New {name}")
         val before = Files.readAllBytes(spanish)
-        val missing = next.check("es")
+        val missing = reportLines(next.check("es"))
         assertTrue(missing.containsLine("missing", "base.old"))
         assertTrue(missing.containsLine("new-missing", "new-domain.added"))
         assertArrayEquals(before, Files.readAllBytes(spanish))
 
-        val synced = next.sync("es").single()
+        val synced = reportLines(next.sync("es")).single()
         assertEquals("2", synced.arguments["added"])
         assertEquals("1", synced.arguments["annotated"])
         val after = Files.readAllBytes(spanish)
@@ -45,18 +54,18 @@ internal class LocaleMaintenanceTest {
         val annotatedPrefix = savedLines.take(2) + "# [ShareControl:unknown]"
         assertTrue(rendered.startsWith(annotatedPrefix.joinToString("\r\n")))
         assertTrue(rendered.contains(savedLines.drop(2).joinToString("\r\n", postfix = "\r\n")))
-        assertTrue(next.check("es").containsLine("awaiting", "new-domain.added"))
-        assertEquals("0", next.sync("es").single().arguments["added"])
+        assertTrue(reportLines(next.check("es")).containsLine("awaiting", "new-domain.added"))
+        assertEquals("0", reportLines(next.sync("es")).single().arguments["added"])
         assertArrayEquals(after, Files.readAllBytes(spanish))
 
         val upgraded = start("base.old" to "Old", "base.present" to "English", "new-domain.added" to "Changed {who}")
-        assertTrue(upgraded.check("es").containsLine("awaiting-changed", "new-domain.added"))
-        assertTrue(upgraded.check("es").containsLine("invalid-entry", "new-domain.added"))
-        assertEquals("0", upgraded.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertTrue(reportLines(upgraded.check("es")).containsLine("awaiting-changed", "new-domain.added"))
+        assertTrue(reportLines(upgraded.check("es")).containsLine("invalid-entry", "new-domain.added"))
+        assertEquals("0", reportLines(upgraded.approve("es", LocaleApprovalScope.All)).last().arguments["count"])
         assertArrayEquals(after, Files.readAllBytes(spanish))
         Files.writeString(spanish, rendered.replace("New {name}", "Traducido {who}"))
-        assertFalse(upgraded.check("es").containsLine("awaiting-changed", "new-domain.added"))
-        assertTrue(upgraded.check("es").containsLine("review", "new-domain.added"))
+        assertFalse(reportLines(upgraded.check("es")).containsLine("awaiting-changed", "new-domain.added"))
+        assertTrue(reportLines(upgraded.check("es")).containsLine("review", "new-domain.added"))
     }
 
     @Test
@@ -77,18 +86,18 @@ internal class LocaleMaintenanceTest {
 
         val updated = initial + mapOf("base.usage" to "Base changed", "updates.usage" to "Updates changed")
         val service = start(*updated.toList().toTypedArray())
-        assertTrue(service.check("es").containsLine("review", "updates.usage"))
+        assertTrue(reportLines(service.check("es")).containsLine("review", "updates.usage"))
         val before = Files.readAllBytes(spanish)
 
-        val scoped = service.approve("es", LocaleApprovalScope.Domain("updates")).last()
+        val scoped = reportLines(service.approve("es", LocaleApprovalScope.Domain("updates"))).last()
         assertEquals("1", scoped.arguments["count"])
-        assertFalse(service.check("es").containsLine("review", "updates.usage"))
-        assertTrue(service.check("es").containsLine("review", "base.usage"))
-        assertTrue(service.check("es-mx").containsLine("review", "updates.usage"))
-        assertTrue(service.check("es").containsLine("invalid-entry", "rules.message"))
+        assertFalse(reportLines(service.check("es")).containsLine("review", "updates.usage"))
+        assertTrue(reportLines(service.check("es")).containsLine("review", "base.usage"))
+        assertTrue(reportLines(service.check("es-mx")).containsLine("review", "updates.usage"))
+        assertTrue(reportLines(service.check("es")).containsLine("invalid-entry", "rules.message"))
 
-        assertEquals("1", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
-        assertEquals("0", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertEquals("1", reportLines(service.approve("es", LocaleApprovalScope.All)).last().arguments["count"])
+        assertEquals("0", reportLines(service.approve("es", LocaleApprovalScope.All)).last().arguments["count"])
         assertArrayEquals(before, Files.readAllBytes(spanish))
 
         val history = root.resolve("locale-history.properties")
@@ -100,11 +109,11 @@ internal class LocaleMaintenanceTest {
 
         val unrelatedUpgrade = updated + ("rules.message" to "New Rule")
         val restarted = start(*unrelatedUpgrade.toList().toTypedArray())
-        assertFalse(restarted.check("es").containsLine("review", "updates.usage"))
-        assertTrue(restarted.check("es-MX").containsLine("review", "updates.usage"))
+        assertFalse(reportLines(restarted.check("es")).containsLine("review", "updates.usage"))
+        assertTrue(reportLines(restarted.check("es-MX")).containsLine("review", "updates.usage"))
 
         Files.writeString(spanish, Files.readString(spanish).replace("Actualización", "Actualizaciones"))
-        assertTrue(restarted.check("es").containsLine("review", "updates.usage"))
+        assertTrue(reportLines(restarted.check("es")).containsLine("review", "updates.usage"))
     }
 
     @Test
@@ -134,7 +143,7 @@ internal class LocaleMaintenanceTest {
         val originalCatalog = Files.readAllBytes(spanish)
         assertThrows(IOException::class.java) { running.recordStartedReference() }
         available = true
-        val before = running.check("es")
+        val before = reportLines(running.check("es"))
         assertFalse(before.containsLine("history-gap"))
         val review = before.single { it.key == "review" && it.arguments["key"] == "base.one" }
         assertEquals("Earlier one", review.arguments["old"])
@@ -144,8 +153,11 @@ internal class LocaleMaintenanceTest {
         assertArrayEquals(originalHistory, Files.readAllBytes(history))
         assertArrayEquals(originalCatalog, Files.readAllBytes(spanish))
 
-        assertEquals("1", running.approve("es", LocaleApprovalScope.Key("base.one")).last().arguments["count"])
-        val check = running.check("es")
+        assertEquals(
+            "1",
+            reportLines(running.approve("es", LocaleApprovalScope.Key("base.one"))).last().arguments["count"],
+        )
+        val check = reportLines(running.check("es"))
         assertFalse(check.containsLine("review", "base.one"))
         assertTrue(check.containsLine("review", "base.two"))
         assertTrue(check.containsLine("removed", "base.retired"))
@@ -157,18 +169,27 @@ internal class LocaleMaintenanceTest {
         val initial = start("base.one" to "First", "commands.two" to "Second")
         val spanish = install("es", "base.one=Uno\ncommands.two=Dos\n")
         install("es-MX", "base.one=Otro\ncommands.two=Segundo\n")
-        assertEquals("1", initial.approve("es", LocaleApprovalScope.Key("base.one")).last().arguments["count"])
-        assertEquals("1", initial.approve("es", LocaleApprovalScope.Key("commands.two")).last().arguments["count"])
-        assertEquals("1", initial.approve("es-MX", LocaleApprovalScope.Key("base.one")).last().arguments["count"])
+        assertEquals(
+            "1",
+            reportLines(initial.approve("es", LocaleApprovalScope.Key("base.one"))).last().arguments["count"],
+        )
+        assertEquals(
+            "1",
+            reportLines(initial.approve("es", LocaleApprovalScope.Key("commands.two"))).last().arguments["count"],
+        )
+        assertEquals(
+            "1",
+            reportLines(initial.approve("es-MX", LocaleApprovalScope.Key("base.one"))).last().arguments["count"],
+        )
 
         val equivalent = listOf("# comment", """base.one=U\u006eo""", "commands.two=Dos")
         Files.writeString(spanish, equivalent.joinToString("\n"))
         val restarted = start("base.one" to "First", "commands.two" to "Second")
-        assertFalse(restarted.check("es").containsLine("local-review", "base.one"))
+        assertFalse(reportLines(restarted.check("es")).containsLine("local-review", "base.one"))
 
         Files.writeString(spanish, "base.one=Primero\ncommands.two=Segundo\n")
         install("es-MX", "base.one=Región\ncommands.two=Segundo\n")
-        val check = restarted.check("es")
+        val check = reportLines(restarted.check("es"))
         val review = check.single { it.key == "local-review" && it.arguments["key"] == "base.one" }
         assertEquals("First", review.arguments["english"])
         assertEquals("Primero", review.arguments["value"])
@@ -176,36 +197,39 @@ internal class LocaleMaintenanceTest {
         assertTrue(check.containsLine("local-review", "commands.two"))
         assertFalse(check.containsLine("review", "base.one"))
 
-        val scoped = restarted.approve("es", LocaleApprovalScope.Domain("base")).last()
+        val scoped = reportLines(restarted.approve("es", LocaleApprovalScope.Domain("base"))).last()
         assertEquals("1", scoped.arguments["count"])
-        assertFalse(restarted.check("es").containsLine("local-review", "base.one"))
-        assertTrue(restarted.check("es").containsLine("local-review", "commands.two"))
-        assertEquals("1", restarted.approve("es", LocaleApprovalScope.All).last().arguments["count"])
-        assertEquals("0", restarted.approve("es", LocaleApprovalScope.All).last().arguments["count"])
-        assertTrue(restarted.check("es-MX").containsLine("local-review", "base.one"))
-        assertFalse(restarted.check("es").containsLine("local-review", "commands.two"))
+        assertFalse(reportLines(restarted.check("es")).containsLine("local-review", "base.one"))
+        assertTrue(reportLines(restarted.check("es")).containsLine("local-review", "commands.two"))
+        assertEquals("1", reportLines(restarted.approve("es", LocaleApprovalScope.All)).last().arguments["count"])
+        assertEquals("0", reportLines(restarted.approve("es", LocaleApprovalScope.All)).last().arguments["count"])
+        assertTrue(reportLines(restarted.check("es-MX")).containsLine("local-review", "base.one"))
+        assertFalse(reportLines(restarted.check("es")).containsLine("local-review", "commands.two"))
     }
 
     @Test
     fun removedStubStopsCountingAsPendingUntilItsKeyReturns() {
         val initial = start("base.removed" to "Removed", "base.keep" to "Keep")
         val spanish = install("es", "base.keep=Conservar\n")
-        assertEquals("1", initial.sync("es").single().arguments["added"])
-        assertTrue(initial.check("es").containsLine("awaiting", "base.removed"))
+        assertEquals("1", reportLines(initial.sync("es")).single().arguments["added"])
+        assertTrue(reportLines(initial.check("es")).containsLine("awaiting", "base.removed"))
 
         val removal = start("base.keep" to "Keep")
-        assertEquals("1", removal.sync("es").single().arguments["annotated"])
-        val removed = removal.check("es")
+        assertEquals("1", reportLines(removal.sync("es")).single().arguments["annotated"])
+        val removed = reportLines(removal.check("es"))
         assertTrue(removed.containsLine("removed", "base.removed"))
         assertFalse(removed.containsLine("awaiting", "base.removed"))
-        assertEquals("0", removal.approve("es", LocaleApprovalScope.Domain("base")).last().arguments["awaiting"])
-        assertEquals("0", removal.approve("es", LocaleApprovalScope.All).last().arguments["awaiting"])
+        assertEquals(
+            "0",
+            reportLines(removal.approve("es", LocaleApprovalScope.Domain("base"))).last().arguments["awaiting"],
+        )
+        assertEquals("0", reportLines(removal.approve("es", LocaleApprovalScope.All)).last().arguments["awaiting"])
         assertTrue(Files.readString(spanish).contains("[ShareControl:todo "))
 
         val restored = start("base.removed" to "Removed", "base.keep" to "Keep")
-        assertTrue(restored.check("es").containsLine("awaiting", "base.removed"))
-        assertEquals("1", restored.sync("es").single().arguments["cleared"])
-        assertTrue(restored.check("es").containsLine("awaiting", "base.removed"))
+        assertTrue(reportLines(restored.check("es")).containsLine("awaiting", "base.removed"))
+        assertEquals("1", reportLines(restored.sync("es")).single().arguments["cleared"])
+        assertTrue(reportLines(restored.check("es")).containsLine("awaiting", "base.removed"))
     }
 
     @Test
@@ -220,18 +244,18 @@ internal class LocaleMaintenanceTest {
             """.trimIndent() + "\n"
         val spanish = install("es", ownerSource)
         val removal = start("base.keep" to "Keep")
-        val report = removal.check("es").single { it.key == "removed" }
+        val report = reportLines(removal.check("es")).single { it.key == "removed" }
         assertEquals("Removal English", report.arguments["english"])
 
-        assertEquals("1", removal.sync("es").single().arguments["annotated"])
-        assertEquals("0", removal.sync("es").single().arguments["annotated"])
+        assertEquals("1", reportLines(removal.sync("es")).single().arguments["annotated"])
+        assertEquals("0", reportLines(removal.sync("es")).single().arguments["annotated"])
         val annotated = Files.readString(spanish)
         assertTrue(annotated.startsWith("# owner\n# [ShareControl:unknown]"))
         assertTrue(annotated.endsWith(ownerSource.substringAfter('\n')))
 
         val restored = start("base.removed" to "Removal English", "base.keep" to "Keep")
-        assertTrue(restored.check("es").containsLine("review", "base.removed"))
-        assertEquals("1", restored.sync("es").single().arguments["cleared"])
+        assertTrue(reportLines(restored.check("es")).containsLine("review", "base.removed"))
+        assertEquals("1", reportLines(restored.sync("es")).single().arguments["cleared"])
         assertEquals(ownerSource, Files.readString(spanish))
     }
 
@@ -241,9 +265,12 @@ internal class LocaleMaintenanceTest {
         val spanish = install("es", "base.ok=first")
         val invalid = byteArrayOf(0xff.toByte())
         Files.write(spanish, invalid)
-        assertEquals("file-error", service.check("es").single().key)
-        assertEquals("file-error", service.sync("es").single().key)
-        assertEquals("0", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        val check = assertThrows(LocaleResult.Failure::class.java) { service.check("es") }
+        val sync = assertThrows(LocaleResult.Failure::class.java) { service.sync("es") }
+        val approval = assertThrows(LocaleResult.Failure::class.java) { service.approve("es", LocaleApprovalScope.All) }
+        assertEquals("file-error", check.lines().single().key)
+        assertEquals("file-error", sync.lines().single().key)
+        assertEquals("0", approval.lines().last().arguments["count"])
         assertArrayEquals(invalid, Files.readAllBytes(spanish))
     }
 
@@ -253,17 +280,21 @@ internal class LocaleMaintenanceTest {
         val english = install("en", "base.usage=Edited by owner\n")
         val oldEnglish = Files.readAllBytes(english)
 
-        assertTrue(service.check("es").containsLine("missing-file"))
-        assertEquals("1", service.sync("es").single().arguments["added"])
-        val pending = service.check("es").single { it.key == "awaiting" }
+        val missing = assertThrows(LocaleResult.Failure::class.java) { service.check("es") }
+        assertTrue(missing.lines().containsLine("missing-file"))
+        assertEquals("1", reportLines(service.sync("es")).single().arguments["added"])
+        val pending = reportLines(service.check("es")).single { it.key == "awaiting" }
         assertEquals("Packaged usage", pending.arguments["value"])
-        val pendingApproval = service.approve("es", LocaleApprovalScope.Key("base.usage"))
+        val pendingApproval = reportLines(service.approve("es", LocaleApprovalScope.Key("base.usage")))
         assertTrue(pendingApproval.containsLine("cannot-approve-todo", "base.usage"))
         assertEquals("0", pendingApproval.last().arguments["count"])
 
         install("es", "base.usage=Packaged usage\n")
-        assertFalse(service.check("es").containsLine("awaiting", "base.usage"))
-        assertEquals("1", service.approve("es", LocaleApprovalScope.Key("base.usage")).last().arguments["count"])
+        assertFalse(reportLines(service.check("es")).containsLine("awaiting", "base.usage"))
+        assertEquals(
+            "1",
+            reportLines(service.approve("es", LocaleApprovalScope.Key("base.usage"))).last().arguments["count"],
+        )
         assertArrayEquals(oldEnglish, Files.readAllBytes(english))
     }
 
@@ -294,15 +325,15 @@ internal class LocaleMaintenanceTest {
         val scopes =
             listOf(LocaleApprovalScope.Key("base.help"), LocaleApprovalScope.Domain("base"), LocaleApprovalScope.All)
         for (scope in scopes) {
-            assertTrue(service.check("es").containsLine("awaiting-changed", "base.help"))
-            val summary = service.approve("es", scope).last()
+            assertTrue(reportLines(service.check("es")).containsLine("awaiting-changed", "base.help"))
+            val summary = reportLines(service.approve("es", scope)).last()
             assertEquals("0", summary.arguments["count"])
             assertEquals("1", summary.arguments["awaiting"])
         }
 
         assertEquals(source, Files.readString(path))
         Files.writeString(path, source.substringAfter('\n'))
-        assertEquals("1", service.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertEquals("1", reportLines(service.approve("es", LocaleApprovalScope.All)).last().arguments["count"])
     }
 
     @Test
@@ -314,19 +345,19 @@ internal class LocaleMaintenanceTest {
         val gap = listOf("", " \t\u000c", "# note", "").joinToString("\r\n")
         val spaced = stub.replace("base.help=", gap + "base.help=")
         Files.writeString(path, spaced)
-        assertTrue(first.check("es").containsLine("awaiting", "base.help"))
-        val single = first.approve("es", LocaleApprovalScope.Key("base.help"))
+        assertTrue(reportLines(first.check("es")).containsLine("awaiting", "base.help"))
+        val single = reportLines(first.approve("es", LocaleApprovalScope.Key("base.help")))
         assertTrue(single.containsLine("cannot-approve-todo", "base.help"))
 
         val next = start("base.help" to "New help")
-        assertTrue(next.check("es").containsLine("awaiting-changed", "base.help"))
-        val summary = next.approve("es", LocaleApprovalScope.All).last()
+        assertTrue(reportLines(next.check("es")).containsLine("awaiting-changed", "base.help"))
+        val summary = reportLines(next.approve("es", LocaleApprovalScope.All)).last()
         assertEquals("0", summary.arguments["count"])
         assertEquals("1", summary.arguments["awaiting"])
         assertEquals(spaced, Files.readString(path))
 
         Files.writeString(path, spaced.replace("base.help=", "base.other=Other\nbase.help="))
-        assertFalse(next.check("es").containsLine("awaiting-changed", "base.help"))
+        assertFalse(reportLines(next.check("es")).containsLine("awaiting-changed", "base.help"))
     }
 
     @Test
@@ -334,16 +365,16 @@ internal class LocaleMaintenanceTest {
         val service = start("updates.usage" to "Usage")
         val entries = listOf("updates.usage=Uso", "updates=typo", "updates.old.key=Retired")
         install("es", entries.joinToString("\n"))
-        assertTrue(service.check("es").containsLine("unknown", "updates"))
+        assertTrue(reportLines(service.check("es")).containsLine("unknown", "updates"))
 
-        val domain = service.approve("es", LocaleApprovalScope.Domain("updates"))
+        val domain = reportLines(service.approve("es", LocaleApprovalScope.Domain("updates")))
         assertFalse(domain.containsLine("unknown", "updates"))
         assertTrue(domain.containsLine("unknown", "updates.old.key"))
-        val nested = service.approve("es", LocaleApprovalScope.Domain("updates.old"))
+        val nested = reportLines(service.approve("es", LocaleApprovalScope.Domain("updates.old")))
         assertEquals("0", nested.last().arguments["diagnostics"])
         assertEquals("1", domain.last().arguments["diagnostics"])
 
-        val all = service.approve("es", LocaleApprovalScope.All)
+        val all = reportLines(service.approve("es", LocaleApprovalScope.All))
         assertTrue(all.containsLine("unknown", "updates"))
         assertEquals("2", all.last().arguments["diagnostics"])
     }
@@ -357,7 +388,7 @@ internal class LocaleMaintenanceTest {
 
         val scopes = mapOf(LocaleApprovalScope.All to "--all", LocaleApprovalScope.Domain("base") to "--domain base")
         for ((scope, name) in scopes) {
-            val result = service.approve("es", scope)
+            val result = assertThrows(LocaleResult.Failure::class.java) { service.approve("es", scope) }.lines()
             assertEquals(listOf("file-error", "approved"), result.map { it.key })
             val summary = result.last().arguments
             assertEquals(name, summary["scope"])
@@ -376,12 +407,12 @@ internal class LocaleMaintenanceTest {
         install("es", "base.changed=Hola {wrong}")
         val current = start("base.changed" to "After {user}")
 
-        val lines = current.check("es")
+        val lines = reportLines(current.check("es"))
         assertEquals(listOf("invalid-entry", "review"), lines.map { it.key })
         assertEquals("Hola {wrong}", lines.last().arguments["value"])
-        val approval = current.approve("es", LocaleApprovalScope.Key("base.changed"))
+        val approval = reportLines(current.approve("es", LocaleApprovalScope.Key("base.changed")))
         assertEquals("0", approval.last().arguments["count"])
-        assertEquals(lines, current.check("es"))
+        assertEquals(lines, reportLines(current.check("es")))
     }
 
     @Test
@@ -394,7 +425,65 @@ internal class LocaleMaintenanceTest {
         install("es", "base.key=Hola")
 
         val updated = start("base.key" to "Changed")
-        assertEquals("Original", updated.check("es").single().arguments["old"])
+        assertEquals("Original", reportLines(updated.check("es")).single().arguments["old"])
+    }
+
+    @Test
+    fun failedSyncPublicationPreservesTheCauseAndLeavesTheCatalogAbsent() {
+        FileSystems.newFileSystem(root.resolve("locales.zip"), mapOf("create" to "true")).use { zip ->
+            val directory = zip.getPath("/ShareControl")
+            Files.createDirectories(directory.resolve("locales"))
+            val english = mapOf("base.one" to ReferenceTemplate("Hello", emptySet()))
+            val running = LocaleMaintenance(directory, english, Logger.getAnonymousLogger())
+            val failure = assertThrows(LocaleResult.Failure::class.java) { running.sync("es") }
+
+            val path = directory.resolve("locales/es.properties")
+            assertEquals(path, failure.path)
+            assertTrue(failure.cause.cause is UnsupportedOperationException)
+            assertTrue(Files.notExists(path))
+            val line = failure.lines().single()
+            assertEquals("file-error", line.key)
+            assertEquals(path.toString(), line.arguments["path"])
+            assertEquals(failure.cause.message, line.arguments["reason"])
+        }
+    }
+
+    @Test
+    fun checkDuringApprovalSeesThePublishedHistory() {
+        start("base.one" to "Earlier")
+        install("es", "base.one=Hola")
+        val english = mapOf("base.one" to ReferenceTemplate("Revised", emptySet()))
+        val logger = Logger.getAnonymousLogger()
+        val writing = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val store =
+            LocaleMetadataStore(root, logger) { path, original, updated ->
+                writing.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                publishLocaleFile(path, original, updated)
+            }
+        val running = LocaleMaintenance(root, english, store, logger)
+        assertTrue(reportLines(running.check("es")).containsLine("review", "base.one"))
+        Executors.newSingleThreadExecutor().use { pool ->
+            val approval = pool.submit<LocaleResult> { running.approve("es", LocaleApprovalScope.All) }
+            val result = FutureTask { running.check("es") }
+            val reader = Thread(result)
+            try {
+                assertTrue(writing.await(10, TimeUnit.SECONDS))
+                reader.start()
+                while (reader.state != Thread.State.BLOCKED && !result.isDone) {
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1))
+                }
+
+                assertFalse(result.isDone)
+            } finally {
+                release.countDown()
+                reader.join()
+            }
+
+            assertEquals("1", reportLines(approval.get()).last().arguments["count"])
+            assertEquals("current", reportLines(result.get()).single().key)
+        }
     }
 
     private fun start(vararg references: Pair<String, String>): LocaleMaintenance {

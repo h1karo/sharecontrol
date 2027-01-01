@@ -14,3 +14,10 @@ sealed interface LocaleApprovalScope {
 
     data object All : LocaleApprovalScope
 }
+
+internal fun LocaleApprovalScope.includes(key: String?): Boolean =
+    when (this) {
+        is LocaleApprovalScope.Key -> key == this.key
+        is LocaleApprovalScope.Domain -> key != null && '.' in key && key.substringBefore('.') == domain
+        LocaleApprovalScope.All -> true
+    }

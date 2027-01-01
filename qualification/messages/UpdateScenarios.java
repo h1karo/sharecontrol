@@ -52,7 +52,7 @@ final class UpdateScenarios {
             Map.of("help", Set.of(), "version", Set.of("version"),
                 "usage", Set.of("branches"), "no-permission", Set.of()), Set.of());
         var snapshot = new MessageCatalogStore(Set.of(domain)).loadInstalled(root,
-            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.AUTO), false);
+            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.AUTO));
         var messages = new MessageService(() -> snapshot);
         var input = new SelectionInput(new PlatformVersion("paper", System.getenv("PAPER_BUILD")),
             "26.3", 25, "stable", "2.9.9");
