@@ -16,7 +16,7 @@ data class PluginSettingsSnapshot(
         fun recovery(): PluginSettingsSnapshot =
             PluginSettingsSnapshot(
                 worlds = WorldPolicies.recovery(),
-                locales = LocaleSettingsReader.defaults,
+                locales = LocaleSettings(),
                 updates = UpdateSettings(backgroundChecks = false, notifyOnJoin = false),
             )
     }

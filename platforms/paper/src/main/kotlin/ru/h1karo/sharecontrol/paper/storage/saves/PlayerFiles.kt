@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.storage.profiles
+package ru.h1karo.sharecontrol.paper.storage.saves
 
 import net.kyori.adventure.nbt.BinaryTagIO
 import net.kyori.adventure.nbt.CompoundBinaryTag
@@ -15,6 +15,12 @@ import java.util.UUID
 internal class PlayerFiles(
     private val levelDirectory: () -> Path,
 ) {
+    /** Capture the directory on the server thread before asynchronous login reads. */
+    fun forCurrentLevel(): PlayerFiles {
+        val directory = levelDirectory()
+        return PlayerFiles { directory }
+    }
+
     /** Capture one primary file, retaining any read failure for the caller's recovery boundary. */
     @Suppress("TooGenericExceptionCaught")
     fun readPrimary(id: UUID): SavedPlayerEvidence =

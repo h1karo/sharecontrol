@@ -11,6 +11,7 @@ import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -350,10 +351,11 @@ internal class PaperPlayerProfiles
             fun create(
                 plugin: JavaPlugin,
                 server: Server,
+                files: PlayerFiles,
             ): PaperPlayerProfiles =
                 PaperPlayerProfiles(
                     server,
-                    PlayerFiles { server.levelDirectory },
+                    files,
                     Keys(NamespacedKey(plugin, "player_profiles"), NamespacedKey(plugin, "profiles_quarantine")),
                     PlayerStorageDiagnostics { plugin.logger },
                 )

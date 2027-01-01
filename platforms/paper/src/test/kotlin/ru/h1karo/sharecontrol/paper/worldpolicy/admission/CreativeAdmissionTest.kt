@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.bootstrap
+package ru.h1karo.sharecontrol.paper.worldpolicy.admission
 
 import com.destroystokyo.paper.profile.PlayerProfile
 import io.papermc.paper.connection.PlayerConfigurationConnection
@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import java.io.IOException
 import java.lang.reflect.Proxy
 import java.net.InetAddress
@@ -139,7 +140,7 @@ internal class CreativeAdmissionTest {
             CreativeAdmission(
                 creativeAdmissionEnabled = { true },
                 defaultGameMode = { GameMode.CREATIVE },
-                savedMode = SavedPlayerMode(level, false),
+                savedMode = SavedPlayerMode(PlayerFiles { level }, false),
                 logger = logger,
             )
 
@@ -211,7 +212,7 @@ internal class CreativeAdmissionTest {
             CreativeAdmission(
                 creativeAdmissionEnabled = { false },
                 defaultGameMode = { GameMode.SURVIVAL },
-                savedMode = SavedPlayerMode(level, true),
+                savedMode = SavedPlayerMode(PlayerFiles { level }, true),
                 logger = logger,
             )
 
@@ -266,7 +267,8 @@ internal class CreativeAdmissionTest {
         val offlineId = UUID.nameUUIDFromBytes("OfflinePlayer:Reader".toByteArray())
         val fallback = writePlayerMode(level, offlineId, 0)
         val original = Files.readAllBytes(fallback)
-        val admission = CreativeAdmission({ false }, { GameMode.SURVIVAL }, SavedPlayerMode(level, true), logger)
+        val savedMode = SavedPlayerMode(PlayerFiles { level }, true)
+        val admission = CreativeAdmission({ false }, { GameMode.SURVIVAL }, savedMode, logger)
         logger.filter = Filter { error("Broken handler") }
         val preLogin = session.preLoginEvent()
 
@@ -326,7 +328,7 @@ internal class CreativeAdmissionTest {
     private fun admission(
         level: Path,
         default: () -> GameMode = { GameMode.SURVIVAL },
-    ): CreativeAdmission = CreativeAdmission({ false }, default, SavedPlayerMode(level, false), logger)
+    ): CreativeAdmission = CreativeAdmission({ false }, default, SavedPlayerMode(PlayerFiles { level }, false), logger)
 
     private fun gameModeChange(
         mode: GameMode,

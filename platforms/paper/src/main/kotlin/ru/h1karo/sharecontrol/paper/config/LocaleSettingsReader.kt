@@ -13,17 +13,11 @@ import java.util.Locale
 internal object LocaleSettingsReader {
     private val LOCALE_KEYS = setOf("console", "default", "mode")
 
-    val defaults =
-        LocaleSettings(
-            console = Locale.ENGLISH,
-            default = Locale.ENGLISH,
-            mode = LocaleSettings.Mode.AUTO,
-        )
-
     fun read(
-        root: Map<*, *>,
+        root: Map<String, *>,
         yaml: String,
     ): LocaleSettings {
+        val defaults = LocaleSettings()
         if ("locale" !in root) {
             return defaults
         }
@@ -38,7 +32,7 @@ internal object LocaleSettingsReader {
                     else -> invalid("locale.mode", "expected auto or force")
                 }
             } else {
-                LocaleSettings.Mode.AUTO
+                defaults.mode
             }
 
         // YAML 1.1 folds bare no into false. Re-read only locale tags with that spelling resolved as text.
@@ -50,18 +44,19 @@ internal object LocaleSettingsReader {
             }
 
         return LocaleSettings(
-            console = readLocale(languageTags, "console"),
-            default = readLocale(languageTags, "default"),
+            console = readLocale(languageTags, "console", defaults.console),
+            default = readLocale(languageTags, "default", defaults.default),
             mode = mode,
         )
     }
 
     private fun readLocale(
-        section: Map<*, *>,
+        section: Map<String, *>,
         field: String,
+        fallback: Locale,
     ): Locale {
         if (field !in section) {
-            return Locale.ENGLISH
+            return fallback
         }
 
         val path = "locale.$field"

@@ -4,66 +4,53 @@
 package ru.h1karo.sharecontrol.paper.config
 
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
-import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import java.util.Collections
 import java.util.Locale
 
 /** Immutable configuration for defaults and world-name overrides. */
 class WorldPolicies private constructor(
-    val defaults: BlockRules,
-    worldOverrides: Map<String, BlockRules>,
+    private val defaultPolicy: Policy,
+    overrides: Map<Name, Policy>,
     val creativeAdmissionEnabled: Boolean,
-    private val creativeByDefault: Boolean,
-    creativeOverrides: Map<String, Boolean>,
 ) {
-    val worldOverrides: Map<String, BlockRules> = Collections.unmodifiableMap(worldOverrides.toMap())
+    internal class Policy(
+        val rules: BlockRules,
+        val admitsCreative: Boolean,
+    )
 
-    private val normalizedWorldOverrides = this.worldOverrides.mapKeys { (name, _) -> normalizeWorldName(name) }
-    private val normalizedCreativeOverrides =
-        creativeOverrides.toMap().mapKeys { (worldName, _) -> normalizeWorldName(worldName) }
+    /** Preserve display spelling while using the same identity for validation and lookup. */
+    internal class Name(
+        val spelling: String,
+    ) {
+        private val normalized = spelling.lowercase(Locale.ROOT)
 
-    /** Resolve by the configured world name, including worlds loaded after plugin startup. */
-    fun resolve(worldName: String): BlockRules = normalizedWorldOverrides[normalizeWorldName(worldName)] ?: defaults
+        override fun equals(other: Any?): Boolean = other is Name && normalized == other.normalized
 
-    fun admitsCreative(worldName: String): Boolean =
-        creativeAdmissionEnabled && (normalizedCreativeOverrides[normalizeWorldName(worldName)] ?: creativeByDefault)
+        override fun hashCode(): Int = normalized.hashCode()
+    }
+
+    private val policies = overrides.toMap()
+    val defaults: BlockRules = defaultPolicy.rules
+    val worldOverrides: Map<String, BlockRules> =
+        Collections.unmodifiableMap(policies.entries.associate { (name, policy) -> name.spelling to policy.rules })
+
+    private fun policy(worldName: String): Policy = policies[Name(worldName)] ?: defaultPolicy
+
+    fun resolve(worldName: String): BlockRules = policy(worldName).rules
+
+    fun admitsCreative(worldName: String): Boolean = creativeAdmissionEnabled && policy(worldName).admitsCreative
 
     companion object {
-        internal fun normalizeWorldName(worldName: String): String = worldName.lowercase(Locale.ROOT)
-
-        private val defaultMaterials =
-            setOf(
-                CreativeBlockMaterial.STONE,
-                CreativeBlockMaterial.COBBLESTONE,
-                CreativeBlockMaterial.OAK_PLANKS,
-                CreativeBlockMaterial.BRICKS,
-                CreativeBlockMaterial.GLASS,
-                CreativeBlockMaterial.SMOOTH_STONE,
-            )
-
         fun recovery(): WorldPolicies =
             WorldPolicies(
-                defaults = BlockRules.protected(),
-                worldOverrides = emptyMap(),
+                Policy(BlockRules.protected(), admitsCreative = false),
+                emptyMap(),
                 creativeAdmissionEnabled = false,
-                creativeByDefault = false,
-                creativeOverrides = emptyMap(),
             )
 
         internal fun validated(
-            defaults: BlockRules,
-            worldOverrides: Map<String, BlockRules>,
-            creativeByDefault: Boolean,
-            creativeOverrides: Map<String, Boolean>,
-        ): WorldPolicies =
-            WorldPolicies(
-                defaults = defaults,
-                worldOverrides = worldOverrides,
-                creativeAdmissionEnabled = true,
-                creativeByDefault = creativeByDefault,
-                creativeOverrides = creativeOverrides,
-            )
-
-        internal fun initialMaterials(): Set<CreativeBlockMaterial> = defaultMaterials
+            defaults: Policy,
+            overrides: Map<Name, Policy>,
+        ): WorldPolicies = WorldPolicies(defaults, overrides, creativeAdmissionEnabled = true)
     }
 }

@@ -6,57 +6,60 @@ package ru.h1karo.sharecontrol.paper.config
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
+import ru.h1karo.sharecontrol.paper.config.WorldPolicies.Name
+import ru.h1karo.sharecontrol.paper.config.WorldPolicies.Policy
 import java.util.Collections
 
 internal object WorldPoliciesReader {
     private val POLICY_KEYS = setOf("marked-block-break", "creative-materials", "creative-admission")
 
-    fun read(root: Map<*, *>): WorldPolicies {
+    private val defaultMaterials =
+        setOf(
+            CreativeBlockMaterial.STONE,
+            CreativeBlockMaterial.COBBLESTONE,
+            CreativeBlockMaterial.OAK_PLANKS,
+            CreativeBlockMaterial.BRICKS,
+            CreativeBlockMaterial.GLASS,
+            CreativeBlockMaterial.SMOOTH_STONE,
+        )
+
+    fun read(root: Map<String, *>): WorldPolicies {
         val defaultsSection = section(root["defaults"], "defaults")
         rejectUnknownKeys(defaultsSection, POLICY_KEYS, "defaults")
         val creativeByDefault = readCreativeAdmission(defaultsSection, "defaults", inherited = true)
-        val defaults =
-            readPolicy(
-                defaultsSection,
-                "defaults",
-                MarkedBlockBreakPolicy.PROTECT,
-                WorldPolicies.initialMaterials(),
-            )
+        val rules = readPolicy(defaultsSection, "defaults", MarkedBlockBreakPolicy.PROTECT, defaultMaterials)
+        val defaults = Policy(rules, creativeByDefault)
+        val worlds = section(root["worlds"], "worlds")
+        return WorldPolicies.validated(defaults, readOverrides(worlds, defaults))
+    }
 
-        val overridesSection = section(root["worlds"], "worlds")
-        val overrides = linkedMapOf<String, BlockRules>()
-        val creativeOverrides = linkedMapOf<String, Boolean>()
-        val normalizedWorldNames = mutableSetOf<String>()
-
-        for ((key, value) in overridesSection) {
-            val worldName = key as? String ?: invalid("worlds", "world names must be strings")
-            val worldPath = pathKey("worlds", worldName)
-
+    private fun readOverrides(
+        worlds: Map<String, *>,
+        defaults: Policy,
+    ): Map<Name, Policy> {
+        val overrides = linkedMapOf<Name, Policy>()
+        for ((worldName, value) in worlds) {
+            val path = pathKey("worlds", worldName)
             if (worldName.isBlank()) {
-                invalid(worldPath, "world name cannot be blank")
+                invalid(path, "world name cannot be blank")
             }
 
-            if (!normalizedWorldNames.add(WorldPolicies.normalizeWorldName(worldName))) {
-                invalid(worldPath, "ambiguous world override; world names must be unique ignoring case")
+            val name = Name(worldName)
+            if (name in overrides) {
+                invalid(path, "ambiguous world override; world names must be unique ignoring case")
             }
 
-            val worldSection = section(value, worldPath)
-            rejectUnknownKeys(worldSection, POLICY_KEYS, worldPath)
-            overrides[worldName] =
-                readPolicy(worldSection, worldPath, defaults.markedBlockBreak, defaults.creativeMaterials)
-            creativeOverrides[worldName] = readCreativeAdmission(worldSection, worldPath, creativeByDefault)
+            val world = section(value, path)
+            rejectUnknownKeys(world, POLICY_KEYS, path)
+            val rules = readPolicy(world, path, defaults.rules.markedBlockBreak, defaults.rules.creativeMaterials)
+            overrides[name] = Policy(rules, readCreativeAdmission(world, path, defaults.admitsCreative))
         }
 
-        return WorldPolicies.validated(
-            defaults = defaults,
-            worldOverrides = overrides,
-            creativeByDefault = creativeByDefault,
-            creativeOverrides = creativeOverrides,
-        )
+        return overrides
     }
 
     private fun readCreativeAdmission(
-        section: Map<*, *>,
+        section: Map<String, *>,
         path: String,
         inherited: Boolean,
     ): Boolean =
@@ -68,7 +71,7 @@ internal object WorldPoliciesReader {
         }
 
     private fun readPolicy(
-        section: Map<*, *>,
+        section: Map<String, *>,
         path: String,
         inheritedBreakPolicy: MarkedBlockBreakPolicy,
         inheritedMaterials: Set<CreativeBlockMaterial>,
@@ -90,7 +93,7 @@ internal object WorldPoliciesReader {
     }
 
     private fun readBreakPolicy(
-        section: Map<*, *>,
+        section: Map<String, *>,
         path: String,
         inherited: MarkedBlockBreakPolicy,
     ): MarkedBlockBreakPolicy {

@@ -14,7 +14,7 @@ import org.yaml.snakeyaml.resolver.Resolver
 internal fun parseRoot(
     yaml: String,
     resolver: Resolver = Resolver(),
-): Map<*, *> {
+): Map<String, *> {
     // SnakeYAML can throw NumberFormatException for malformed explicitly tagged scalars.
     val parsed =
         try {
@@ -36,22 +36,23 @@ private fun yamlParser(resolver: Resolver): Yaml {
 internal fun section(
     value: Any?,
     path: String,
-): Map<*, *> {
+): Map<String, *> {
     val section = value as? Map<*, *> ?: invalid(path, "expected a mapping")
     if (section.keys.any { it !is String }) {
         invalid(path, "mapping keys must be strings")
     }
 
-    return section
+    @Suppress("UNCHECKED_CAST")
+    return section as Map<String, *>
 }
 
 internal fun rejectUnknownKeys(
-    section: Map<*, *>,
+    section: Map<String, *>,
     allowedKeys: Set<String>,
     path: String,
 ) {
     val unknownKey = section.keys.firstOrNull { it !in allowedKeys } ?: return
-    invalid(pathKey(path, unknownKey.toString()), "unknown configuration key")
+    invalid(pathKey(path, unknownKey), "unknown configuration key")
 }
 
 internal fun invalid(

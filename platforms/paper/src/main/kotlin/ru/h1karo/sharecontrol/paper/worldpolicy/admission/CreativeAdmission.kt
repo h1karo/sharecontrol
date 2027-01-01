@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.bootstrap
+package ru.h1karo.sharecontrol.paper.worldpolicy.admission
 
 import io.papermc.paper.connection.PlayerConfigurationConnection
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent

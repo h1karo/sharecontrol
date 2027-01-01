@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.bootstrap
+package ru.h1karo.sharecontrol.paper.worldpolicy.admission
 
 import org.bukkit.GameMode
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -24,7 +25,7 @@ internal class SavedPlayerModeTest {
         writePlayerMode(level, id, 0)
         writePlayerMode(level, id, 1, ".dat_old")
 
-        assertEquals(GameMode.SURVIVAL, SavedPlayerMode(level, false).read(id, "Reader")?.mode)
+        assertEquals(GameMode.SURVIVAL, SavedPlayerMode(PlayerFiles { level }, false).read(id, "Reader")?.mode)
     }
 
     @Test
@@ -34,7 +35,7 @@ internal class SavedPlayerModeTest {
         val id = UUID.randomUUID()
         writePlayerMode(level, id, 1, ".dat_old")
 
-        assertEquals(GameMode.CREATIVE, SavedPlayerMode(level, false).read(id, "Reader")?.mode)
+        assertEquals(GameMode.CREATIVE, SavedPlayerMode(PlayerFiles { level }, false).read(id, "Reader")?.mode)
     }
 
     @Test
@@ -46,7 +47,7 @@ internal class SavedPlayerModeTest {
         val path = writePlayerMode(level, offlineId, 1)
         writePlayerMode(level, id, 0, ".dat_old")
 
-        val saved = SavedPlayerMode(level, true).read(id, "Reader")
+        val saved = SavedPlayerMode(PlayerFiles { level }, true).read(id, "Reader")
 
         assertEquals(GameMode.CREATIVE, saved?.mode)
         assertTrue(saved?.isOfflineFallback == true)
@@ -58,7 +59,7 @@ internal class SavedPlayerModeTest {
         @TempDir level: Path,
     ) {
         val id = UUID.randomUUID()
-        val savedMode = SavedPlayerMode(level, false)
+        val savedMode = SavedPlayerMode(PlayerFiles { level }, false)
 
         assertNull(savedMode.read(id, "Reader"))
 

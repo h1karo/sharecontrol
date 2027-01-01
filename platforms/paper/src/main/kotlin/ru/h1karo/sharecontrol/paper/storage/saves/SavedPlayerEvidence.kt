@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.storage.profiles
+package ru.h1karo.sharecontrol.paper.storage.saves
 
 import net.kyori.adventure.nbt.ByteArrayBinaryTag
 import net.kyori.adventure.nbt.CompoundBinaryTag

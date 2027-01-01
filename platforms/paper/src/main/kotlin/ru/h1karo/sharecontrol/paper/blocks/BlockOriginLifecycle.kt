@@ -39,6 +39,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.lifecycle.Cleanup
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 
 internal class BlockOriginLifecycle
@@ -56,6 +57,7 @@ internal class BlockOriginLifecycle
         private val messages: MessageService,
         private val actions: ProfileActionGuard,
         private val profiles: ProfileAccess,
+        private val files: PlayerFiles,
         private val inventoryUses: ProfileInventoryUses,
     ) : LifecycleComponent {
         private var refunds: BedRefundQueue? = null
@@ -74,7 +76,7 @@ internal class BlockOriginLifecycle
             val eventMessages = BlockEventMessages(logger, messages)
             val markCleanup = BlockMarkCleanup(plugin.logger, marks, pending)
             val restore = RestoreBlockStates(plugin.logger)
-            val refunds = BedRefundQueue.load(plugin, profiles, actions, plugin.server::getPlayer)
+            val refunds = BedRefundQueue.load(plugin, profiles, actions, files, plugin.server::getPlayer)
             this.refunds = refunds
             val checks = PaperPlacementItemChecks.resolve()
             val itemUses = PlacementItemUses(refunds, actions, inventoryUses, checks)

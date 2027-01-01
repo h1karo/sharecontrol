@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.messages.LocaleSettings
+import ru.h1karo.sharecontrol.paper.config.WorldPolicies.Name
+import ru.h1karo.sharecontrol.paper.config.WorldPolicies.Policy
 import java.util.Locale
 
 internal class PluginConfigurationReaderTest {
@@ -331,6 +333,9 @@ internal class PluginConfigurationReaderTest {
     fun recoverySnapshotProtectsMarksAndSuspendsCreativeAdmission() {
         val recovery = PluginSettingsSnapshot.recovery()
 
+        assertEquals(ENGLISH_AUTO, recovery.locales)
+        assertFalse(recovery.updates.backgroundChecks)
+        assertFalse(recovery.updates.notifyOnJoin)
         assertFalse(recovery.worlds.creativeAdmissionEnabled)
         assertFalse(recovery.worlds.admitsCreative("any-world"))
         val rules = recovery.worlds.resolve("any-world")
@@ -384,16 +389,32 @@ internal class PluginConfigurationReaderTest {
     }
 
     @Test
-    fun worldPoliciesRetainTheOriginalOrderAndAdmissionWhenSourceMapsChange() {
+    fun reportsTheFirstInvalidSettingInValidationOrder() {
+        val cases =
+            listOf(
+                "defaults.creative-admission" to
+                    "defaults: {creative-admission: 42, marked-block-break: 1}\nworlds: {}",
+                "worlds.Zoo.marked-block-break" to
+                    "defaults: {}\nworlds: {Zoo: {creative-admission: 42, marked-block-break: 1}}",
+                "worlds.zoo" to "defaults: {}\nworlds: {Zoo: {}, zoo: null}",
+                "worlds" to "defaults: {}\nworlds: {Zoo: null, 2: {}}",
+                "worlds.Zoo" to "defaults: {}\nworlds: {Zoo: null, zoo: {}}",
+                "worlds.Zoo.first" to "defaults: {}\nworlds: {Zoo: {first: 7, second: 8}}",
+            )
+        for ((path, settings) in cases) {
+            assertEquals(path, assertInvalid("config-version: 1\n$settings").path, settings)
+        }
+    }
+
+    @Test
+    fun worldPoliciesRetainTheOriginalOrderAndAdmissionWhenSourceMapChanges() {
         val defaults = reader.read(INHERITED_MATERIALS).worlds.defaults
         val rules = reader.read(MINIGAME_POLICY).worlds.defaults
-        val overrides = linkedMapOf("Zoo" to rules, "Arena" to defaults)
-        val admission = mutableMapOf("Zoo" to false)
-        val worlds =
-            WorldPolicies.validated(defaults, overrides, creativeByDefault = true, creativeOverrides = admission)
+        val inherited = Policy(defaults, admitsCreative = true)
+        val overrides = linkedMapOf(Name("Zoo") to Policy(rules, admitsCreative = false), Name("Arena") to inherited)
+        val worlds = WorldPolicies.validated(inherited, overrides)
 
         overrides.clear()
-        admission.clear()
 
         assertEquals(listOf("Zoo", "Arena"), worlds.worldOverrides.keys.toList())
         assertEquals(rules, worlds.resolve("zoo"))

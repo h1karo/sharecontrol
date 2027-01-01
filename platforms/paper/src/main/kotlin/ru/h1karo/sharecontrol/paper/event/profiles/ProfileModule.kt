@@ -28,6 +28,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryIte
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.storage.profiles.PaperPlayerProfiles
 import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore
+import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 
@@ -52,7 +53,8 @@ internal class ProfileModule : AbstractModule() {
     fun provideRecords(
         plugin: JavaPlugin,
         server: Server,
-    ): PlayerProfiles = PaperPlayerProfiles.create(plugin, server)
+        files: PlayerFiles,
+    ): PlayerProfiles = PaperPlayerProfiles.create(plugin, server, files)
 
     @Provides
     @Singleton
