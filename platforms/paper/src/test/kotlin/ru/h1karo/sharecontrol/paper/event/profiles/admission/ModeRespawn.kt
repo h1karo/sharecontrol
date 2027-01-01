@@ -24,18 +24,21 @@ internal class ModeRespawn(
     private val admission: ProfileAdmission,
     private val logger: Logger,
 ) {
-    fun dispatch(player: Player) {
+    fun createListener(): ProfileDeathListener {
         val actions = ProfileActionGuard(profiles, settings)
         val plugin = proxy(Plugin::class.java) { method, _ -> error("Unexpected plugin call: $method") }
         val store = TemporaryItemStore.create(logger = { logger })
         val recovery = TemporaryItemRecovery(profiles, actions, plugin, store)
         val temporary = ProfileTemporaryItems(plugin, store, recovery)
-        val listener = ProfileDeathListener(profiles, admission, actions, temporary)
+        return ProfileDeathListener(profiles, admission, actions, temporary)
+    }
+
+    fun dispatch(player: Player) {
         val spawn = Location(player.world, 0.0, 64.0, 0.0)
         val bedSpawn = false
         val anchorSpawn = false
         val missingRespawnBlock = false
-        listener.onRespawn(
+        createListener().onRespawn(
             PlayerPostRespawnEvent(player, spawn, bedSpawn, anchorSpawn, missingRespawnBlock, RespawnReason.DEATH),
         )
     }

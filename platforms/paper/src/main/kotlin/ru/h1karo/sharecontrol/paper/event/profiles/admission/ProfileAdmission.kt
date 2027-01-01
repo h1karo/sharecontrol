@@ -15,6 +15,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.access.restrictsCreative
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession.Membership.WorldVisit
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -56,7 +57,10 @@ internal class ProfileAdmission(
         }
     }
 
-    fun resume(player: Player) {
+    fun resume(
+        player: Player,
+        settledVisit: WorldVisit? = null,
+    ) {
         val isCurrent = continuations.findLoginGuard(player) ?: return
 
         val loginMode = deferredLoginModes.find { it.player.refersTo(player) }?.mode
@@ -68,7 +72,7 @@ internal class ProfileAdmission(
         if (profiles.state(player.uniqueId).pendingOrQuarantined) {
             notify(player, ProfileMessages.unavailable())
         } else {
-            continueLogin(player, loginMode, isCurrent)
+            continueLogin(player, loginMode, isCurrent, settledVisit)
         }
     }
 
@@ -76,6 +80,7 @@ internal class ProfileAdmission(
         player: Player,
         loginMode: GameMode?,
         isCurrent: () -> Boolean,
+        settledVisit: WorldVisit?,
     ) {
         if (loginMode != null && loginMode != player.gameMode) {
             requests.requestLoginMode(player, loginMode)
@@ -96,7 +101,10 @@ internal class ProfileAdmission(
         }
 
         if (isCurrent()) {
-            enforceWorld(player, loginGuard = if (joining) isCurrent else null)
+            val sameVisit = settledVisit != null && profiles.findMembership(player)?.visit === settledVisit
+            if (!sameVisit) {
+                enforceWorld(player, loginGuard = if (joining) isCurrent else null)
+            }
         }
     }
 
@@ -128,10 +136,10 @@ internal class ProfileAdmission(
         player: Player,
         completion: ModeRequests.Completion.NextTick,
     ) {
-        continuations.finishNextTick(player, completion) {
+        continuations.finishNextTick(player, completion) { claimed ->
             if (player in awaitingAdmission) {
                 resume(player)
-            } else if (completion.fallbackVisit !== completion.attempt.membership.visit) {
+            } else if (completion.needsWorldCheck(claimed)) {
                 enforceWorld(player)
             }
         }

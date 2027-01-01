@@ -77,7 +77,23 @@ internal class ModeRequests(
                 forceSurvival = origin.forcedSurvival,
             )
         val outcome = prepare(player, mode, request)
-        return if (disabled) null else Decision(outcome, origin, setter?.findFallbackVisit(event))
+        return if (disabled) null else bindCompletion(outcome, origin, setter?.findFallbackVisit(event))
+    }
+
+    private fun bindCompletion(
+        outcome: TransitionOutcome,
+        origin: Origin.Request,
+        visit: WorldVisit?,
+    ): Decision {
+        if (origin.forcedSurvival) {
+            return Decision(outcome, origin, visit)
+        }
+
+        if (visit != null && outcome is TransitionOutcome.Started) {
+            outcome.attempt.bindNestedFallback(visit)
+        }
+
+        return Decision(outcome, origin)
     }
 
     private fun prepare(
@@ -232,7 +248,16 @@ internal class ModeRequests(
 
         class NextTick(
             val attempt: ProfileSession.Attempt,
-            val fallbackVisit: WorldVisit?,
-        ) : Completion
+            private val forcedVisit: WorldVisit?,
+        ) : Completion {
+            fun needsWorldCheck(claimed: ProfileSession.Attempt?): Boolean {
+                val nestedVisit = attempt.nestedFallbackVisit
+                if (nestedVisit != null && claimed !== attempt) {
+                    return false
+                }
+
+                return (forcedVisit ?: nestedVisit) !== attempt.membership.visit
+            }
+        }
     }
 }

@@ -409,29 +409,4 @@ internal class NestedAdmissionTest {
         assertEquals(INITIAL_EXPERIENCE, saved.inactive.getValue(PlayerMode.CREATIVE).totalExperience)
         assertFalse(fixture.hasScheduledTransition())
     }
-
-    private class NestedSwitch(
-        private val nested: GameMode,
-        private val vetoNested: Boolean = true,
-        private val vetoFallback: Boolean = false,
-    ) : Listener {
-        val requests = mutableListOf<GameMode>()
-
-        @EventHandler(priority = EventPriority.HIGH)
-        fun nest(event: PlayerGameModeChangeEvent) {
-            requests += event.newGameMode
-            if (requests.size == 1) {
-                event.isCancelled = true
-                event.player.gameMode = nested
-            }
-        }
-
-        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-        fun veto(event: PlayerGameModeChangeEvent) {
-            when (requests.size) {
-                2 -> event.isCancelled = vetoNested
-                3 -> event.isCancelled = vetoFallback
-            }
-        }
-    }
 }

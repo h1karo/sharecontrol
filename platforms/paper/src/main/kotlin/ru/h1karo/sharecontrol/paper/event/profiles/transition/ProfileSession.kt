@@ -76,6 +76,18 @@ internal class ProfileSession(
     /** Vetoed attempts can reuse both the generation and the exact journal contents. */
     class Attempt(
         val membership: Membership,
+    ) {
+        var nestedFallbackVisit: Membership.WorldVisit? = null
+            private set
+
+        fun bindNestedFallback(visit: Membership.WorldVisit) {
+            nestedFallbackVisit = visit
+        }
+    }
+
+    class Reconciliation(
+        val record: ProfileRecord,
+        val attempt: Attempt,
     )
 
     fun markPending(record: ProfileRecord): Attempt {
@@ -85,14 +97,14 @@ internal class ProfileSession(
         return attempt
     }
 
-    fun beginReconciliation(expected: Attempt? = null): ProfileRecord? {
+    fun beginReconciliation(expected: Attempt? = null): Reconciliation? {
         val pending = (status as? Status.Pending)?.takeIf { expected == null || it.attempt === expected }
         if (pending == null || detached || restoringRespawn) {
             return null
         }
 
         status = Status.Reconciling
-        return pending.record
+        return Reconciliation(pending.record, pending.attempt)
     }
 
     fun deferUntilRespawn(record: ProfileRecord): Boolean {
