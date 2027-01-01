@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
+import java.util.logging.Handler
+import java.util.logging.LogRecord
 
 internal class LoginDisableTest {
     @Test
@@ -195,12 +197,20 @@ internal class LoginDisableTest {
     }
 
     @Test
-    fun disabledQuarantineRetainsMarkerWithoutRequestingSpectator() = checkQuarantine(disable = true)
+    fun disableDuringWarningSkipsMarkerAndItemCleanup() = checkQuarantine(Stop.WARNING)
 
     @Test
-    fun activeQuarantineStillRequestsSpectator() = checkQuarantine(disable = false)
+    fun disableDuringMarkerSaveKeepsMarkerAndSkipsItemCleanup() = checkQuarantine(Stop.SAVE)
 
-    private fun checkQuarantine(disable: Boolean) {
+    @Test
+    fun disabledQuarantineRetainsMarkerWithoutRequestingSpectator() = checkQuarantine(Stop.CLEANUP)
+
+    @Test
+    fun activeQuarantineStillRequestsSpectator() = checkQuarantine(Stop.NEVER)
+
+    private enum class Stop { WARNING, SAVE, CLEANUP, NEVER }
+
+    private fun checkQuarantine(stop: Stop) {
         ModeFixture(GameMode.CREATIVE).runCase { fixture ->
             fixture.actor.disconnect()
             val exhausted = checkNotNull(fixture.records.saved).copy(generation = Long.MAX_VALUE)
@@ -208,28 +218,63 @@ internal class LoginDisableTest {
             fixture.records.write(fixture.player.uniqueId, exhausted)
             fixture.denied += PlayerMode.CREATIVE
             fixture.actor.activeItem = true
-            fixture.actor.onUseFinished = {
-                assertTrue(fixture.records.quarantined)
-                if (disable) {
-                    fixture.disable()
-                }
-            }
-            val requests = mutableListOf<GameMode>()
+            stopDuringQuarantine(fixture, stop)
+
+            val requests = mutableListOf<PlayerGameModeChangeEvent>()
             fixture.events.register(
                 object : Listener {
                     @EventHandler(priority = EventPriority.LOWEST)
                     fun observe(event: PlayerGameModeChangeEvent) {
-                        requests += event.newGameMode
+                        requests += event
                     }
                 },
             )
             fixture.actor.rejoin()
 
-            val expected = if (disable) listOf(GameMode.SURVIVAL) else listOf(GameMode.SURVIVAL, GameMode.SPECTATOR)
-            assertEquals(expected, requests)
-            assertEquals(if (disable) GameMode.CREATIVE else GameMode.SPECTATOR, fixture.actor.mode)
-            assertTrue(fixture.records.quarantined)
+            val enabled = stop == Stop.NEVER
+            val expected = if (enabled) listOf(GameMode.SURVIVAL, GameMode.SPECTATOR) else listOf(GameMode.SURVIVAL)
+            assertEquals(enabled, fixture.enabled)
+            assertEquals(expected, requests.map { it.newGameMode })
+            assertTrue(requests.first().isCancelled)
+            assertEquals(if (enabled) GameMode.SPECTATOR else GameMode.CREATIVE, fixture.actor.mode)
             assertEquals(exhausted, fixture.records.saved)
+            assertEquals(ModePlayer.INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(0, fixture.actor.inventoryWrites)
+            assertEquals(stop != Stop.WARNING, fixture.records.quarantined)
+            assertEquals(stop == Stop.WARNING || stop == Stop.SAVE, fixture.actor.activeItem)
+            assertTrue(fixture.recoveries.isEmpty())
+            assertFalse(fixture.hasScheduledTransition())
+        }
+    }
+
+    private fun stopDuringQuarantine(
+        fixture: ModeFixture,
+        stop: Stop,
+    ) {
+        fixture.logger.addHandler(
+            object : Handler() {
+                override fun publish(record: LogRecord) {
+                    if (stop == Stop.WARNING && "profile generation cannot advance" in record.message) {
+                        assertFalse(fixture.records.quarantined)
+                        fixture.disable()
+                    }
+                }
+
+                override fun flush() = Unit
+
+                override fun close() = Unit
+            },
+        )
+        fixture.records.beforeQuarantine = {
+            if (stop == Stop.SAVE) {
+                fixture.disable()
+            }
+        }
+        fixture.actor.onUseFinished = {
+            assertTrue(fixture.records.quarantined)
+            if (stop == Stop.CLEANUP) {
+                fixture.disable()
+            }
         }
     }
 

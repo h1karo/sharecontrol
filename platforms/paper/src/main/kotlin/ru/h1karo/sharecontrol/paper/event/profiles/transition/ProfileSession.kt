@@ -178,24 +178,33 @@ internal class ProfileSession(
         reason: String,
         failure: RuntimeException? = null,
     ) {
-        if (status != Status.Blocked && !detached) {
-            status = Status.Blocked
-            val playerId = player.uniqueId
-            warn("Player profile $playerId quarantined: $reason.", failure)
-            try {
-                val markerSaved =
-                    try {
-                        records.quarantine(playerId)
-                        true
-                    } catch (problem: PlayerProfiles.SaveException) {
-                        warn("Quarantine marker unconfirmed for $playerId (${problem.reason}).", null)
-                        false
-                    }
+        if (status == Status.Blocked || detached) {
+            return
+        }
+
+        status = Status.Blocked
+        val playerId = player.uniqueId
+        warn("Player profile $playerId quarantined: $reason.", failure)
+        if (detached) {
+            return
+        }
+
+        try {
+            val markerSaved =
+                try {
+                    records.quarantine(playerId)
+                    true
+                } catch (problem: PlayerProfiles.SaveException) {
+                    warn("Quarantine marker unconfirmed for $playerId (${problem.reason}).", null)
+                    false
+                }
+
+            if (!detached) {
                 restrict(markerSaved)
-            } catch (recovery: RuntimeException) {
-                // The caller must still veto the event, even when MONITOR was the first to see it.
-                warn("Could not finish quarantine for $playerId.", recovery)
             }
+        } catch (recovery: RuntimeException) {
+            // The caller must still veto the event, even when MONITOR was the first to see it.
+            warn("Could not finish quarantine for $playerId.", recovery)
         }
     }
 
@@ -207,7 +216,7 @@ internal class ProfileSession(
         try {
             logger.log(Level.WARNING, message, failure)
         } catch (_: RuntimeException) {
-            // A logging handler cannot prevent the marker write or reopen a rejected transition.
+            // A logging failure alone cannot prevent isolation or reopen a rejected transition.
         }
     }
 

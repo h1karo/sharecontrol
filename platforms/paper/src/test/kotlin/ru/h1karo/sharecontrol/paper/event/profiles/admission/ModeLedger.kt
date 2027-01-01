@@ -12,6 +12,7 @@ internal class ModeLedger(
 ) : PlayerProfiles {
     var beforeWrite: () -> Unit = {}
     var failWrites = false
+    var beforeQuarantine: () -> Unit = {}
     var failQuarantine = false
     private val profiles = mutableMapOf<UUID, ProfileRecord>()
     val saved: ProfileRecord?
@@ -43,6 +44,7 @@ internal class ModeLedger(
     }
 
     override fun quarantine(playerId: UUID) {
+        beforeQuarantine()
         if (failQuarantine) {
             throw PlayerProfiles.SaveException(PlayerProfiles.SaveException.Reason.UNCONFIRMED)
         }
