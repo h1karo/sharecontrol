@@ -36,7 +36,7 @@ jobs:
       - name: Check documentation and agent instructions
         run: |
           node .ai/tools/check.mjs
-          node --test .ai/tools/routing.test.mjs
+          node --test .ai/tools/*.test.mjs
       - name: Test release verification scripts
         run: |
           node --test .github/scripts/release/*.test.mjs

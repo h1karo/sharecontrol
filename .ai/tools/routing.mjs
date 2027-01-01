@@ -11,8 +11,8 @@ const END = "<!-- END GENERATED RULES -->";
 const EXCLUDED = new Set(["00-governance.md", "01-rule-routing.md"]);
 const MAX_CONTENT_BYTES = 512 * 1024;
 
-function fail(file, field, message) {
-  throw new Error(file + ": " + field + ": " + message);
+function ruleError(file, field, message) {
+  return new Error(file + ": " + field + ": " + message);
 }
 
 function repoPath(root, file) {
@@ -27,16 +27,16 @@ function readRule(root, name) {
   const file = ".ai/rules/" + name;
   const source = fs.readFileSync(path.join(root, file), "utf8").replace(/^\uFEFF/, "");
   const lines = source.split(/\r?\n/);
-  if (lines[0] !== "---") fail(file, "frontmatter", "expected opening --- delimiter on the first line");
+  if (lines[0] !== "---") throw ruleError(file, "frontmatter", "expected opening --- delimiter on the first line");
   const closing = lines.indexOf("---", 1);
-  if (closing < 0) fail(file, "frontmatter", "missing closing --- delimiter");
+  if (closing < 0) throw ruleError(file, "frontmatter", "missing closing --- delimiter");
 
   const data = ruleMetadata(file, lines.slice(1, closing));
   const scope = ruleScope(file, data);
   const includes = Object.hasOwn(data, "includes") ? data.includes : [];
-  if (!Array.isArray(includes)) fail(file, "includes", "must be an array of repo-relative Markdown paths");
+  if (!Array.isArray(includes)) throw ruleError(file, "includes", "must be an array of repo-relative Markdown paths");
   const documents = includes.map((value, index) =>
-    validateInclude(root, value, (message) => fail(file, "includes[" + index + "]", message)));
+    validateInclude(root, value, (message) => ruleError(file, "includes[" + index + "]", message)));
   const title = ruleTitle(file, lines.slice(closing + 1));
   return { file, title, routing: data.routing.trim(), scope, includes: documents };
 }
@@ -46,17 +46,17 @@ function ruleMetadata(file, lines) {
   try {
     data = JSON.parse(lines.join("\n"));
   } catch (error) {
-    fail(file, "frontmatter", "expected a JSON object (valid YAML flow syntax): " + error.message);
+    throw ruleError(file, "frontmatter", "expected a JSON object (valid YAML flow syntax): " + error.message);
   }
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    fail(file, "frontmatter", "must be a JSON object");
+    throw ruleError(file, "frontmatter", "must be a JSON object");
   }
   for (const key of Object.keys(data)) {
-    if (!["routing", "scope", "includes"].includes(key)) fail(file, key, "unknown field");
+    if (!["routing", "scope", "includes"].includes(key)) throw ruleError(file, key, "unknown field");
   }
 
   if (typeof data.routing !== "string" || !data.routing.trim() || /[\r\n]/.test(data.routing)) {
-    fail(file, "routing", "must be a non-empty one-line human trigger");
+    throw ruleError(file, "routing", "must be a non-empty one-line human trigger");
   }
 
   return data;
@@ -67,21 +67,21 @@ function ruleScope(file, data) {
   if (Object.hasOwn(data, "scope")) {
     scopeData = data.scope;
     if (scopeData === null || typeof scopeData !== "object" || Array.isArray(scopeData)) {
-      fail(file, "scope", "must be an object");
+      throw ruleError(file, "scope", "must be an object");
     }
   }
   for (const key of Object.keys(scopeData)) {
     if (!["paths", "contentPaths", "content", "commands"].includes(key)) {
-      fail(file, "scope." + key, "unknown field");
+      throw ruleError(file, "scope." + key, "unknown field");
     }
   }
 
   function readArray(key) {
     if (!Object.hasOwn(scopeData, key)) return [];
     const value = scopeData[key];
-    if (!Array.isArray(value)) fail(file, "scope." + key, "must be an array of non-empty strings");
+    if (!Array.isArray(value)) throw ruleError(file, "scope." + key, "must be an array of non-empty strings");
     return value.map((item, index) => {
-      if (typeof item !== "string" || !item.trim()) fail(file, "scope." + key + "[" + index + "]", "must be a non-empty string");
+      if (typeof item !== "string" || !item.trim()) throw ruleError(file, "scope." + key + "[" + index + "]", "must be a non-empty string");
       return item;
     });
   }
@@ -93,14 +93,14 @@ function ruleScope(file, data) {
     commands: readArray("commands"),
   };
   if (Boolean(scope.content.length) !== Boolean(scope.contentPaths.length)) {
-    fail(file, "scope.contentPaths", "scope.content and scope.contentPaths must both be non-empty or both be empty");
+    throw ruleError(file, "scope.contentPaths", "scope.content and scope.contentPaths must both be non-empty or both be empty");
   }
   for (const key of ["content", "commands"]) {
     scope[key].forEach((source, index) => {
       try {
         new RegExp(source);
       } catch (error) {
-        fail(file, "scope." + key + "[" + index + "]", "invalid JavaScript regular expression: " + error.message);
+        throw ruleError(file, "scope." + key + "[" + index + "]", "invalid JavaScript regular expression: " + error.message);
       }
     });
   }
@@ -115,7 +115,7 @@ function ruleTitle(file, lines) {
     if (heading) title = heading[1].replace(/[ \t]+#+[ \t]*$/, "").trim();
     break;
   }
-  if (!title) fail(file, "title", "the first non-blank line after front matter must be a Markdown H1");
+  if (!title) throw ruleError(file, "title", "the first non-blank line after front matter must be a Markdown H1");
   return title;
 }
 
