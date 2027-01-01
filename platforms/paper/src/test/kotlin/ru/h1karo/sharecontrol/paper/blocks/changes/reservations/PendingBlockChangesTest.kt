@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.context.WorldId
-import java.lang.reflect.Proxy
+import ru.h1karo.sharecontrol.paper.testing.proxy
 import java.util.UUID
 
 internal class PendingBlockChangesTest {
@@ -58,9 +58,4 @@ internal class PendingBlockChangesTest {
             }
         }
     }
-
-    private fun <T> proxy(
-        type: Class<T>,
-        read: (String) -> Any,
-    ): T = type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ -> read(method.name) })
 }

@@ -57,12 +57,12 @@ import ru.h1karo.sharecontrol.paper.blocks.placement.MultipartBlockPlacement
 import ru.h1karo.sharecontrol.paper.blocks.placement.SingleBlockPlacement
 import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemChecks
 import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses
-import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.testing.proxy
 import java.util.UUID
 import java.util.logging.Logger
 
@@ -85,9 +85,9 @@ internal class BlockProfileActionGuardTest {
             { _, _ -> error("No block permission check expected") },
             { null },
         )
-    private val marks = blockProxy(BlockMarks::class.java)
-    private val batches = blockProxy(BlockMarkBatches::class.java)
-    private val pending = PendingBlockChanges(blockProxy(Plugin::class.java), PendingBlockLookup { false })
+    private val marks = proxy(BlockMarks::class.java)
+    private val batches = proxy(BlockMarkBatches::class.java)
+    private val pending = PendingBlockChanges(proxy(Plugin::class.java), PendingBlockLookup { false })
     private val logger = Logger.getAnonymousLogger()
     private val cleanup = BlockMarkCleanup(logger, marks, pending)
     private val restore = RestoreBlockStates(logger)
@@ -111,11 +111,11 @@ internal class BlockProfileActionGuardTest {
         val state = ProfileState(ProfileMode.CREATIVE, usableProfile = true, pendingOrQuarantined = false)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val listener = placementListener(actions)
-        val block = blockProxy(Block::class.java)
+        val block = proxy(Block::class.java)
         val event =
             BlockPlaceEvent(
                 block,
-                blockProxy(BlockState::class.java),
+                proxy(BlockState::class.java),
                 block,
                 object : ItemStack() {},
                 player(GameMode.CREATIVE),
@@ -131,7 +131,7 @@ internal class BlockProfileActionGuardTest {
         val state = ProfileState(ProfileMode.SURVIVAL, usableProfile = false, pendingOrQuarantined = true)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val listener = miningListener(actions)
-        val event = BlockBreakEvent(blockProxy(Block::class.java), player(GameMode.SURVIVAL))
+        val event = BlockBreakEvent(proxy(Block::class.java), player(GameMode.SURVIVAL))
 
         assertVetoSurvivesReopening(listener, event)
     }
@@ -161,7 +161,7 @@ internal class BlockProfileActionGuardTest {
         val state = ProfileState(null, usableProfile = false, pendingOrQuarantined = true)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val listener = miningListener(actions)
-        val bed = blockProxy(Block::class.java) { if (it == "getType") Material.WHITE_BED else error(it) }
+        val bed = proxy(Block::class.java) { if (it == "getType") Material.WHITE_BED else error(it) }
         val event = BlockBreakEvent(bed, player(GameMode.SURVIVAL))
 
         assertVetoSurvivesReopening(listener, event)
@@ -172,7 +172,7 @@ internal class BlockProfileActionGuardTest {
         val state = ProfileState(ProfileMode.SURVIVAL, usableProfile = true, pendingOrQuarantined = false)
         val actions = ProfileActionGuard(ProfileAccess { state }, settings)
         val readableMarks =
-            blockProxy(BlockMarks::class.java) { method ->
+            proxy(BlockMarks::class.java) { method ->
                 if (method == "read") BlockMarkReadResult.Unmarked else error("Unexpected call: $method")
             }
         val inventoryUses = ProfileInventoryUses()
@@ -282,15 +282,15 @@ internal class BlockProfileActionGuardTest {
     }
 
     private fun compositePlace(player: Player): BlockMultiPlaceEvent {
-        val foot = blockProxy(Block::class.java) { if (it == "getType") Material.STONE else error(it) }
-        val head = blockProxy(Block::class.java) { if (it == "getType") Material.STONE else error(it) }
+        val foot = proxy(Block::class.java) { if (it == "getType") Material.STONE else error(it) }
+        val head = proxy(Block::class.java) { if (it == "getType") Material.STONE else error(it) }
         val replaced =
             listOf(foot, head).map { block ->
-                blockProxy(BlockState::class.java) { method -> if (method == "getBlock") block else error(method) }
+                proxy(BlockState::class.java) { method -> if (method == "getBlock") block else error(method) }
             }
         return BlockMultiPlaceEvent(
             replaced,
-            blockProxy(Block::class.java),
+            proxy(Block::class.java),
             object : ItemStack() {},
             player,
             true,
@@ -301,14 +301,14 @@ internal class BlockProfileActionGuardTest {
     private fun ordinaryStone(): Block {
         val worldId = UUID.randomUUID()
         val world =
-            blockProxy(World::class.java) { method ->
+            proxy(World::class.java) { method ->
                 when (method) {
                     "getName" -> "restricted"
                     "getUID" -> worldId
                     else -> error(method)
                 }
             }
-        return blockProxy(Block::class.java) { method ->
+        return proxy(Block::class.java) { method ->
             when (method) {
                 "getWorld" -> world
                 "getX", "getY", "getZ" -> 0
@@ -339,13 +339,13 @@ internal class BlockProfileActionGuardTest {
         mode: GameMode,
         held: ItemStack? = null,
     ): Player {
-        val world = blockProxy(World::class.java) { method -> if (method == "getName") "restricted" else error(method) }
+        val world = proxy(World::class.java) { method -> if (method == "getName") "restricted" else error(method) }
         val inventory =
-            blockProxy(PlayerInventory::class.java) { method ->
+            proxy(PlayerInventory::class.java) { method ->
                 if (method == "getItem") held else error(method)
             }
         val id = UUID.randomUUID()
-        return blockProxy(Player::class.java) {
+        return proxy(Player::class.java) {
             when (it) {
                 "getUniqueId" -> id
                 "getGameMode" -> mode

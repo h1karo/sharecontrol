@@ -8,7 +8,6 @@ import net.kyori.adventure.nbt.CompoundBinaryTag
 import org.bukkit.NamespacedKey
 import org.bukkit.Server
 import org.bukkit.entity.Player
-import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -23,6 +22,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
 import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves
+import ru.h1karo.sharecontrol.paper.testing.TestPersistentData
 import java.io.IOException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -40,6 +40,18 @@ internal class PaperPlayerProfilesTest {
     private lateinit var directory: Path
 
     @Test
+    fun playerIdentityDistinguishesSessionsWithTheSameId() {
+        val session = ProfileFixture()
+        val original = session.player
+        val replacement = ProfileFixture().player
+
+        assertEquals(original.uniqueId, replacement.uniqueId)
+        assertTrue(original == session.player)
+        assertEquals(System.identityHashCode(original), original.hashCode())
+        assertFalse(original == replacement)
+    }
+
+    @Test
     fun writesAndReadsThePlayerOwnedRecordAndForcesPlayerSave() {
         val fixture = ProfileFixture()
 
@@ -53,41 +65,41 @@ internal class PaperPlayerProfilesTest {
     fun preservesUnsupportedBytesAndRefusesToReplaceThem() {
         val fixture = ProfileFixture()
         val unsupported = PlayerProfileCodec.encode(fixture.record).also { it[7] = 2 }
-        fixture.data[fixture.profileKey] = unsupported
+        fixture.data.putBytes(fixture.profileKey, unsupported)
 
         assertEquals(PlayerProfiles.Read.Unsupported, fixture.store.read(fixture.playerId))
         assertEquals(PlayerProfiles.Write.UNSUPPORTED, fixture.store.write(fixture.playerId, fixture.record))
-        assertArrayBytesEqual(unsupported, fixture.data[fixture.profileKey] as ByteArray)
+        assertArrayBytesEqual(unsupported, fixture.data.bytes(fixture.profileKey))
     }
 
     @Test
     fun preservesMalformedAndWrongTypeRecords() {
         val broken = ProfileFixture()
         val malformed = byteArrayOf(1, 2, 3)
-        broken.data[broken.profileKey] = malformed
+        broken.data.putBytes(broken.profileKey, malformed)
 
         assertEquals(PlayerProfiles.Read.Corrupt, broken.store.read(broken.playerId))
         assertEquals(PlayerProfiles.Write.CORRUPT, broken.store.write(broken.playerId, broken.record))
-        assertTrue(malformed.contentEquals(broken.data[broken.profileKey] as ByteArray))
+        assertTrue(malformed.contentEquals(broken.data.bytes(broken.profileKey)))
 
         val wrongType = ProfileFixture()
-        wrongType.data[wrongType.profileKey] = "preserve this value"
+        wrongType.data.putString(wrongType.profileKey, "preserve this value")
 
         assertEquals(PlayerProfiles.Read.Corrupt, wrongType.store.read(wrongType.playerId))
         assertEquals(PlayerProfiles.Write.CORRUPT, wrongType.store.write(wrongType.playerId, wrongType.record))
-        assertEquals("preserve this value", wrongType.data[wrongType.profileKey])
+        assertEquals("preserve this value", wrongType.data.string(wrongType.profileKey))
     }
 
     @Test
     fun persistsASeparateQuarantineMarkerWithoutChangingTheRawProfile() {
         val fixture = ProfileFixture()
         val rawRecord = byteArrayOf(5, 4, 3, 2, 1)
-        fixture.data[fixture.profileKey] = rawRecord
+        fixture.data.putBytes(fixture.profileKey, rawRecord)
 
         assertEquals(PlayerProfiles.Write.WRITTEN, fixture.store.quarantine(fixture.playerId))
         assertEquals(PlayerProfiles.Read.Quarantined, fixture.store.read(fixture.playerId))
-        assertArrayBytesEqual(rawRecord, fixture.data[fixture.profileKey] as ByteArray)
-        val marker = fixture.data[fixture.quarantineKey] as ByteArray
+        assertArrayBytesEqual(rawRecord, fixture.data.bytes(fixture.profileKey))
+        val marker = fixture.data.bytes(fixture.quarantineKey)
         assertArrayBytesEqual("5343515200000001".hexToByteArray(), marker)
         assertEquals(1, fixture.saveCount)
     }
@@ -110,11 +122,11 @@ internal class PaperPlayerProfilesTest {
                     PlayerProfiles.Write.CORRUPT
                 }
 
-            fixture.data[fixture.quarantineKey] = bytes.hexToByteArray()
+            fixture.data.putBytes(fixture.quarantineKey, bytes.hexToByteArray())
             assertEquals(outcome, fixture.store.read(fixture.playerId))
             assertEquals(refusal, fixture.store.write(fixture.playerId, fixture.record))
             assertEquals(refusal, fixture.store.quarantine(fixture.playerId))
-            assertArrayBytesEqual(bytes.hexToByteArray(), fixture.data[fixture.quarantineKey] as ByteArray)
+            assertArrayBytesEqual(bytes.hexToByteArray(), fixture.data.bytes(fixture.quarantineKey))
         }
 
         assertEquals(0, fixture.saveCount)
@@ -124,7 +136,7 @@ internal class PaperPlayerProfilesTest {
     fun offlineWriteCannotUseAnotherPlayersContainer() {
         val fixture = ProfileFixture()
         assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(UUID.randomUUID(), fixture.record))
-        assertTrue(fixture.data.isEmpty())
+        assertTrue(fixture.container.isEmpty)
         assertEquals(0, fixture.saveCount)
     }
 
@@ -137,11 +149,11 @@ internal class PaperPlayerProfilesTest {
                     generation = 1,
                 ),
             )
-        fixture.data[fixture.profileKey] = original
+        fixture.data.putBytes(fixture.profileKey, original)
         fixture.failNextSave = true
 
         assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
-        assertArrayBytesEqual(original, fixture.data[fixture.profileKey] as ByteArray)
+        assertArrayBytesEqual(original, fixture.data.bytes(fixture.profileKey))
         assertEquals(1, fixture.saveCount)
     }
 
@@ -153,7 +165,7 @@ internal class PaperPlayerProfilesTest {
         fixture.removeFailure = IllegalStateException("test rollback failure")
 
         assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
-        assertArrayBytesEqual(PlayerProfileCodec.encode(fixture.record), fixture.data[fixture.profileKey] as ByteArray)
+        assertArrayBytesEqual(PlayerProfileCodec.encode(fixture.record), fixture.data.bytes(fixture.profileKey))
         val diagnostic = fixture.diagnostics.single()
         assertTrue(diagnostic.message.contains(fixture.playerId.toString()))
         assertTrue(diagnostic.thrown.cause === failure)
@@ -174,7 +186,7 @@ internal class PaperPlayerProfilesTest {
 
         repeat(10) {
             assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
-            assertFalse(fixture.data.containsKey(fixture.profileKey))
+            assertFalse(fixture.data.has(fixture.profileKey))
         }
 
         assertEquals(1, fixture.diagnostics.size)
@@ -185,7 +197,7 @@ internal class PaperPlayerProfilesTest {
         assertTrue(warning.thrown === failure)
         assertTrue(warning.message.contains("Restoring"))
         assertTrue(warning.message.contains(fixture.playerId.toString()))
-        assertArrayBytesEqual(PlayerProfileCodec.encode(fixture.record), fixture.data[fixture.profileKey] as ByteArray)
+        assertArrayBytesEqual(PlayerProfileCodec.encode(fixture.record), fixture.data.bytes(fixture.profileKey))
     }
 
     @Test
@@ -198,7 +210,7 @@ internal class PaperPlayerProfilesTest {
         }
 
         assertEquals(listOf("device Aa", "device BB"), fixture.diagnostics.map { it.thrown.message })
-        assertTrue(fixture.data.isEmpty())
+        assertTrue(fixture.container.isEmpty)
     }
 
     @Test
@@ -216,7 +228,7 @@ internal class PaperPlayerProfilesTest {
                 checkNotNull(read.cause).message
             }
         assertEquals(listOf("invalid list", "invalid compound"), messages)
-        assertTrue(fixture.data.isEmpty())
+        assertTrue(fixture.container.isEmpty)
     }
 
     @Test
@@ -272,7 +284,7 @@ internal class PaperPlayerProfilesTest {
         val failure = IllegalStateException("save failed", cause)
         fixture.saveFailure = failure
         for (rollback in listOf(failure, IllegalStateException("restore failed"), null)) {
-            fixture.data[key] = bytes
+            fixture.data.putBytes(key, bytes)
             fixture.setFailure = rollback
             val thrown =
                 assertThrows(IllegalStateException::class.java) {
@@ -280,12 +292,12 @@ internal class PaperPlayerProfilesTest {
                 }
             if (rollback == null) {
                 assertTrue(thrown === failure)
-                assertTrue(fixture.data[key] === bytes)
+                assertTrue(fixture.data.bytes(key) === bytes)
             } else {
                 assertTrue(thrown.cause === failure)
                 assertTrue(thrown.cause?.cause === cause)
                 assertEquals(listOfNotNull(rollback.takeUnless { it === failure }), thrown.suppressed.toList())
-                assertFalse(fixture.data.containsKey(key))
+                assertFalse(fixture.data.has(key))
             }
             assertTrue(failure.suppressed.isEmpty())
         }
@@ -313,7 +325,7 @@ internal class PaperPlayerProfilesTest {
     fun failedContainerReadsAreReportedOncePerMinuteWithoutChangingStoredBytes() {
         val fixture = ProfileFixture()
         val original = PlayerProfileCodec.encode(fixture.record)
-        fixture.data[fixture.profileKey] = original
+        fixture.data.putBytes(fixture.profileKey, original)
         fixture.failRead = true
 
         repeat(2) {
@@ -328,7 +340,7 @@ internal class PaperPlayerProfilesTest {
         fixture.time += 1.seconds
         assertEquals(PlayerProfiles.Read.Unavailable, fixture.store.read(fixture.playerId))
         assertEquals(2, fixture.diagnostics.size)
-        assertArrayBytesEqual(original, fixture.data[fixture.profileKey] as ByteArray)
+        assertArrayBytesEqual(original, fixture.data.bytes(fixture.profileKey))
         assertEquals(0, fixture.saveCount)
     }
 
@@ -338,7 +350,7 @@ internal class PaperPlayerProfilesTest {
         fixture.failNextSave = true
 
         assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.write(fixture.playerId, fixture.record))
-        assertFalse(fixture.data.containsKey(fixture.profileKey))
+        assertFalse(fixture.data.has(fixture.profileKey))
         assertEquals(1, fixture.saveCount)
     }
 
@@ -403,12 +415,12 @@ internal class PaperPlayerProfilesTest {
     fun removesAnUnwrittenQuarantineMarkerWithoutTouchingTheProfile() {
         val fixture = ProfileFixture()
         val rawRecord = byteArrayOf(5, 4, 3, 2, 1)
-        fixture.data[fixture.profileKey] = rawRecord
+        fixture.data.putBytes(fixture.profileKey, rawRecord)
         fixture.savingDisabled = true
 
         assertEquals(PlayerProfiles.Write.UNAVAILABLE, fixture.store.quarantine(fixture.playerId))
-        assertFalse(fixture.data.containsKey(fixture.quarantineKey))
-        assertArrayBytesEqual(rawRecord, fixture.data[fixture.profileKey] as ByteArray)
+        assertFalse(fixture.data.has(fixture.quarantineKey))
+        assertArrayBytesEqual(rawRecord, fixture.data.bytes(fixture.profileKey))
     }
 
     private fun assertArrayBytesEqual(
@@ -422,7 +434,7 @@ internal class PaperPlayerProfilesTest {
         val playerId: UUID = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff")
         val profileKey: NamespacedKey = NamespacedKey("sharecontrol", "player_profiles")
         val quarantineKey: NamespacedKey = NamespacedKey("sharecontrol", "profiles_quarantine")
-        val data: LinkedHashMap<NamespacedKey, Any> = LinkedHashMap()
+        val data: TestPersistentData = PlayerData()
         var saveCount: Int = 0
         var failNextSave: Boolean = false
         var savingDisabled: Boolean = false
@@ -444,48 +456,31 @@ internal class PaperPlayerProfilesTest {
         private val levelDirectory: Path = Files.createTempDirectory(directory, "world")
         val playerFile: Path = levelDirectory.resolve("players/data/$playerId.dat")
 
-        private val container: PersistentDataContainer =
-            proxy<PersistentDataContainer> { method, arguments ->
-                val key = arguments?.getOrNull(0) as? NamespacedKey
-                when (method.name) {
-                    "has" -> {
-                        if (arguments?.size == 1) {
-                            data.containsKey(key)
-                        } else {
-                            valueMatchesType(data[key], arguments?.getOrNull(1))
-                        }
-                    }
+        val container = data.container()
 
-                    "get" -> {
-                        check(!failRead) { "test read failure" }
-                        data[key].takeIf { valueMatchesType(it, arguments?.getOrNull(1)) }
-                    }
-
-                    "set" -> {
-                        setFailure?.let { throw it }
-                        data[key!!] = requireNotNull(arguments.getOrNull(2))
-                        null
-                    }
-
-                    "remove" -> {
-                        removeFailure?.let { throw it }
-                        data.remove(key)
-                        null
-                    }
-
-                    "getKeys" -> {
-                        data.keys.toSet()
-                    }
-
-                    "isEmpty" -> {
-                        data.isEmpty()
-                    }
-
-                    else -> {
-                        defaultValue(method.returnType)
-                    }
-                }
+        private inner class PlayerData : TestPersistentData() {
+            override fun read(
+                key: NamespacedKey,
+                type: PersistentDataType<*, *>,
+            ): Any? {
+                check(!failRead) { "test read failure" }
+                return super.read(key, type)
             }
+
+            override fun write(
+                key: NamespacedKey,
+                type: PersistentDataType<*, *>,
+                value: Any,
+            ) {
+                setFailure?.let { throw it }
+                super.write(key, type, value)
+            }
+
+            override fun remove(key: NamespacedKey) {
+                removeFailure?.let { throw it }
+                super.remove(key)
+            }
+        }
 
         val player: Player =
             proxy<Player> { method, _ ->
@@ -546,33 +541,23 @@ internal class PaperPlayerProfilesTest {
         private fun saveData() {
             Files.createDirectories(playerFile.parent)
             val values = CompoundBinaryTag.builder()
-            for ((key, bytes) in data) {
-                if (bytes is ByteArray) {
-                    values.putByteArray(key.toString(), bytes)
+            for (key in container.keys) {
+                if (container.has(key, PersistentDataType.BYTE_ARRAY)) {
+                    values.putByteArray(key.toString(), data.bytes(key))
                 }
             }
 
             val player = CompoundBinaryTag.builder().put("BukkitValues", values.build()).build()
             BinaryTagIO.writer().write(player, playerFile, BinaryTagIO.Compression.GZIP)
         }
-
-        private fun valueMatchesType(
-            value: Any?,
-            type: Any?,
-        ): Boolean =
-            when (type) {
-                PersistentDataType.BYTE_ARRAY -> value is ByteArray
-                null -> value != null
-                else -> value != null
-            }
     }
 
     private inline fun <reified T : Any> proxy(noinline respond: (Method, Array<out Any?>?) -> Any?): T =
-        Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, arguments ->
+        Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { instance, method, arguments ->
             when (method.name) {
                 "toString" -> "Profile test proxy for ${T::class.java.simpleName}"
-                "hashCode" -> System.identityHashCode(this)
-                "equals" -> this === arguments?.firstOrNull()
+                "hashCode" -> System.identityHashCode(instance)
+                "equals" -> instance === arguments?.firstOrNull()
                 else -> respond(method, arguments)
             }
         } as T

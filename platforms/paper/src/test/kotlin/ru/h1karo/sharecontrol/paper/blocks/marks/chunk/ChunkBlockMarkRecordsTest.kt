@@ -4,7 +4,6 @@
 package ru.h1karo.sharecontrol.paper.blocks.marks.chunk
 
 import org.bukkit.NamespacedKey
-import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -23,9 +22,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkRecords.LiveBlockShape
-import java.lang.reflect.InvocationHandler
-import java.lang.reflect.Method
-import java.lang.reflect.Proxy
+import ru.h1karo.sharecontrol.paper.testing.TestPersistentData
 import java.util.UUID
 
 internal class ChunkBlockMarkRecordsTest {
@@ -326,7 +323,7 @@ internal class ChunkBlockMarkRecordsTest {
     private class RecordFixture {
         val key = NamespacedKey("sharecontrol", "block_mark_-17_-64_33")
         val data = FakePersistentData()
-        val container = data.container
+        val container = data.container()
         val records = ChunkBlockMarkRecords { it == "white_bed" }
 
         fun readMark(material: String = "stone"): BlockMark {
@@ -363,78 +360,16 @@ internal class ChunkBlockMarkRecordsTest {
         }
     }
 
-    private class FakePersistentData : InvocationHandler {
-        private val values = mutableMapOf<NamespacedKey, StoredValue>()
+    private class FakePersistentData : TestPersistentData() {
         var setFailure: RuntimeException? = null
         var repeatedFailure: RuntimeException? = null
         var nextSetFailure = MutationFailure.NONE
         var nextRemoveFailure = MutationFailure.NONE
 
-        val container: PersistentDataContainer =
-            Proxy.newProxyInstance(
-                PersistentDataContainer::class.java.classLoader,
-                arrayOf(PersistentDataContainer::class.java),
-                this,
-            ) as PersistentDataContainer
-
-        override fun invoke(
-            proxy: Any,
-            method: Method,
-            args: Array<out Any?>?,
-        ): Any? {
-            val arguments = args.orEmpty()
-            val key = arguments.firstOrNull() as? NamespacedKey
-
-            return when (method.name) {
-                "has" -> has(key, arguments)
-                "get" -> get(key, arguments)
-                "set" -> set(key, arguments)
-                "remove" -> remove(key)
-                "getKeys" -> values.keys.toSet()
-                "isEmpty" -> values.isEmpty()
-                else -> error("Unexpected PersistentDataContainer call: ${method.name}")
-            }
-        }
-
-        fun has(key: NamespacedKey): Boolean = key in values
-
-        fun bytes(key: NamespacedKey): ByteArray = values.getValue(key).value as ByteArray
-
-        fun string(key: NamespacedKey): String = values.getValue(key).value as String
-
-        fun putBytes(
+        override fun write(
             key: NamespacedKey,
-            bytes: ByteArray,
-        ) {
-            values[key] = StoredValue(PersistentDataType.BYTE_ARRAY, bytes.copyOf())
-        }
-
-        fun putString(
-            key: NamespacedKey,
-            value: String,
-        ) {
-            values[key] = StoredValue(PersistentDataType.STRING, value)
-        }
-
-        private fun has(
-            key: NamespacedKey?,
-            arguments: Array<out Any?>,
-        ): Boolean {
-            val stored = key?.let(values::get) ?: return false
-            return arguments.size == 1 || stored.type == arguments[1]
-        }
-
-        private fun get(
-            key: NamespacedKey?,
-            arguments: Array<out Any?>,
-        ): Any? {
-            val stored = key?.let(values::get) ?: return null
-            return stored.value.takeIf { stored.type == arguments[1] }
-        }
-
-        private fun set(
-            key: NamespacedKey?,
-            arguments: Array<out Any?>,
+            type: PersistentDataType<*, *>,
+            value: Any,
         ) {
             val failure = nextSetFailure
             nextSetFailure = MutationFailure.NONE
@@ -442,11 +377,7 @@ internal class ChunkBlockMarkRecordsTest {
                 error("Injected setter failure before mutation")
             }
 
-            values[key ?: error("Missing key")] =
-                StoredValue(
-                    arguments[1] as PersistentDataType<*, *>,
-                    arguments[2]!!,
-                )
+            super.write(key, type, value)
             setFailure?.let { throw it }
             repeatedFailure?.let { throw it }
             if (failure == MutationFailure.AFTER_MUTATION) {
@@ -454,24 +385,19 @@ internal class ChunkBlockMarkRecordsTest {
             }
         }
 
-        private fun remove(key: NamespacedKey?) {
+        override fun remove(key: NamespacedKey) {
             val failure = nextRemoveFailure
             nextRemoveFailure = MutationFailure.NONE
             if (failure == MutationFailure.BEFORE_MUTATION) {
                 error("Injected remover failure before mutation")
             }
 
-            key?.let(values::remove)
+            super.remove(key)
             repeatedFailure?.let { throw it }
             if (failure == MutationFailure.AFTER_MUTATION) {
                 error("Injected remover failure after mutation")
             }
         }
-
-        private data class StoredValue(
-            val type: PersistentDataType<*, *>,
-            val value: Any,
-        )
     }
 
     private enum class MutationFailure {

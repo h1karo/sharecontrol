@@ -13,14 +13,14 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedOriginReader
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
-import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
+import ru.h1karo.sharecontrol.paper.testing.proxy
 import java.util.UUID
 
 internal class BlockEffectOriginReaderTest {
     private val id = UUID.randomUUID()
     private var chunkChecks = 0
     private val world =
-        blockProxy(World::class.java) { method ->
+        proxy(World::class.java) { method ->
             when (method) {
                 "getUID" -> id
                 "getMinHeight" -> -64
@@ -38,8 +38,8 @@ internal class BlockEffectOriginReaderTest {
     @Test
     fun onlyInRangeFreePositionsMayCheckTheChunkAndUnloadedBlocksStayUnread() {
         val pending = PendingBlockLookup { it.y == -64 }
-        val beds = BedOriginReader(blockProxy(BlockMarkBatches::class.java), pending)
-        val inspect = InspectBlockMark(blockProxy(BlockMarks::class.java))
+        val beds = BedOriginReader(proxy(BlockMarkBatches::class.java), pending)
+        val inspect = InspectBlockMark(proxy(BlockMarks::class.java))
         val reader = BlockEffectOriginReader(inspect, pending, beds)
         val candidates = listOf(-65, -64, 319, 320).map(::block)
         assertEquals(listOf(Unavailable, Unavailable), reader.readWithinHeight(candidates))
@@ -50,7 +50,7 @@ internal class BlockEffectOriginReaderTest {
     }
 
     private fun block(y: Int): Block =
-        blockProxy(Block::class.java) { method ->
+        proxy(Block::class.java) { method ->
             when (method) {
                 "getWorld" -> world
                 "getY" -> y
