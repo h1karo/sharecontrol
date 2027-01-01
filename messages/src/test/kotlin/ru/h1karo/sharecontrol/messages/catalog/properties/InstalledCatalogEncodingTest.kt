@@ -20,6 +20,7 @@ import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import java.util.logging.Logger
 
 internal class InstalledCatalogEncodingTest {
     @TempDir
@@ -67,7 +68,7 @@ internal class InstalledCatalogEncodingTest {
                 "installed.denied" to ReferenceTemplate("Denied", emptySet()),
                 "installed.new" to ReferenceTemplate("Español de prueba", emptySet()),
             )
-        val maintenance = LocaleMaintenance(root, reference)
+        val maintenance = LocaleMaintenance(root, reference, Logger.getAnonymousLogger())
         maintenance.recordStartedReference()
 
         val check = maintenance.check("es")
@@ -100,7 +101,7 @@ internal class InstalledCatalogEncodingTest {
                 "installed.usage" to ReferenceTemplate("Usage", emptySet()),
                 "installed.version" to ReferenceTemplate("Version", emptySet()),
             )
-        val maintenance = LocaleMaintenance(root, reference)
+        val maintenance = LocaleMaintenance(root, reference, Logger.getAnonymousLogger())
 
         val check = maintenance.check("es")
         assertTrue(check.any { it.key == "invalid-entry" && it.arguments["reason"] == "Malformed UTF-8" })

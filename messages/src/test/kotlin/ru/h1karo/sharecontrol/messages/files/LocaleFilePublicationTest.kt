@@ -3,6 +3,7 @@
 
 package ru.h1karo.sharecontrol.messages.files
 
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
@@ -78,6 +79,17 @@ internal class LocaleFilePublicationTest {
         assertSame(interrupted, failure)
         assertEquals(DirectoryNotEmptyException::class.java, failure.suppressed.single().javaClass)
         assertFalse(Files.exists(target))
+    }
+
+    @Test
+    fun bytePublicationPreservesMalformedInputAndNeverOverwritesAnExistingBackup() {
+        val backup = directory.resolve("locale-history.saved.bak")
+        val bytes = byteArrayOf(0, -1, 13, 10)
+        publishLocaleFile(backup, null, bytes)
+        assertThrows(FileAlreadyExistsException::class.java) {
+            publishLocaleFile(backup, null, byteArrayOf(1))
+        }
+        assertArrayEquals(bytes, Files.readAllBytes(backup))
     }
 
     @Test

@@ -3,9 +3,9 @@
 
 package ru.h1karo.sharecontrol.messages.maintenance
 
+import ru.h1karo.sharecontrol.messages.history.warnHistory
 import ru.h1karo.sharecontrol.runtime.StartupCompletion
 import java.io.IOException
-import java.util.logging.Level
 import java.util.logging.Logger
 
 /** Reference history is advisory. An I/O failure leaves the running catalog usable. */
@@ -17,7 +17,7 @@ class LocaleStartupCompletion(
         try {
             maintenance.recordStartedReference()
         } catch (failure: IOException) {
-            logger.log(Level.WARNING, "Cannot record the started English message reference.", failure)
+            logger.warnHistory("Cannot record the started English message reference.", failure)
         }
     }
 }

@@ -45,6 +45,12 @@ internal fun publishLocaleFile(
 internal fun publishLocaleFile(
     path: Path,
     original: ByteArray?,
+    updated: ByteArray,
+) = publishLocaleFile(path, original) { staged -> Files.write(staged, updated) }
+
+internal fun publishLocaleFile(
+    path: Path,
+    original: ByteArray?,
     writeStaged: (Path) -> Unit,
 ) {
     Files.createDirectories(path.parent)

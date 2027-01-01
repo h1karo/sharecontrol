@@ -46,13 +46,13 @@ final class CatalogUpgrade {
         old.put("base.help", new ReferenceTemplate("Help", Set.of()));
         old.put("base.version", new ReferenceTemplate("Version {version}", Set.of("version")));
         old.put("updates.usage", new ReferenceTemplate("Usage", Set.of()));
-        new LocaleMaintenance(root, old).recordStartedReference();
+        new LocaleMaintenance(root, old, probe.plugin.getLogger()).recordStartedReference();
         var next = new HashMap<>(old);
         next.put("base.help", new ReferenceTemplate("Help changed", Set.of()));
         next.put("base.version", new ReferenceTemplate("Version {version} {build}", Set.of("version", "build")));
         next.put("updates.usage", new ReferenceTemplate("New usage", Set.of()));
         next.put("updates.extra", new ReferenceTemplate("New entry", Set.of()));
-        var maintenance = new LocaleMaintenance(root, next);
+        var maintenance = new LocaleMaintenance(root, next, probe.plugin.getLogger());
         maintenance.recordStartedReference();
         String initial = probe.fingerprint(es, "before upgrade check");
         var check = maintenance.check("es");
@@ -85,7 +85,7 @@ final class CatalogUpgrade {
         probe.need(probe.fingerprint(es, "after key approval").equals(edited), "key approval preserves translation");
         var later = new HashMap<>(next);
         later.put("base.help", new ReferenceTemplate("Help changed again", Set.of()));
-        var reopened = new LocaleMaintenance(root, later);
+        var reopened = new LocaleMaintenance(root, later, probe.plugin.getLogger());
         reopened.recordStartedReference();
         probe.need(line(reopened.check("es"), "review", "base.help"), "later English wording reopens review");
     }
