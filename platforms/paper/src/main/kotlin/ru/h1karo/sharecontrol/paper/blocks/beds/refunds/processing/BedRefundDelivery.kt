@@ -13,7 +13,7 @@ import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundReceiptCodec
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundRecordCodec
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundEvidence
-import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundEvidence.Debit
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundEvidence.DebitCheck
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundLog
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundPlayerKeys
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves.Reads
@@ -76,8 +76,15 @@ internal class BedRefundDelivery(
         refund: PendingBedRefund,
     ): Boolean {
         val marker = saved.marker(keys.receipt(refund.id)) as? SavedMarker.Available ?: return false
-        val debit = keys.debit(refund.id)
-        val matches = saved.contains(debit, BedRefundRecordCodec.encode(refund))
+        val bytes = BedRefundRecordCodec.encode(refund)
+        val dueMatches =
+            when (val due = saved.marker(keys.due(refund.id))) {
+                SavedMarker.Missing -> true
+                is SavedMarker.Available -> due.bytes.contentEquals(bytes)
+                SavedMarker.Unavailable -> false
+            }
+        val clean = dueMatches && saved.marker(keys.legacy(refund.id)) == SavedMarker.Missing
+        val matches = clean && saved.contains(keys.debit(refund.id), bytes)
         return matches && BedRefundReceiptCodec.matches(refund, marker.bytes)
     }
 
@@ -124,11 +131,8 @@ internal class BedRefundDelivery(
             key: NamespacedKey,
             external: Boolean,
         ): Result {
-            val debit = evidence.inspectDebit(reads, player, refund, external)
-            return when (debit) {
-                Debit.VERIFIED -> reconcileReceipt(key)
-                Debit.UNVERIFIED -> Result.Deferred
-            }
+            val debit = evidence.findVerifiedDebit(reads, player, refund, external) ?: return Result.Deferred
+            return reconcileReceipt(key, debit)
         }
 
         private fun prepareCredit(
@@ -137,22 +141,21 @@ internal class BedRefundDelivery(
         ): Result {
             val item = state.getItem(refund)
             val credit = findCredit(refund.mainHandSlot, player.inventory, item) ?: return Result.Full
-            val debit = evidence.inspectDebit(reads, player, refund, external)
-            return when (debit) {
-                Debit.VERIFIED -> processCredit(key, credit)
-                Debit.UNVERIFIED -> Result.Deferred
-            }
+            val debit = evidence.findVerifiedDebit(reads, player, refund, external)
+            return if (debit == null) Result.Deferred else processCredit(key, credit, debit)
         }
 
-        private fun reconcileReceipt(key: NamespacedKey): Result {
+        private fun reconcileReceipt(
+            key: NamespacedKey,
+            debit: DebitCheck,
+        ): Result {
             val receipt = player.persistentDataContainer.get(key, PersistentDataType.BYTE_ARRAY)
             if (receipt == null || !BedRefundReceiptCodec.matches(refund, receipt)) {
                 return Result.Deferred
             }
 
-            val saved = reads.readAndCollectFailure(refund.playerId)
             val confirmed =
-                when (val marker = saved.marker(key)) {
+                when (val marker = debit.saved.marker(key)) {
                     is SavedMarker.Available -> {
                         marker.bytes.contentEquals(receipt)
                     }
@@ -160,7 +163,7 @@ internal class BedRefundDelivery(
                     SavedMarker.Missing -> {
                         player.saveData()
                         val updated = reads.readAndCollectFailure(refund.playerId)
-                        updated.contains(key, receipt)
+                        debit.matches(updated) && updated.contains(key, receipt)
                     }
 
                     SavedMarker.Unavailable -> {
@@ -173,14 +176,13 @@ internal class BedRefundDelivery(
         private fun processCredit(
             key: NamespacedKey,
             credit: SlotCredit,
-        ): Result {
-            val saved = reads.readAndCollectFailure(refund.playerId)
-            return when (val marker = saved.marker(key)) {
-                SavedMarker.Missing -> startCredit(key, credit)
+            debit: DebitCheck,
+        ): Result =
+            when (val marker = debit.saved.marker(key)) {
+                SavedMarker.Missing -> startCredit(key, credit, debit)
                 SavedMarker.Unavailable -> Result.Deferred
                 is SavedMarker.Available -> resumeCredit(key, marker.bytes)
             }
-        }
 
         private fun resumeCredit(
             key: NamespacedKey,
@@ -205,15 +207,17 @@ internal class BedRefundDelivery(
         private fun startCredit(
             key: NamespacedKey,
             credit: SlotCredit,
+            debit: DebitCheck,
         ): Result {
             state.rollback = null
-            return log.duringCredit { applyCredit(key, credit) }
+            return log.duringCredit { applyCredit(key, credit, debit) }
         }
 
         @Suppress("TooGenericExceptionCaught")
         private fun applyCredit(
             key: NamespacedKey,
             credit: SlotCredit,
+            debit: DebitCheck,
         ): Result {
             val receipt = BedRefundReceiptCodec.encode(refund, credit.slot)
             val records = player.persistentDataContainer
@@ -227,7 +231,8 @@ internal class BedRefundDelivery(
                     check(player.inventory.refundSlot(credit.slot) == credit.after) { "Bed credit was not applied" }
                     player.saveData()
                     val snapshot = reads.readPrimary(refund.playerId)
-                    if (snapshot.contains(key, receipt) && records.matches(key, receipt)) {
+                    val confirmed = debit.matches(snapshot) && snapshot.contains(key, receipt)
+                    if (confirmed && records.matches(key, receipt)) {
                         return Result.Confirmed(receipt)
                     }
 

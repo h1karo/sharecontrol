@@ -83,19 +83,33 @@ internal class BedRefundEvidence(
         return Debit.from(saved.contains(key, bytes) && saved.marker(legacy) == SavedMarker.Missing)
     }
 
-    fun inspectDebit(
+    /** Keep the original marker requirements for a fresh read after saving a receipt. */
+    class DebitCheck(
+        val saved: SavedPlayerEvidence,
+        private val expected: Map<NamespacedKey, ByteArray>,
+        private val legacy: NamespacedKey,
+        private val absentDue: NamespacedKey?,
+    ) {
+        fun matches(snapshot: SavedPlayerEvidence): Boolean {
+            val dueMatches = absentDue == null || snapshot.marker(absentDue) == SavedMarker.Missing
+            return dueMatches && snapshot.marker(legacy) == SavedMarker.Missing && snapshot.containsAll(expected)
+        }
+    }
+
+    /** Return the primary snapshot that proved the debit so receipt checks see the same save. */
+    fun findVerifiedDebit(
         reads: Reads,
         player: Player,
         refund: PendingBedRefund,
         externalRollback: Boolean,
-    ): Debit {
+    ): DebitCheck? {
         val bytes = BedRefundRecordCodec.encode(refund)
         val debit = keys.debit(refund.id)
         val due = keys.due(refund.id)
         val data = player.persistentDataContainer
         val legacy = keys.legacy(refund.id)
         if (data.has(legacy)) {
-            return Debit.UNVERIFIED
+            return null
         }
 
         val externalOnly = externalRollback && !data.has(due)
@@ -103,11 +117,10 @@ internal class BedRefundEvidence(
         val matches = expected.all { (key, value) -> player.hasEvidence(key, value) }
         return if (matches) {
             val saved = reads.readAndCollectFailure(player.uniqueId)
-            val legacyAbsent = saved.marker(legacy) == SavedMarker.Missing
-            val dueMatches = !externalOnly || saved.marker(due) == SavedMarker.Missing
-            Debit.from(legacyAbsent && dueMatches && saved.containsAll(expected))
+            val check = DebitCheck(saved, expected, legacy, if (externalOnly) due else null)
+            check.takeIf { it.matches(saved) }
         } else {
-            Debit.UNVERIFIED
+            null
         }
     }
 
