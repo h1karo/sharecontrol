@@ -20,8 +20,8 @@ import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
-import ru.h1karo.sharecontrol.core.restrictions.interaction.Producer.Decision
-import ru.h1karo.sharecontrol.core.restrictions.interaction.Producer.Decision.Refusal
+import ru.h1karo.sharecontrol.core.restrictions.interaction.DirectProduction.Decision
+import ru.h1karo.sharecontrol.core.restrictions.interaction.DirectProduction.Decision.Refusal
 import java.util.UUID
 
 internal class ProductionTest {
@@ -47,20 +47,20 @@ internal class ProductionTest {
     fun onlyReadyOrdinaryProfilesCanProduce() {
         for (mode in listOf(PlayerMode.SURVIVAL, PlayerMode.ADVENTURE)) {
             for (admission in listOf(true, false)) {
-                assertEquals(Decision.Allow, directProduction(mode, admission, grant))
+                assertEquals(Decision.Allow, DirectProduction.decide(mode, admission, grant))
 
                 for (reason in AccessDenialReason.entries) {
                     val cause = if (reason == AccessDenialReason.PROVIDER_FAILURE) IllegalStateException() else null
                     val denied = ActionAccessResult.Denied(reason, cause)
-                    assertEquals(Refusal.NoPermission(denied), directProduction(mode, admission, denied))
+                    assertEquals(Refusal.NoPermission(denied), DirectProduction.decide(mode, admission, denied))
                 }
             }
         }
 
-        assertEquals(Refusal.Unavailable(), directProduction(null, true, grant))
-        assertEquals(Refusal.Unavailable(), directProduction(PlayerMode.SPECTATOR, true, grant))
-        assertEquals(Refusal.Unavailable(), directProduction(PlayerMode.CREATIVE, false, grant))
-        assertEquals(Refusal.UnsafeSource, directProduction(PlayerMode.CREATIVE, true, grant))
+        assertEquals(Refusal.Unavailable(), DirectProduction.decide(null, true, grant))
+        assertEquals(Refusal.Unavailable(), DirectProduction.decide(PlayerMode.SPECTATOR, true, grant))
+        assertEquals(Refusal.Unavailable(), DirectProduction.decide(PlayerMode.CREATIVE, false, grant))
+        assertEquals(Refusal.UnsafeSource, DirectProduction.decide(PlayerMode.CREATIVE, true, grant))
     }
 
     @Test

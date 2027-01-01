@@ -15,40 +15,6 @@ import org.bukkit.block.data.type.RespawnAnchor
 import org.bukkit.event.player.PlayerInteractEvent
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
 
-internal fun itemAction(material: Material): ProductionAction =
-    when {
-        material.name.endsWith("BUCKET") -> ProductionAction.BUCKET
-        material == Material.BONE_MEAL -> ProductionAction.FERTILIZE
-        material == Material.FISHING_ROD -> ProductionAction.FISH
-        material == Material.SHEARS -> ProductionAction.SHEAR
-        material == Material.LEAD -> ProductionAction.INTERACT
-        material.name.endsWith("_SPAWN_EGG") || material in spawnItems -> ProductionAction.SPAWN
-        material.name.endsWith("BOAT") || material.name.endsWith("RAFT") -> ProductionAction.SPAWN
-        material.name.endsWith("MINECART") -> ProductionAction.SPAWN
-        material in projectiles -> ProductionAction.PROJECTILE
-        else -> ProductionAction.ITEM
-    }
-
-private val spawnItems =
-    setOf(Material.ARMOR_STAND, Material.ITEM_FRAME, Material.GLOW_ITEM_FRAME, Material.PAINTING, Material.END_CRYSTAL)
-
-private val projectiles =
-    setOf(
-        Material.BOW,
-        Material.CROSSBOW,
-        Material.TRIDENT,
-        Material.EGG,
-        Material.BLUE_EGG,
-        Material.BROWN_EGG,
-        Material.SNOWBALL,
-        Material.ENDER_PEARL,
-        Material.EXPERIENCE_BOTTLE,
-        Material.SPLASH_POTION,
-        Material.LINGERING_POTION,
-        Material.FIREWORK_ROCKET,
-        Material.WIND_CHARGE,
-    )
-
 internal fun Block.activation(
     event: PlayerInteractEvent,
     items: List<Material>,
@@ -97,7 +63,7 @@ internal fun directAction(
         block in cauldrons && itemAction(item) == ProductionAction.BUCKET -> ProductionAction.BUCKET
         block == Material.DECORATED_POT -> ProductionAction.ITEM
         block in shearTargets && item == Material.SHEARS -> ProductionAction.SHEAR
-        block in spawners && item.name.endsWith("_SPAWN_EGG") -> ProductionAction.SPAWN
+        block in spawners && item.isSpawnEgg() -> ProductionAction.SPAWN
         block in directInputs && itemAction(item) == ProductionAction.ITEM -> ProductionAction.ITEM
         else -> null
     }
@@ -138,10 +104,8 @@ private fun Block.hasDirectInputVariant(): Boolean =
 
 private val directInputs =
     setOf(
-        Material.DECORATED_POT,
         Material.JUKEBOX,
         Material.TNT,
-        Material.PUMPKIN,
         Material.SUSPICIOUS_GRAVEL,
         Material.SUSPICIOUS_SAND,
         Material.CAKE,
@@ -149,18 +113,10 @@ private val directInputs =
         Material.CAMPFIRE,
         Material.SOUL_CAMPFIRE,
         Material.COMPOSTER,
-        Material.CAULDRON,
-        Material.WATER_CAULDRON,
-        Material.LAVA_CAULDRON,
-        Material.POWDER_SNOW_CAULDRON,
-        Material.BEEHIVE,
-        Material.BEE_NEST,
         Material.VAULT,
-        Material.SPAWNER,
-        Material.TRIAL_SPAWNER,
         Material.RESPAWN_ANCHOR,
         Material.END_PORTAL_FRAME,
         Material.SWEET_BERRY_BUSH,
         Material.CAVE_VINES,
         Material.CAVE_VINES_PLANT,
-    )
+    ) + cauldrons + shearTargets + spawners

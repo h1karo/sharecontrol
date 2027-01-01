@@ -64,6 +64,8 @@ internal class ItemUseTest {
     private val requests = mutableListOf<String>()
     private val notices = mutableListOf<String>()
     private val failures = mutableListOf<RuntimeException>()
+    private var mode = GameMode.SURVIVAL
+    private var active = ProfileMode.SURVIVAL
     private var pending = false
     private var permission: (String) -> Boolean = { true }
     private val guard = guard()
@@ -191,6 +193,51 @@ internal class ItemUseTest {
         assertFalse(player in uses)
     }
 
+    @Test
+    fun lostProfileAfterGrantStopsBeforeTheSecondHeldItem() {
+        permission = {
+            pending = true
+            true
+        }
+        assertEquals(Event.Result.DENY, use().useItemInHand())
+        assertEquals(listOf("sharecontrol.production.projectile"), requests)
+        assertTrue(notices.isEmpty())
+        assertFalse(player in uses)
+    }
+
+    @Test
+    fun matchingAdventureProfileCannotAuthorizeAnActionStartedInSurvival() {
+        permission = {
+            mode = GameMode.ADVENTURE
+            active = ProfileMode.ADVENTURE
+            true
+        }
+        live = Material.EGG
+        assertEquals(Event.Result.DENY, use().useItemInHand())
+        assertEquals(listOf("sharecontrol.production.projectile"), requests)
+        assertTrue(notices.isEmpty())
+        assertFalse(player in uses)
+
+        assertEquals(Event.Result.DEFAULT, use().useItemInHand())
+        assertTrue(player in uses)
+    }
+
+    @Test
+    fun pendingShelfChangeDeniesBothChannelsAfterReservationBeforeBucketFallback() {
+        val shelf = shelf(side = false)
+        val item = Stack(live)
+        val event =
+            PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, item, shelf, BlockFace.NORTH, EquipmentSlot.HAND)
+        val blocked = ProductionOrigins(settings, proxy(BlockMarks::class.java)) { true }
+        ItemUse(guard, blocked).applyTo(event, event.heldMaterials().toList())
+
+        assertEquals(Event.Result.DENY, event.useInteractedBlock())
+        assertEquals(Event.Result.DENY, event.useItemInHand())
+        assertEquals(listOf("sharecontrol.production.item"), requests)
+        assertTrue(notices.isEmpty())
+        assertTrue(player in uses)
+    }
+
     private fun shelf(side: Boolean): Block {
         val data =
             if (side) {
@@ -202,6 +249,8 @@ internal class ItemUseTest {
             when (it) {
                 "getType" -> if (side) Material.CHISELED_BOOKSHELF else Material.OAK_SHELF
                 "getBlockData" -> data
+                "getWorld" -> world
+                "getX", "getY", "getZ" -> 0
                 "getState" -> proxy(ChiseledBookshelf::class.java)
                 else -> error(it)
             }
@@ -218,7 +267,6 @@ internal class ItemUseTest {
         val access = PaperAccess(provider, actions::get) { _, cause -> failures += cause }
         val profiles =
             ProfileAccess {
-                val active = ProfileMode.SURVIVAL
                 if (pending) ProfileState.Unavailable(active) else ProfileState.admitted(active)
             }
         return ProductionGuard(profiles, uses, access, settings) { recipient, key ->
@@ -229,7 +277,7 @@ internal class ItemUseTest {
     private fun player(): Player =
         proxy(Player::class.java) {
             when (it) {
-                "getGameMode" -> GameMode.SURVIVAL
+                "getGameMode" -> mode
                 "getUniqueId" -> id
                 "getInventory" -> inventory
                 "isSneaking" -> false

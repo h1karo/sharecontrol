@@ -156,7 +156,7 @@ internal class BlockMiningListener(
         }
 
         // Paper can still damage the tool and deliver drops after the accepted break.
-        inventoryUses.begin(event.player)
+        inventoryUses.reserveUntilTickEnd(event.player)
         val attempt = dismantles[event.block.position()]?.takeIf { it.event === event } ?: return
 
         attempt.armDrops()

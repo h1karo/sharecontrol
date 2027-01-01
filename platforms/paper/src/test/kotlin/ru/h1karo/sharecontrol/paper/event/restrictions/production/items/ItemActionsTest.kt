@@ -22,6 +22,20 @@ internal class ItemActionsTest {
     }
 
     @Test
+    fun specializedTargetsAlsoAcceptOrdinaryInputsWithoutReclassifyingOtherTools() {
+        for (target in listOf(Material.BEE_NEST, Material.TRIAL_SPAWNER, Material.WATER_CAULDRON)) {
+            assertEquals(ProductionAction.ITEM, directAction(target, Material.GLASS_BOTTLE))
+            assertEquals(null, directAction(target, Material.FISHING_ROD))
+        }
+
+        assertEquals(null, directAction(Material.SPAWNER, Material.ARMOR_STAND))
+        assertEquals(ProductionAction.FERTILIZE, itemAction(Material.BONE_MEAL))
+        assertEquals(ProductionAction.FISH, itemAction(Material.FISHING_ROD))
+        assertEquals(ProductionAction.INTERACT, itemAction(Material.LEAD))
+        assertEquals(ProductionAction.SHEAR, itemAction(Material.SHEARS))
+    }
+
+    @Test
     fun throwingSpawningAndPlacingEggsUseIndependentActions() {
         for (egg in listOf(Material.EGG, Material.BLUE_EGG, Material.BROWN_EGG)) {
             assertEquals(ProductionAction.PROJECTILE, itemAction(egg))

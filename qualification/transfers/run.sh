@@ -11,7 +11,7 @@ mkdir classes server
 prepare_server server
 classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar:$(paper_libraries /paper-dist)"
 javac -proc:none -cp "$classpath" -d classes "$src/TransferProbe.java" \
-    "$src/TransferScenario.java" "$src/MachineProduction.java" "$src/MenuLifecycle.java" "$src/MenuAuthorization.java"
+    "$src/TransferScenario.java" "$src/MachineProduction.java" "$src/DirectItemUse.java" "$src/MenuLifecycle.java" "$src/MenuAuthorization.java"
 printf 'name: TransferProbe\nversion: 1.0\nmain: qualification.TransferProbe\napi-version: "26.3"\ndepend: [ShareControl]\n' > classes/plugin.yml
 jar cf server/plugins/probe.jar -C classes .
 printf '[{"name":"PlanEight","uuid":"d105274c-29f4-344a-9970-45ef2f328e26"},{"name":"ObserverNine","uuid":"478d58a7-9b92-3480-b3f8-07834513fc06"}]\n' > server/whitelist.json

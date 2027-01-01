@@ -23,7 +23,7 @@ internal fun ProductionOrigins.readItemTargetAndReportFailure(
     items: List<Material>,
 ): MachineProduction =
     when {
-        block.type == Material.SPAWNER && items.any { it.name.endsWith("_SPAWN_EGG") } -> readAndReportFailure(block)
+        block.type == Material.SPAWNER && items.any { it.isSpawnEgg() } -> readAndReportFailure(block)
         block.type == Material.END_PORTAL_FRAME && Material.ENDER_EYE in items -> readPortalAndReportFailure(block)
         else -> ALLOW
     }
