@@ -25,11 +25,11 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund
-import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
+import ru.h1karo.sharecontrol.paper.testing.proxy
 import java.util.UUID
 import java.util.logging.Logger
 
@@ -38,7 +38,7 @@ internal class PlacementItemUsesTest {
     private var mode = GameMode.SURVIVAL
     private var held = Stack(1)
     private val inventory =
-        blockProxy(PlayerInventory::class.java) { method ->
+        proxy(PlayerInventory::class.java) { method ->
             when (method) {
                 "getHeldItemSlot" -> 4
                 "getItem", "getItemInOffHand" -> held
@@ -46,7 +46,7 @@ internal class PlacementItemUsesTest {
             }
         }
     private val player =
-        blockProxy(Player::class.java) { method ->
+        proxy(Player::class.java) { method ->
             when (method) {
                 "getGameMode" -> mode
                 "getUniqueId" -> id
@@ -119,8 +119,8 @@ internal class PlacementItemUsesTest {
         receiver: Stack,
         hand: EquipmentSlot = EquipmentSlot.HAND,
     ): BlockMultiPlaceEvent {
-        val block = blockProxy(Block::class.java) { if (it == "getType") Material.WHITE_BED else error(it) }
-        val state = blockProxy(BlockState::class.java) { if (it == "getBlock") block else error(it) }
+        val block = proxy(Block::class.java) { if (it == "getType") Material.WHITE_BED else error(it) }
+        val state = proxy(BlockState::class.java) { if (it == "getBlock") block else error(it) }
         val use = PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, receiver, block, BlockFace.UP, hand)
         tracker.beforePlacement(use)
         tracker.beforeConsumption(player)

@@ -16,17 +16,17 @@ import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.position.position
-import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
+import ru.h1karo.sharecontrol.paper.testing.proxy
 import java.util.UUID
 
 internal class BedOriginReaderTest {
     private val id = UUID.randomUUID()
-    private val world = blockProxy(World::class.java) { if (it == "getUID") id else error(it) }
+    private val world = proxy(World::class.java) { if (it == "getUID") id else error(it) }
     private val head = half(16, Bed.Part.HEAD) { foot }
     private val foot: Block = half(15, Bed.Part.FOOT) { head }
     private var reads = 0
     private val batches =
-        blockProxy(BlockMarkBatches::class.java) { method ->
+        proxy(BlockMarkBatches::class.java) { method ->
             check(method == "readBatch")
             reads++
             val marks = mapOf(foot.position() to null, head.position() to null)
@@ -79,14 +79,14 @@ internal class BedOriginReaderTest {
         relative: () -> Block,
     ): Block {
         val data =
-            blockProxy(Bed::class.java) { method ->
+            proxy(Bed::class.java) { method ->
                 when (method) {
                     "getPart" -> part
                     "getFacing" -> BlockFace.EAST
                     else -> error(method)
                 }
             }
-        return blockProxy(Block::class.java) { method ->
+        return proxy(Block::class.java) { method ->
             when (method) {
                 "getType" -> Material.WHITE_BED
                 "getBlockData" -> data

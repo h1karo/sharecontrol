@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.restrictions.interaction.MachineProduction.UNAVAILABLE
-import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot
+import ru.h1karo.sharecontrol.paper.testing.proxy
 import java.lang.reflect.Proxy
 import java.util.UUID
 
@@ -38,7 +38,7 @@ internal class ProductionOriginsTest {
             override val current = PluginSettingsSnapshot.recovery()
         }
     private val data =
-        blockProxy(Chest::class.java) {
+        proxy(Chest::class.java) {
             when (it) {
                 "getType" -> Chest.Type.LEFT
                 "getFacing" -> BlockFace.NORTH
@@ -46,7 +46,7 @@ internal class ProductionOriginsTest {
             }
         }
     private val target =
-        blockProxy(Block::class.java) {
+        proxy(Block::class.java) {
             when (it) {
                 "getWorld" -> world
                 "getX" -> 15
@@ -78,7 +78,7 @@ internal class ProductionOriginsTest {
 
     private fun origins(result: BlockMarkReadResult): ProductionOrigins {
         val marks =
-            blockProxy(BlockMarks::class.java) {
+            proxy(BlockMarks::class.java) {
                 check(it == "read")
                 result
             }

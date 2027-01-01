@@ -3,8 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage
 
-import org.bukkit.NamespacedKey
-import org.bukkit.persistence.PersistentDataContainer
+import org.bukkit.persistence.PersistentDataType
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -18,7 +17,7 @@ import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund.Conflict
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundReceiptCodec
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundRecordCodec
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundStore.Credit
-import java.lang.reflect.Proxy
+import ru.h1karo.sharecontrol.paper.testing.TestPersistentData
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.UUID
@@ -55,8 +54,7 @@ internal class BedRefundStoreTest {
 
     @Test
     fun reopensTheWorldRollbackAndPreservesMismatchedData() {
-        val entries = mutableMapOf<NamespacedKey, ByteArray>()
-        val data = container(entries)
+        val data = TestPersistentData().container()
         val logger = BedRefundLog(Logger.getAnonymousLogger().apply { useParentHandlers = false })
         val store = BedRefundStore(data, logger)
         store.write(refund)
@@ -70,16 +68,16 @@ internal class BedRefundStoreTest {
         assertEquals(Credit.CONFLICT, reopened.inspectCredit(another, external = true))
         assertEquals(Credit.CONFLICT, reopened.inspectCredit(refund, external = false))
 
-        val key = entries.keys.single()
+        val key = data.keys.single()
         val corrupt = byteArrayOf(0, 0, 0, 2)
-        entries[key] = corrupt
+        data.set(key, PersistentDataType.BYTE_ARRAY, corrupt)
         assertTrue(reopened.load().isEmpty())
         assertThrows(Conflict::class.java) { reopened.write(refund) }
         val unreadable = assertThrows(Conflict::class.java) { reopened.remove(refund) }
         assertTrue(unreadable.cause is IllegalArgumentException)
-        assertArrayEquals(corrupt, entries[key])
+        assertArrayEquals(corrupt, data.get(key, PersistentDataType.BYTE_ARRAY))
 
-        entries.clear()
+        data.remove(key)
         assertEquals(Credit.CONFLICT, reopened.inspectCredit(refund, external = true))
         val missing = assertThrows(Conflict::class.java) { reopened.remove(refund) }
         assertEquals(null, missing.cause)
@@ -87,9 +85,9 @@ internal class BedRefundStoreTest {
 
     @Test
     fun onlyAVacantPlacementKeyAcceptsNewProof() {
-        val entries = mutableMapOf<NamespacedKey, ByteArray>()
+        val entries = TestPersistentData().container()
         val logger = BedRefundLog(Logger.getAnonymousLogger().apply { useParentHandlers = false })
-        val reopened = BedRefundStore(container(entries), logger)
+        val reopened = BedRefundStore(entries, logger)
         val another = refund.copy(mode = PlayerMode.SURVIVAL)
         val corrupt = byteArrayOf(0, 0, 0, 2)
         reopened.recordPlacementIfAbsent(refund)
@@ -100,12 +98,17 @@ internal class BedRefundStoreTest {
         assertTrue(reopened.confirmsPlacement(refund.id, bytes))
 
         val placed = entries.keys.single()
-        entries[placed] = corrupt
+        entries.set(placed, PersistentDataType.STRING, "unknown")
         reopened.recordPlacementIfAbsent(refund)
-        assertArrayEquals(corrupt, entries[placed])
-        entries[placed] = bytes
+        assertFalse(reopened.confirmsPlacement(refund.id, bytes))
+        assertEquals("unknown", entries.get(placed, PersistentDataType.STRING))
+
+        entries.set(placed, PersistentDataType.BYTE_ARRAY, corrupt)
+        reopened.recordPlacementIfAbsent(refund)
+        assertArrayEquals(corrupt, entries.get(placed, PersistentDataType.BYTE_ARRAY))
+        entries.set(placed, PersistentDataType.BYTE_ARRAY, bytes)
         reopened.retirePlacement(refund.id)
-        assertTrue(entries.isEmpty())
+        assertTrue(entries.isEmpty)
     }
 
     @Test
@@ -163,19 +166,4 @@ internal class BedRefundStoreTest {
             assertFalse(BedRefundReceiptCodec.matches(refund, receipt))
         }
     }
-
-    private fun container(entries: MutableMap<NamespacedKey, ByteArray>): PersistentDataContainer =
-        Proxy.newProxyInstance(
-            javaClass.classLoader,
-            arrayOf(PersistentDataContainer::class.java),
-        ) { _, method, args ->
-            when (method.name) {
-                "getKeys" -> entries.keys
-                "has" -> entries.containsKey(args[0])
-                "get" -> entries[args[0]]
-                "set" -> entries.put(args[0] as NamespacedKey, args[2] as ByteArray)
-                "remove" -> entries.remove(args[0])
-                else -> error(method.name)
-            }
-        } as PersistentDataContainer
 }

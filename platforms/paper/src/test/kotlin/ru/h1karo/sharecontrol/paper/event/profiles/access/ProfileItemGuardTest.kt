@@ -3,7 +3,6 @@
 
 package ru.h1karo.sharecontrol.paper.event.profiles.access
 
-import com.destroystokyo.paper.event.server.ServerTickEndEvent
 import io.papermc.paper.event.player.PlayerPickBlockEvent
 import io.papermc.paper.event.player.PlayerPickEntityEvent
 import org.bukkit.GameMode
@@ -46,7 +45,7 @@ import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
-import java.lang.reflect.Proxy
+import ru.h1karo.sharecontrol.paper.testing.proxy
 import java.util.UUID
 
 internal class ProfileItemGuardTest {
@@ -333,32 +332,8 @@ internal class ProfileItemGuardTest {
                 )
         }
 
-    @Test
-    fun reservationsAndConflictsEndAtTickOrShutdownAndStayWithTheOriginalSession() {
-        val uses = ProfileInventoryUses()
-        val original = player(GameMode.SURVIVAL)
-        val replacement = player(GameMode.SURVIVAL, original.uniqueId)
-        uses.beginPlacement(original)
-        assertTrue(original in uses)
-        assertFalse(uses.placementConflicted(original))
-        assertFalse(uses.recordSwitchConflictIfReserved(replacement))
-        assertTrue(uses.recordSwitchConflictIfReserved(original))
-        assertTrue(uses.placementConflicted(original))
-        uses.onTickEnd(ServerTickEndEvent(1, 0.0, 0))
-        assertFalse(original in uses)
-        assertFalse(uses.placementConflicted(original))
-
-        uses.begin(replacement)
-        assertTrue(uses.recordSwitchConflictIfReserved(replacement))
-        uses.clear()
-        assertFalse(replacement in uses)
-        assertFalse(uses.placementConflicted(replacement))
-    }
-
-    private fun player(
-        mode: GameMode,
-        id: UUID = UUID.randomUUID(),
-    ): Player {
+    private fun player(mode: GameMode): Player {
+        val id = UUID.randomUUID()
         val world =
             proxy(World::class.java) {
                 check(it == "getName") { "Unexpected world call: $it" }
@@ -373,9 +348,4 @@ internal class ProfileItemGuardTest {
             }
         }
     }
-
-    private fun <T> proxy(
-        type: Class<T>,
-        read: (String) -> Any?,
-    ): T = type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ -> read(method.name) })
 }

@@ -30,19 +30,19 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.restrictions.interaction.ProductionAction
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.access.PermissionProvider
-import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.restrictions.production.ProductionGuard
 import ru.h1karo.sharecontrol.paper.event.restrictions.production.ProductionOrigins
+import ru.h1karo.sharecontrol.paper.testing.proxy
 import java.util.UUID
 
 internal class ItemUseTest {
     private val id = UUID.randomUUID()
     private var worldId = UUID.randomUUID()
     private val world =
-        blockProxy(World::class.java) {
+        proxy(World::class.java) {
             when (it) {
                 "getUID" -> worldId
                 "getName" -> "origin"
@@ -51,7 +51,7 @@ internal class ItemUseTest {
         }
     private var live = Material.WATER_BUCKET
     private val inventory =
-        blockProxy(PlayerInventory::class.java) {
+        proxy(PlayerInventory::class.java) {
             check(it == "getItem" || it == "getItemInMainHand")
             Stack(live)
         }
@@ -67,7 +67,7 @@ internal class ItemUseTest {
     private var pending = false
     private var permission: (String) -> Boolean = { true }
     private val guard = guard()
-    private val origins = ProductionOrigins(settings, blockProxy(BlockMarks::class.java)) { error("Unexpected lookup") }
+    private val origins = ProductionOrigins(settings, proxy(BlockMarks::class.java)) { error("Unexpected lookup") }
     private val itemUse = ItemUse(guard, origins)
 
     @Test
@@ -194,15 +194,15 @@ internal class ItemUseTest {
     private fun shelf(side: Boolean): Block {
         val data =
             if (side) {
-                blockProxy(org.bukkit.block.data.type.ChiseledBookshelf::class.java) { BlockFace.SOUTH }
+                proxy(org.bukkit.block.data.type.ChiseledBookshelf::class.java) { BlockFace.SOUTH }
             } else {
-                blockProxy(Directional::class.java) { BlockFace.NORTH }
+                proxy(Directional::class.java) { BlockFace.NORTH }
             }
-        return blockProxy(Block::class.java) {
+        return proxy(Block::class.java) {
             when (it) {
                 "getType" -> if (side) Material.CHISELED_BOOKSHELF else Material.OAK_SHELF
                 "getBlockData" -> data
-                "getState" -> blockProxy(ChiseledBookshelf::class.java)
+                "getState" -> proxy(ChiseledBookshelf::class.java)
                 else -> error(it)
             }
         }
@@ -226,7 +226,7 @@ internal class ItemUseTest {
     }
 
     private fun player(): Player =
-        blockProxy(Player::class.java) {
+        proxy(Player::class.java) {
             when (it) {
                 "getGameMode" -> GameMode.SURVIVAL
                 "getUniqueId" -> id

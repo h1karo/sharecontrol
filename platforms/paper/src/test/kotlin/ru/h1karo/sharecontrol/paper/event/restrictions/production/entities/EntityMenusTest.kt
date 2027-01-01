@@ -10,13 +10,13 @@ import org.bukkit.entity.Horse
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.paper.blocks.testing.blockProxy
+import ru.h1karo.sharecontrol.paper.testing.proxy
 
 internal class EntityMenusTest {
     @Test
     fun onlyEligibleMountsConsultPassengers() {
         val wild =
-            blockProxy(Horse::class.java) {
+            proxy(Horse::class.java) {
                 when (it) {
                     "isAdult" -> true
                     "isTamed" -> false
@@ -26,7 +26,7 @@ internal class EntityMenusTest {
         assertFalse(wild.offersMenu(sneaking = true))
 
         val camel =
-            blockProxy(Camel::class.java) {
+            proxy(Camel::class.java) {
                 check(it == "isAdult")
                 true
             }
@@ -34,7 +34,7 @@ internal class EntityMenusTest {
         assertFalse(camel.offersMenu(sneaking = false))
 
         val horse =
-            blockProxy(Horse::class.java) {
+            proxy(Horse::class.java) {
                 when (it) {
                     "isAdult", "isTamed" -> true
                     "getPassengers" -> listOf(camel)
@@ -46,14 +46,14 @@ internal class EntityMenusTest {
 
     @Test
     fun storageIsCheckedBeforeBoardingAndSneakingSkipsTheSeatCheck() {
-        val boat = blockProxy(Boat::class.java)
+        val boat = proxy(Boat::class.java)
         assertFalse(boat.offersMenu(sneaking = true))
 
-        val chest = blockProxy(ChestBoat::class.java)
+        val chest = proxy(ChestBoat::class.java)
         assertTrue(chest.offersMenu(sneaking = true))
 
         val occupied =
-            blockProxy(ChestBoat::class.java) {
+            proxy(ChestBoat::class.java) {
                 check(it == "getPassengers")
                 listOf(boat)
             }
