@@ -20,7 +20,7 @@ internal class EditTargetMark(
      * Compares the complete inspected record before changing a single position.
      * An unreadable record has no safe expectation and returns [Outcome.Unavailable] without a write.
      *
-     * @throws ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException if the target changed.
+     * @throws ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException for a changed or multipart target.
      * @throws ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException if storage fails.
      */
     operator fun invoke(
@@ -37,31 +37,68 @@ internal class EditTargetMark(
                 BlockMarkReadResult.Unavailable -> return Outcome.Unavailable
             }
 
-        val result =
-            when (edit) {
-                is BlockMarkEdit.Mark -> {
-                    setBlockMark(target.position, target.materialKey, edit.attribution, expected, rules)
-                }
-
-                BlockMarkEdit.Clear -> {
-                    if (current is BlockMarkReadResult.MaterialMismatch && isUnsupportedOre(target, rules)) {
-                        BlockMarkEditResult.StaleUnsupportedOre
-                    } else {
-                        clearBlockMark(target.position, target.materialKey, expected)
-                    }
-                }
+        return when (edit) {
+            is BlockMarkEdit.Mark -> {
+                val result = setBlockMark(target.position, target.materialKey, edit.attribution, expected, rules)
+                outcome(edit, result)
             }
 
-        return Outcome.Evaluated(result)
+            BlockMarkEdit.Clear -> {
+                if (current is BlockMarkReadResult.MaterialMismatch && isUnsupportedOre(target, rules)) {
+                    Outcome.StaleUnsupportedOre
+                } else {
+                    val result = clearBlockMark(target.position, target.materialKey, expected)
+                    outcome(edit, result)
+                }
+            }
+        }
     }
 
     sealed interface Outcome {
-        data object Unavailable : Outcome
-
-        data class Evaluated(
-            val result: BlockMarkEditResult,
+        data class Changed(
+            val edit: BlockMarkEdit,
+            val change: BlockMarkEditResult.Changed,
         ) : Outcome
+
+        data object AlreadyMarked : Outcome
+
+        data object AlreadyUnmarked : Outcome
+
+        data class IneligibleMaterial(
+            val denial: CreativeMaterialEligibility.Denied,
+        ) : Outcome
+
+        data object MultiPosition : Outcome
+
+        data object StaleUnsupportedOre : Outcome
+
+        data object Unavailable : Outcome
     }
+
+    private fun outcome(
+        edit: BlockMarkEdit,
+        result: BlockMarkEditResult,
+    ): Outcome =
+        when (result) {
+            is BlockMarkEditResult.Changed -> {
+                Outcome.Changed(edit, result)
+            }
+
+            BlockMarkEditResult.Unchanged -> {
+                when (edit) {
+                    is BlockMarkEdit.Mark -> Outcome.AlreadyMarked
+                    BlockMarkEdit.Clear -> Outcome.AlreadyUnmarked
+                }
+            }
+
+            is BlockMarkEditResult.IneligibleMaterial -> {
+                Outcome.IneligibleMaterial(result.denial)
+            }
+
+            BlockMarkEditResult.MultiPosition -> {
+                Outcome.MultiPosition
+            }
+        }
 
     private fun isUnsupportedOre(
         target: BlockCommandTarget.Found,

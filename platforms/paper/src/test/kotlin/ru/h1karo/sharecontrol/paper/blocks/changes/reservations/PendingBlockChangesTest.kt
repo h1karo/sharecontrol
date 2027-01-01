@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.paper.testing.proxy
 import java.util.UUID

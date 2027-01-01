@@ -5,7 +5,7 @@ package ru.h1karo.sharecontrol.paper.blocks.marks.chunk
 
 import org.bukkit.NamespacedKey
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 
 internal class BlockMarkKeyFactory(
     private val plugin: JavaPlugin,

@@ -6,7 +6,7 @@ import com.google.inject.Injector;
 import com.google.inject.util.Modules;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.java.JavaPlugin;
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition;
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition;
 import ru.h1karo.sharecontrol.paper.PaperModulesKt;
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup;
 import ru.h1karo.sharecontrol.paper.command.PaperCommands;

@@ -9,9 +9,9 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchRejection
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot

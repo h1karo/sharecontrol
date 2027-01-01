@@ -3,7 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.blocks.movement.journal
 
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchRejection
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot

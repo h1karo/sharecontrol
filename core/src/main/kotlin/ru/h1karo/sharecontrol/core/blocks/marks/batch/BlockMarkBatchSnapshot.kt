@@ -3,8 +3,8 @@
 
 package ru.h1karo.sharecontrol.core.blocks.marks.batch
 
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import java.util.Collections
 
 /** Every requested position has an entry. A null record represents a known empty mark. */

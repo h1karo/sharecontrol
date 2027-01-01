@@ -11,5 +11,6 @@ class BlockMarkConflictException(
         MATERIAL_CHANGED,
         MARK_CHANGED,
         CHANGE_PENDING,
+        MULTIPLE_POSITIONS,
     }
 }

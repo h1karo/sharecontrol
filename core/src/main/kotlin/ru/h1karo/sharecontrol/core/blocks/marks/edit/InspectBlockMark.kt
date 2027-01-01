@@ -3,9 +3,9 @@
 
 package ru.h1karo.sharecontrol.core.blocks.marks.edit
 
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 
 /** Performs a read-only inspection using the same store as placement and mining. */
 class InspectBlockMark(

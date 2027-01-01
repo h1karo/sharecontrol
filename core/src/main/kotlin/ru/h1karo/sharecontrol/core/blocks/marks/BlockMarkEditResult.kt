@@ -19,7 +19,5 @@ sealed interface BlockMarkEditResult {
         val denial: CreativeMaterialEligibility.Denied,
     ) : BlockMarkEditResult
 
-    data object StaleUnsupportedOre : BlockMarkEditResult
-
-    data object MultiPosition : Stored
+    data object MultiPosition : BlockMarkEditResult
 }

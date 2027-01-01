@@ -6,7 +6,7 @@ package ru.h1karo.sharecontrol.paper.blocks.changes.reservations
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.plugin.Plugin
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.blocks.position.chunkIndex
 import ru.h1karo.sharecontrol.paper.blocks.position.position

@@ -3,7 +3,7 @@
 
 package ru.h1karo.sharecontrol.core.blocks.marks.batch
 
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 
 /**
  * Takes and conditionally updates complete mark snapshots on the server thread. Implementations

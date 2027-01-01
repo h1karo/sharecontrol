@@ -3,13 +3,13 @@
 
 package ru.h1karo.sharecontrol.core.blocks.marks.edit
 
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeMaterialEligibility
 
@@ -20,7 +20,7 @@ class SetBlockMark(
     /**
      * Return a policy denial or the completed edit, including a verified no-op.
      *
-     * @throws BlockMarkConflictException if the position is reserved or the material or record changed.
+     * @throws BlockMarkConflictException if reserved, changed or found to span multiple positions at write time.
      * @throws BlockMarkUnavailableException if storage cannot verify or apply the edit.
      */
     @Throws(BlockMarkConflictException::class, BlockMarkUnavailableException::class)
