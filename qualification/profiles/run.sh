@@ -43,9 +43,9 @@ spawn-protection=0
 pause-when-empty-seconds=-1
 EOF
 cd server
-for phase in first source target dual spectator none rejoin worldonly cancelkick; do
+for phase in first source target dual spectator none rejoin worldonly nested same once cancelkick; do
     case "$phase" in
-      dual|spectator|none|worldonly|cancelkick)
+      dual|spectator|none|worldonly|nested|same|once|cancelkick)
         sed -i "s/^level-name=.*/level-name=profile14-$phase/" server.properties
         mkdir -p plugins/ShareControl
         printf 'config-version: 1\ndefaults:\n  creative-admission: false\nworlds: {}\n' > plugins/ShareControl/config.yml

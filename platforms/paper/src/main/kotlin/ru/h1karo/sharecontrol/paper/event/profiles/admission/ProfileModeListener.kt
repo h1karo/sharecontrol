@@ -23,8 +23,12 @@ internal class ProfileModeListener
     constructor(
         private val admission: ProfileAdmission,
         private val settings: PluginSettings,
+        private val requests: ModeRequests,
     ) : Listener {
         private val decisions = WeakHashMap<PlayerGameModeChangeEvent, ModeRequests.Decision>()
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        fun beforeModeChange(event: PlayerGameModeChangeEvent) = requests.observeModeChange(event)
 
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
         fun onModeChange(event: PlayerGameModeChangeEvent) {
@@ -57,13 +61,10 @@ internal class ProfileModeListener
             if (event.isCancelled) null else handleModeRequest(event)
 
         private fun handleModeRequest(event: PlayerGameModeChangeEvent): ModeRequests.Decision {
-            val player = event.player
-            val mode = event.newGameMode
-            val pluginRequest = event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN
-            val decision = admission.prepareModeChange(player, mode, pluginRequest)
+            val decision = requests.prepareModeChange(event)
             if (decision.outcome is TransitionOutcome.Refusal) {
                 event.isCancelled = true
-                admission.reportDenial(player, decision.outcome)
+                admission.reportDenial(event.player, decision.outcome)
             }
 
             return decision
@@ -79,8 +80,10 @@ internal class ProfileModeListener
             }
 
             // Paper commits the mode after the event returns. Login reconciles synchronously after dispatch.
-            if (completion is ModeRequests.Completion.NextTick) {
-                admission.finishNextTick(event.player, completion)
+            when (completion) {
+                is ModeRequests.Completion.AfterDispatch -> completion.bindToLogin()
+                is ModeRequests.Completion.NextTick -> admission.finishNextTick(event.player, completion)
+                ModeRequests.Completion.None -> Unit
             }
         }
 

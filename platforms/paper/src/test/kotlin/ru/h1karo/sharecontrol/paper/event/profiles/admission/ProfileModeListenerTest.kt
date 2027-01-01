@@ -5,11 +5,13 @@ package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.GameMode
+import org.bukkit.NamespacedKey
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent.Cause
+import org.bukkit.persistence.PersistentDataType
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -26,6 +28,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companio
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companion.INITIAL_LEVEL
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companion.INITIAL_SLOT
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companion.INVENTORY_SIZE
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companion.deathKey
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companion.emptySnapshot
 import java.util.logging.Filter
 import java.util.logging.Handler
@@ -367,7 +370,7 @@ internal class ProfileModeListenerTest {
     fun delaysWorldFallbackWhileProtectedRespawnIsRestoringExperience() {
         ModeFixture(GameMode.CREATIVE).runCase { fixture ->
             val saved = fixture.records.saved
-            fixture.actor.protectedDeath = true
+            fixture.actor.protectExperience()
 
             fixture.actor.enterRestrictedWorld()
             assertFalse(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.PLUGIN))
@@ -377,7 +380,7 @@ internal class ProfileModeListenerTest {
             assertFalse(fixture.state().ready)
             assertFalse(fixture.hasScheduledTransition())
 
-            fixture.actor.protectedDeath = false
+            fixture.player.persistentDataContainer.remove(deathKey)
             fixture.completeRespawn()
             fixture.runNextTick()
             assertEquals(
@@ -421,7 +424,11 @@ internal class ProfileModeListenerTest {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             fixture.actor.disconnect()
             fixture.resetOnRespawn()
-            fixture.actor.protectedDeath = true
+            val other = requireNotNull(NamespacedKey.fromString("other:profiles_protected_death"))
+            val foreign = intArrayOf(2, 0.5f.toRawBits(), 12)
+            val data = fixture.player.persistentDataContainer
+            data.set(other, PersistentDataType.INTEGER_ARRAY, foreign.copyOf())
+            fixture.actor.protectExperience(intArrayOf(INITIAL_LEVEL, 0.375f.toRawBits(), INITIAL_EXPERIENCE))
             assertFalse(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.DEFAULT_GAMEMODE))
             fixture.actor.rejoin()
 
@@ -433,6 +440,7 @@ internal class ProfileModeListenerTest {
             assertEquals(INITIAL_LEVEL, survival.level)
             assertEquals(INITIAL_EXPERIENCE, survival.totalExperience)
             assertEquals(0.375f, survival.progress)
+            assertArrayEquals(foreign, data.get(other, PersistentDataType.INTEGER_ARRAY))
             assertFalse(fixture.actor.protectedDeath)
             assertFalse(fixture.records.quarantined)
         }
@@ -443,8 +451,7 @@ internal class ProfileModeListenerTest {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val saved = fixture.records.saved
             val invalid = intArrayOf(INITIAL_LEVEL, 0.5f.toRawBits(), -1)
-            fixture.actor.protectedExperience = invalid.copyOf()
-            fixture.actor.protectedDeath = true
+            fixture.actor.protectExperience(invalid)
             fixture.resetOnRespawn()
             val warnings = RespawnWarnings()
             fixture.logger.addHandler(warnings)
@@ -457,7 +464,8 @@ internal class ProfileModeListenerTest {
             assertEquals(0, fixture.actor.level)
             assertEquals(0, fixture.actor.experience)
             assertTrue(fixture.actor.protectedDeath)
-            assertArrayEquals(invalid, fixture.actor.protectedExperience)
+            val data = fixture.player.persistentDataContainer
+            assertArrayEquals(invalid, data.get(deathKey, PersistentDataType.INTEGER_ARRAY))
             assertEquals(saved, fixture.records.saved)
             assertTrue(fixture.records.quarantined)
             assertTrue(fixture.state().pendingOrQuarantined)
@@ -478,12 +486,27 @@ internal class ProfileModeListenerTest {
     }
 
     @Test
+    fun wrongDeathMarkerTypeSurvivesLoginInQuarantine() {
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
+            fixture.actor.disconnect()
+            val data = fixture.player.persistentDataContainer
+            data.set(deathKey, PersistentDataType.STRING, "invalid")
+            fixture.actor.rejoin()
+
+            assertEquals("invalid", data.get(deathKey, PersistentDataType.STRING))
+            assertTrue(fixture.records.quarantined)
+            assertTrue(fixture.state().pendingOrQuarantined)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(0, fixture.actor.inventoryWrites)
+        }
+    }
+
+    @Test
     fun preservesCorruptProtectedDeathExperienceInQuarantine() {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val saved = fixture.records.saved
             fixture.actor.disconnect()
-            fixture.actor.protectedDeath = true
-            fixture.actor.protectedExperience = intArrayOf(INITIAL_LEVEL, Float.NaN.toRawBits(), INITIAL_EXPERIENCE)
+            fixture.actor.protectExperience(intArrayOf(INITIAL_LEVEL, Float.NaN.toRawBits(), INITIAL_EXPERIENCE))
             fixture.actor.rejoin()
 
             assertEquals(saved, fixture.records.saved)

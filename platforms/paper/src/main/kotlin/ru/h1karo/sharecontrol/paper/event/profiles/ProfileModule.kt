@@ -23,6 +23,7 @@ import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.AdmissionContinuations
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeRequests
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileAdmission
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileMessages
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
@@ -107,6 +108,15 @@ internal class ProfileModule : AbstractModule() {
 
     @Provides
     @Singleton
+    fun provideModeRequests(
+        profiles: ProfileCoordinator,
+        settings: PluginSettings,
+        access: PaperAccess,
+        inventoryUses: ProfileInventoryUses,
+    ): ModeRequests = ModeRequests(profiles, settings, access, inventoryUses)
+
+    @Provides
+    @Singleton
     @Suppress("LongParameterList")
     fun provideAdmission(
         plugin: JavaPlugin,
@@ -116,7 +126,18 @@ internal class ProfileModule : AbstractModule() {
         messages: MessageService,
         ticks: AdmissionContinuations,
         inventoryUses: ProfileInventoryUses,
-    ): ProfileAdmission = ProfileAdmission(profiles, settings, access, messages, plugin.logger, inventoryUses, ticks)
+        requests: ModeRequests,
+    ): ProfileAdmission =
+        ProfileAdmission(
+            profiles = profiles,
+            settings = settings,
+            access = access,
+            messages = messages,
+            logger = plugin.logger,
+            inventoryUses = inventoryUses,
+            continuations = ticks,
+            requests = requests,
+        )
 
     @Provides
     @Singleton

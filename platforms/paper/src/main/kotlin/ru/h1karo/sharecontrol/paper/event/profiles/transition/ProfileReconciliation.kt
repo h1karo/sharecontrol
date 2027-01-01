@@ -96,7 +96,7 @@ internal class ProfileReconciliation(
         val target = live.decode(transition.targetSnapshot)
         val prepared = transition.phase == ProfileTransition.Phase.PREPARED
         if (prepared) {
-            if (!prepareApplication(record, transition, target)) {
+            if (!closeInventoryAndRecheckJournal(record, transition, target)) {
                 return
             }
 
@@ -112,13 +112,13 @@ internal class ProfileReconciliation(
             return
         }
 
-        val applied = confirmApplied(record, transition, target)
+        val applied = checkEffectsAndCheckpointApplied(record, transition, target)
         if (applied != null && session.checkpointJournal(applied, ProfileRules.complete(applied))) {
             session.markReady(transition.target)
         }
     }
 
-    private fun confirmApplied(
+    private fun checkEffectsAndCheckpointApplied(
         record: ProfileRecord,
         transition: ProfileTransition,
         target: LiveProfile.Decoded,
@@ -170,7 +170,7 @@ internal class ProfileReconciliation(
         return confirmed
     }
 
-    private fun prepareApplication(
+    private fun closeInventoryAndRecheckJournal(
         record: ProfileRecord,
         transition: ProfileTransition,
         target: LiveProfile.Decoded,

@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.logging.Logger;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.inventory.PlayerInventory;
 import ru.h1karo.sharecontrol.core.context.PlayerMode;
 import ru.h1karo.sharecontrol.core.profiles.*;
@@ -60,7 +61,8 @@ final class InvalidTarget implements PlayerProfiles {
         var permission = ProfilePermissions.INSTANCE.forMode(PlayerMode.ADVENTURE);
         var access = new PaperAccess((sender, node) -> true, node -> permission);
         var requests = new ModeRequests(profiles, PluginSettingsSnapshot.Companion::recovery, access, new ProfileInventoryUses());
-        var decision = requests.prepareModeChange(actor, GameMode.ADVENTURE, false);
+        var event = new PlayerGameModeChangeEvent(actor, GameMode.ADVENTURE, PlayerGameModeChangeEvent.Cause.COMMAND, null);
+        var decision = requests.prepareModeChange(event);
         if (malformed) {
             if (decision.getOutcome() != TransitionOutcome.Refusal.QUARANTINED || !quarantined || !spectatorRequested ||
                 captures != 0 || saved != prior || !profiles.state(actor.getUniqueId()).getPendingOrQuarantined())
