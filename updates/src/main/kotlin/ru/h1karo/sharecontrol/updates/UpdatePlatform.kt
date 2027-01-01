@@ -10,8 +10,8 @@ interface UpdatePlatform {
     /** Queue a reply on the settings thread while the platform accepts tasks. */
     fun enqueueDelivery(task: Runnable)
 
-    /** Prepare before publishing a snapshot, then run the activation with the new catalogs in place. */
-    fun observeSettings(prepare: (UpdateSettings) -> Runnable): AutoCloseable
+    /** Apply the initial settings before returning. Scope every prepared change with use. */
+    fun observeSettings(prepare: (UpdateSettings) -> PreparedUpdateChange): AutoCloseable
 
     /** Run after one interval and repeat until closed. */
     fun repeat(

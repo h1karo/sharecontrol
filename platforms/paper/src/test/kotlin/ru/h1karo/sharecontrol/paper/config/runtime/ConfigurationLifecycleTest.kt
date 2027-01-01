@@ -5,12 +5,12 @@ package ru.h1karo.sharecontrol.paper.config.runtime
 
 import com.google.inject.AbstractModule
 import com.google.inject.Guice
+import com.google.inject.Injector
 import com.google.inject.Provides
 import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
@@ -161,7 +162,7 @@ internal class ConfigurationLifecycleTest {
         val observer =
             active.onUpdates { candidate ->
                 prepared += candidate
-                Runnable {}
+                TestUpdateChange {}
             }
         observer.use {
             val invalid =
@@ -198,7 +199,7 @@ internal class ConfigurationLifecycleTest {
         val received = mutableListOf<UpdateSettings>()
         val observer =
             active.onUpdates { candidate ->
-                Runnable {
+                TestUpdateChange {
                     assertSame(candidate, active.current.updates)
                     received.add(candidate)
                 }
@@ -234,7 +235,7 @@ internal class ConfigurationLifecycleTest {
                     throw failure
                 }
 
-                Runnable {}
+                TestUpdateChange {}
             }
         rejecting.use {
             Files.writeString(file, BASE)
@@ -254,31 +255,72 @@ internal class ConfigurationLifecycleTest {
     ) {
         val file = directory.resolve("config.yml")
         Files.writeString(file, BASE)
-        val active = configuration(directory)
+        val injector = configurationInjector(directory)
+        val active = injector.getInstance(PaperConfiguration::class.java)
         active.initialize()
-        val previousMessages = active.snapshot()
+        val messages = injector.getInstance(MessageService::class.java)
+
+        fun version() = messages.resolve(BaseMessages.version("7"), null).plainText()
+
+        assertEquals("Installed ShareControl version: 7.", version())
         var notifications = 0
         val reload = ReloadConfiguration(active, setOf(ConfigurationReloadListener { notifications++ }))
         val failure = UpdateScheduleException(IllegalStateException("activation failed"))
 
         val observer =
             active.onUpdates { settings ->
-                Runnable {
+                TestUpdateChange {
                     if (settings.intervalMinutes == 5) {
                         throw failure
                     }
                 }
             }
         observer.use {
-            Files.writeString(file, BASE + "updates: {interval-minutes: 5}")
+            Files.writeString(file, BASE + "locale: {console: ru}\nupdates: {interval-minutes: 5}")
             assertSame(failure, assertThrows(UpdateScheduleException::class.java) { reload.reload() })
             assertEquals(5, active.current.updates.intervalMinutes)
-            assertNotSame(previousMessages, active.snapshot())
+            assertEquals("Установленная версия ShareControl: 7.", version())
             assertEquals(0, notifications)
         }
     }
 
-    private fun configuration(directory: Path): PaperConfiguration {
+    @Test
+    fun diagnosticFailureLeavesTheActivatedScheduleAndAllowsLaterReload(
+        @TempDir directory: Path,
+    ) {
+        val file = directory.resolve("config.yml")
+        Files.writeString(file, BASE)
+        val active = configuration(directory)
+        active.initialize()
+        val reload = ReloadConfiguration(active, emptySet())
+        val failure = IllegalStateException("warning failed")
+        val intervals = mutableListOf<Int>()
+
+        val observer =
+            active.onUpdates { candidate ->
+                TestUpdateChange {
+                    assertThrows(IllegalStateException::class.java) { reload.reload() }
+                    intervals += candidate.intervalMinutes
+                }
+            }
+        observer.use {
+            Files.writeString(file, BASE + "locale: {console: zz}\nupdates: {interval-minutes: 5}")
+            logger.filter = java.util.logging.Filter { throw failure }
+            assertSame(failure, assertThrows(IllegalStateException::class.java) { reload.reload() })
+            assertEquals(5, active.current.updates.intervalMinutes)
+            assertEquals(listOf(360, 5), intervals)
+
+            logger.filter = null
+            Files.writeString(file, BASE)
+            assertEquals(0, reload.reload())
+            assertEquals(listOf(360, 5, 360), intervals)
+        }
+    }
+
+    private fun configuration(directory: Path): PaperConfiguration =
+        configurationInjector(directory).getInstance(PaperConfiguration::class.java)
+
+    private fun configurationInjector(directory: Path): Injector {
         val domain =
             object : AbstractModule() {
                 override fun configure() {
@@ -293,7 +335,7 @@ internal class ConfigurationLifecycleTest {
                 @Singleton
                 fun configuration(store: MessageCatalogStore) = PaperConfiguration(directory, logger, store)
             }
-        return Guice.createInjector(MessagesModule(), domain).getInstance(PaperConfiguration::class.java)
+        return Guice.createInjector(MessagesModule(), domain)
     }
 
     private companion object {

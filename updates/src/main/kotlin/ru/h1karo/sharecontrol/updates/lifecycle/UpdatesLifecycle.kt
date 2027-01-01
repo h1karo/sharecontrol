@@ -9,13 +9,13 @@ import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
+import ru.h1karo.sharecontrol.updates.UpdateCleanup
 import ru.h1karo.sharecontrol.updates.UpdateEnvironment
 import ru.h1karo.sharecontrol.updates.UpdateMessages.ENVIRONMENT_UNAVAILABLE
 import ru.h1karo.sharecontrol.updates.UpdateMessages.updateMessage
 import ru.h1karo.sharecontrol.updates.UpdateMessages.updateResultMessage
 import ru.h1karo.sharecontrol.updates.UpdatePermissions
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
-import ru.h1karo.sharecontrol.updates.UpdateSettings
 import ru.h1karo.sharecontrol.updates.release.SelectionInput
 import ru.h1karo.sharecontrol.updates.release.SelectionResult
 import java.util.logging.Logger
@@ -32,53 +32,23 @@ internal class UpdatesLifecycle
     ) : LifecycleComponent {
         private var joins: AutoCloseable? = null
         private var subscription: AutoCloseable? = null
-        private var settings: UpdateSettings? = null
-        private var timer: AutoCloseable? = null
+        private val schedule = UpdateSchedule(platform, service, ::startCheck)
+        private var stopped = false
 
         @Suppress("TooGenericExceptionCaught")
         override fun start() {
             try {
                 joins = platform.onJoin(::notice)
-                subscription = platform.observeSettings(::prepare)
+                check(!stopped)
+                subscription = platform.observeSettings(schedule::prepare)
+                check(!stopped)
             } catch (failure: Throwable) {
-                runCatching { stop() }.exceptionOrNull()?.let(failure::addSuppressed)
-                throw failure
-            }
-        }
-
-        private fun prepare(candidate: UpdateSettings): Runnable {
-            val previous = settings
-            val sameInterval = previous?.intervalMinutes == candidate.intervalMinutes
-            if (sameInterval && previous.backgroundChecks == candidate.backgroundChecks) {
-                return Runnable { settings = candidate }
-            }
-
-            // Registration can fail. Leave the old schedule and requests intact until it succeeds.
-            val next =
-                if (candidate.backgroundChecks) {
-                    platform.repeat(candidate.intervalMinutes, ::startCheck)
-                } else {
-                    null
-                }
-            return Runnable { replaceSchedule(candidate, next) }
-        }
-
-        private fun replaceSchedule(
-            candidate: UpdateSettings,
-            next: AutoCloseable?,
-        ) {
-            timer?.close()
-            timer = next
-            settings = candidate
-            service.invalidate()
-
-            if (candidate.backgroundChecks) {
-                startCheck()
+                release(UpdateCleanup(failure))
             }
         }
 
         private fun notice(checkPermission: (String) -> Boolean): Message? {
-            if (settings?.notifyOnJoin != true) {
+            if (!schedule.notifyOnJoin) {
                 return null
             }
 
@@ -92,10 +62,6 @@ internal class UpdatesLifecycle
         }
 
         private fun startCheck() {
-            if (timer == null) {
-                return
-            }
-
             val input = environment.selectionInput()
 
             if (input == null) {
@@ -107,13 +73,25 @@ internal class UpdatesLifecycle
         }
 
         override fun stop() {
-            settings = null
-            subscription?.close()
-            val previous = timer
-            timer = null
-            previous?.close()
-            joins?.close()
-            service.close()
+            if (!stopped) {
+                release(UpdateCleanup())
+            }
+        }
+
+        private fun release(cleanup: UpdateCleanup) {
+            stopped = true
+            val observer = subscription
+            val listener = joins
+            subscription = null
+            joins = null
+            schedule.deactivate()
+            // A detach callback can drain deliveries queued before shutdown.
+            cleanup.attempt { service.invalidate() }
+            cleanup.attempt { observer?.close() }
+            schedule.detach(cleanup)
+            cleanup.attempt { listener?.close() }
+            cleanup.attempt { service.close() }
+            cleanup.finish()
         }
 
         private fun logResult(

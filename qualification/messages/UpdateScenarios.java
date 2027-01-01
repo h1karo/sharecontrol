@@ -24,6 +24,9 @@ import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageDomain;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.paper.ShareControlPlugin;
+import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration;
+import ru.h1karo.sharecontrol.paper.config.runtime.ReloadConfiguration;
+import ru.h1karo.sharecontrol.paper.config.runtime.UpdateScheduleException;
 import ru.h1karo.sharecontrol.updates.release.Artifact;
 import ru.h1karo.sharecontrol.updates.release.PlatformVersion;
 import ru.h1karo.sharecontrol.updates.release.SelectionInput;
@@ -80,6 +83,15 @@ final class UpdateScenarios {
             probe.need(notice != null && notice.getCause() == Message.Cause.STANDALONE_NOTICE &&
                 notice.getKey().equals("update-available") && requests.get() == 1,
                 "authorized cached join sends one notice without a request");
+            var refusal = new IllegalStateException("no registration");
+            platform.nextRegistrationFailure = refusal;
+            try {
+                platform.apply(new UpdateSettings(true, 5, true));
+                throw new AssertionError("Expected schedule refusal");
+            } catch (IllegalStateException failure) {
+                probe.need(failure == refusal && service.cached(input) == result && requests.get() == 1,
+                    "refusal retains completed cache without a request");
+            }
             new PaperDelivery(probe).run(notice);
             probe.need(environmentReads.get() == 1, "authorized notice reads cache input once");
             environmentReads.set(0);
@@ -130,8 +142,7 @@ final class UpdateScenarios {
         probe.need(replies.get() == 1 && !platform.hasRegistrations(), "stopped lifecycle suppresses reply and removes join");
     }
 
-    private MessageService overlapCatalog() throws Exception {
-        Path root = Path.of("/work/messages/overlap-fixture");
+    private PaperConfiguration overlapConfiguration(Path root) throws Exception {
         Files.createDirectories(root.resolve("locales"));
         Files.writeString(root.resolve("locales/es.properties"), """
             updates.update-available=Actualización {version}: {file}
@@ -145,9 +156,15 @@ final class UpdateScenarios {
             "environment-unavailable", Set.of(), "update-available", Set.of("version", "file"),
             "current", Set.of("version"), "no-compatible-build", Set.of(), "source-unavailable", Set.of()),
             Set.of());
-        var snapshot = new MessageCatalogStore(Set.of(domain)).loadInstalled(root,
-            new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.AUTO), false);
-        return new MessageService(() -> snapshot);
+        Files.writeString(root.resolve("config.yml"), """
+            config-version: 1
+            defaults: {}
+            worlds: {}
+            updates: {interval-minutes: 1, notify-on-join: true}
+            """);
+        var config = new PaperConfiguration(root, probe.plugin.getLogger(), new MessageCatalogStore(Set.of(domain)));
+        config.initialize(() -> Unit.INSTANCE);
+        return config;
     }
 
     private SelectionResult awaitOutcome(
@@ -170,15 +187,107 @@ final class UpdateScenarios {
         return outcome.get();
     }
 
+    private void checkScheduleRecovery(MessageService messages) {
+        var platform = new ControlledUpdatePlatform(new UpdateSettings(true, 1, true));
+        var logger = java.util.logging.Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        var reads = new AtomicInteger();
+        var service = new UpdateCheckService(logger, Executors.newSingleThreadExecutor(),
+            platform::enqueueDelivery, ignored -> { throw new AssertionError("Unexpected lookup"); });
+        var lifecycle = new UpdatesLifecycle(() -> {
+            reads.incrementAndGet();
+            return null;
+        }, service, platform, messages, logger);
+        Runnable last;
+        try {
+            lifecycle.start();
+            var old = platform.timerCallback();
+            var candidate = new UpdateSettings(true, 5, true);
+            var retirement = new IllegalStateException("retirement failed");
+            platform.nextCloseFailure = retirement;
+            try {
+                platform.apply(candidate);
+                throw new AssertionError("Expected retirement failure");
+            } catch (IllegalStateException failure) {
+                probe.need(failure == retirement && reads.get() == 1, "inactive callbacks during retirement");
+            }
+
+            var logging = new IllegalStateException("logging failed");
+            logger.setFilter(record -> { throw logging; });
+            try {
+                platform.apply(candidate);
+                throw new AssertionError("Expected logging failure");
+            } catch (IllegalStateException failure) {
+                probe.need(failure == logging && platform.hasTimer(), "adopted timer survives failed warning");
+            }
+
+            logger.setFilter(null);
+            var retired = platform.timerCallback();
+            platform.apply(new UpdateSettings(true, 10, true));
+            last = platform.timerCallback();
+            old.run();
+            retired.run();
+            probe.need(reads.get() == 3, "obsolete callbacks cannot refresh after retry");
+            last.run();
+            probe.need(reads.get() == 4, "replacement refreshes once");
+        } finally {
+            lifecycle.stop();
+        }
+
+        last.run();
+        probe.need(reads.get() == 4 && !platform.hasRegistrations(), "shutdown disarms all timers");
+    }
+
+    private void reloadDuringLookup(
+        Path root, PaperConfiguration config, ControlledUpdatePlatform platform, MessageService messages,
+        AtomicInteger environmentReads
+    ) throws Exception {
+        var reload = new ReloadConfiguration(config, Set.of());
+        var timer = platform.timerCallback();
+        var yaml = root.resolve("config.yml");
+        var original = Files.readString(yaml);
+        var refusal = new UpdateScheduleException(new IllegalStateException("no registration"));
+        platform.nextRegistrationFailure = refusal;
+        Files.writeString(yaml, original.replace("minutes: 1", "minutes: 5"));
+        try {
+            reload.reload();
+            throw new AssertionError("Expected schedule refusal");
+        } catch (ReloadConfiguration.RejectedException failure) {
+            probe.need(failure.getCause() == refusal && config.getCurrent().getUpdates().getIntervalMinutes() == 1,
+                "schedule refusal retains published interval");
+        }
+        int before = environmentReads.get();
+        timer.run();
+        probe.need(environmentReads.get() == before + 1, "saved timer still refreshes after refusal");
+
+        Files.writeString(yaml, original);
+        var locale = Locale.forLanguageTag("es");
+        var example = new Message("updates", "update-available", Map.of("version", "3", "file", "test.jar"),
+            Message.Cause.COMMAND_REPLY, Message.Channel.CHAT);
+        probe.need(messages.resolve(example, locale).plainText().equals("Actualización 3: test.jar"),
+            "old translation visible during pending request");
+        var catalog = root.resolve("locales/es.properties");
+        Files.writeString(catalog, Files.readString(catalog).replace("Actualización", "Nueva"));
+        reload.reload();
+        probe.need(messages.resolve(example, locale).plainText().equals("Nueva 3: test.jar"),
+            "translation-only reload publishes new wording");
+        Files.writeString(yaml, original.replace("notify-on-join: true", "notify-on-join: false"));
+        reload.reload();
+        probe.need(!config.getCurrent().getUpdates().getNotifyOnJoin(), "notice-only reload applied");
+    }
+
     void controlledOverlap() throws Exception {
-        var messages = overlapCatalog();
+        Path root = Path.of("/work/messages/overlap-fixture");
+        var config = overlapConfiguration(root);
+        var messages = new MessageService(config);
+        checkScheduleRecovery(messages);
         var input = new SelectionInput(new PlatformVersion("paper", System.getenv("PAPER_BUILD")),
             "26.3", 25, "stable", "2.9.9");
         var requests = new AtomicInteger();
         var environmentReads = new AtomicInteger();
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
-        var platform = new ControlledUpdatePlatform(new UpdateSettings(true, 1, true));
+        var platform = new ControlledUpdatePlatform(config);
         var outcome = new AtomicReference<SelectionResult>(new SelectionResult.Update("3.0.0",
             new Artifact("ShareControl-Paper26.3.jar", "0".repeat(64), 25, List.of())));
         var service = new UpdateCheckService(
@@ -192,11 +301,15 @@ final class UpdateScenarios {
         var command = new UpdateCheckCommand(environment, service, new CommandAuthorizer());
         var permitted = new AtomicBoolean(false);
         var replies = new ArrayList<Message>();
+        var rendered = new ArrayList<String>();
         var context = new CommandContext() {
             @Override public boolean checkPermissionAndReportFailure(String permission) {
                 return permitted.get() && permission.equals("sharecontrol.command.update-check");
             }
-            @Override public void reply(Message message) { replies.add(message); }
+            @Override public void reply(Message message) {
+                replies.add(message);
+                rendered.add(messages.resolve(message, Locale.forLanguageTag("es")).plainText());
+            }
         };
         try {
             probe.need(command.execute(context, List.of("check")), "denied update command handled");
@@ -206,6 +319,7 @@ final class UpdateScenarios {
             probe.need(messages.resolve(replies.get(0), Locale.forLanguageTag("es")).plainText()
                 .equals("[ShareControl] Permiso sharecontrol.command.update-check"), "localized denial and argument");
             replies.clear();
+            rendered.clear();
             permitted.set(true);
             lifecycle.start();
             probe.need(entered.await(5, TimeUnit.SECONDS), "startup request entered");
@@ -213,8 +327,11 @@ final class UpdateScenarios {
             platform.refresh();
             probe.need(command.execute(context, List.of("check")), "manual overlaps scheduled refresh");
             probe.need(requests.get() == 1 && replies.isEmpty(), "overlap shares one pending request");
+            reloadDuringLookup(root, config, platform, messages, environmentReads);
+            probe.need(platform.hasTimer() && environmentReads.get() == 4 && requests.get() == 1,
+                "retained timer shares pending check through refusal and reloads");
             release.countDown();
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 4; i++) {
                 Runnable delivery = platform.poll();
                 probe.need(delivery != null, "overlap delivery " + i);
                 delivery.run();
@@ -223,8 +340,8 @@ final class UpdateScenarios {
             probe.need(replies.size() == 1 && replies.get(0).getKey().equals("update-available") &&
                 replies.get(0).getArguments().equals(Map.of("version", "3.0.0", "file", "ShareControl-Paper26.3.jar")) &&
                 requests.get() == 1, "overlap returns one compatible manual reply");
-            probe.need(messages.resolve(replies.get(0), Locale.forLanguageTag("es")).plainText()
-                .equals("Actualización 3.0.0: ShareControl-Paper26.3.jar"), "localized update arguments");
+            probe.need(rendered.equals(List.of("Nueva 3.0.0: ShareControl-Paper26.3.jar")),
+                "pending manual reply uses reloaded translation");
             var outcomes = List.<SelectionResult>of(new SelectionResult.Current("2.9.9"),
                 SelectionResult.NoCompatibleBuild.INSTANCE, new SelectionResult.Unavailable("fixture timeout"));
             var keys = List.of("current", "no-compatible-build", "source-unavailable");

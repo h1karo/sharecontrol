@@ -10,6 +10,7 @@ import ru.h1karo.sharecontrol.paper.config.PluginConfigurationException
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot
+import ru.h1karo.sharecontrol.updates.PreparedUpdateChange
 import ru.h1karo.sharecontrol.updates.UpdateSettings
 import java.io.IOException
 import java.nio.file.Files
@@ -27,22 +28,43 @@ internal class PaperConfiguration(
     private val reader = PluginConfigurationReader()
     private val configFile = dataDirectory.resolve("config.yml")
 
-    private var updateObserver: ((UpdateSettings) -> Runnable)? = null
+    private var updateObserver: ((UpdateSettings) -> PreparedUpdateChange)? = null
+    private var changing = false
 
-    fun onUpdates(prepare: (UpdateSettings) -> Runnable): AutoCloseable {
-        check(updateObserver == null)
-        prepare(current.updates).run()
-        updateObserver = prepare
-        return AutoCloseable { updateObserver = null }
+    /** Initial observation and reload share the same server-thread guard, including direct callers. */
+    fun <T> withExclusiveChange(action: () -> T): T {
+        check(!changing) { "Configuration change already in progress" }
+        changing = true
+        return try {
+            action()
+        } finally {
+            changing = false
+        }
     }
+
+    fun onUpdates(prepare: (UpdateSettings) -> PreparedUpdateChange): AutoCloseable =
+        withExclusiveChange {
+            check(updateObserver == null)
+            prepare(current.updates).use { it.activate() }
+            val observer = { settings: UpdateSettings -> prepare(settings) }
+            updateObserver = observer
+            AutoCloseable {
+                if (updateObserver === observer) {
+                    updateObserver = null
+                }
+            }
+        }
 
     @Volatile
     private var active: Snapshot? = null
 
-    override val current: PluginSettingsSnapshot
-        get() = getSnapshot().settings
+    private val published: Snapshot
+        get() = checkNotNull(active) { "ShareControl configuration is unavailable" }
 
-    override fun snapshot(): MessageCatalogSnapshot = getSnapshot().messages
+    override val current: PluginSettingsSnapshot
+        get() = published.settings
+
+    override fun snapshot(): MessageCatalogSnapshot = published.messages
 
     fun initialize(saveDefaultConfig: () -> Unit = {}) {
         check(active == null) { "ShareControl configuration was already initialized" }
@@ -63,28 +85,31 @@ internal class PaperConfiguration(
                 logger.log(Level.WARNING, "Cannot load installed locales. Using packaged catalogs.", failure)
                 catalogs.loadPackaged(settings.locales)
             }
-        publish(Snapshot(settings, messages))
+        val snapshot = Snapshot(settings, messages)
+        publish(snapshot)
+        reportDiagnostics(snapshot)
     }
 
     fun loadCandidate(): Snapshot {
-        getSnapshot()
+        checkNotNull(active) { "ShareControl configuration is unavailable" }
         val settings = readSettings()
         val messages = catalogs.loadInstalled(dataDirectory, settings.locales, exportShipped = false)
         return Snapshot(settings, messages)
     }
 
-    fun prepareUpdates(settings: UpdateSettings): Runnable? = updateObserver?.invoke(settings)
+    fun prepareUpdates(settings: UpdateSettings): PreparedUpdateChange? = updateObserver?.invoke(settings)
 
     private fun readSettings(): PluginSettingsSnapshot = reader.read(Files.readString(configFile))
 
     fun publish(candidate: Snapshot) {
         active = candidate
+    }
+
+    fun reportDiagnostics(candidate: Snapshot) {
         for (diagnostic in candidate.messages.diagnostics) {
             logger.warning(diagnostic.toString())
         }
     }
-
-    private fun getSnapshot(): Snapshot = checkNotNull(active) { "ShareControl configuration is unavailable" }
 
     private fun recoverSettings(failure: Exception): PluginSettingsSnapshot {
         val details = failure.message ?: failure.javaClass.simpleName

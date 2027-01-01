@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.config.runtime
 
 import com.google.inject.Inject
 import ru.h1karo.sharecontrol.paper.config.PluginConfigurationException
+import ru.h1karo.sharecontrol.updates.PreparedUpdateChange
 import java.io.IOException
 
 /** Completes a server-thread reload for every caller. */
@@ -22,12 +23,14 @@ internal class ReloadConfiguration
          *
          * @throws RejectedException if preparation fails. The previous pair remains active.
          */
-        fun reload(): Int {
+        fun reload(): Int = configuration.withExclusiveChange(::applyCandidate)
+
+        private fun applyCandidate(): Int {
             val candidate: PaperConfiguration.Snapshot
-            val activateUpdates: Runnable?
+            val updates: PreparedUpdateChange?
             try {
                 candidate = configuration.loadCandidate()
-                activateUpdates = configuration.prepareUpdates(candidate.settings.updates)
+                updates = configuration.prepareUpdates(candidate.settings.updates)
             } catch (failure: UpdateScheduleException) {
                 reject(failure)
             } catch (failure: PluginConfigurationException) {
@@ -36,8 +39,12 @@ internal class ReloadConfiguration
                 reject(failure)
             }
 
-            configuration.publish(candidate)
-            activateUpdates?.run()
+            updates.use { change ->
+                configuration.publish(candidate)
+                change?.activate()
+            }
+
+            configuration.reportDiagnostics(candidate)
             listeners.forEach(ConfigurationReloadListener::onConfigurationReload)
             return candidate.messages.diagnostics.size
         }

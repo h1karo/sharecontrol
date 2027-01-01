@@ -11,7 +11,6 @@ import com.google.inject.Singleton
 import com.google.inject.multibindings.Multibinder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -25,10 +24,13 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.messages.MessageSnapshotProvider
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
+import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import ru.h1karo.sharecontrol.paper.command.PaperCommands
 import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.config.runtime.ReloadConfiguration
+import ru.h1karo.sharecontrol.paper.config.runtime.TestUpdateChange
+import ru.h1karo.sharecontrol.paper.config.runtime.UpdateScheduleException
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -104,6 +106,36 @@ internal class ConfigurationReloadTest {
     }
 
     @Test
+    fun scheduleRefusalRepliesInThePreviousLanguage(
+        @TempDir directory: Path,
+    ) {
+        val file = directory.resolve("config.yml")
+        Files.writeString(file, settings(mode = "auto", breakPolicy = "protect"))
+        val injector = createInjector(directory) { error("Rejected reload notified subscribers") }
+        val active = injector.getInstance(PaperConfiguration::class.java)
+        active.initialize()
+        val root = injector.getInstance(PaperCommands::class.java)
+        val allowed = RecordingContext(injector.getInstance(MessageService::class.java), RELOAD_PERMISSION)
+        val english = directory.resolve("locales/en.properties")
+        Files.writeString(english, "config.reload-rejected=New catalog {reason}")
+
+        val observer =
+            active.onUpdates { candidate ->
+                if (candidate.intervalMinutes == 5) {
+                    throw UpdateScheduleException(IllegalStateException("scheduler unavailable"))
+                }
+
+                TestUpdateChange {}
+            }
+        observer.use {
+            Files.writeString(file, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
+            assertTrue(root.execute(allowed, listOf("reload"), unexpectedTarget))
+            assertTrue(allowed.replies.single().contains("scheduler unavailable"))
+            assertTrue(allowed.replies.single().startsWith("Reload rejected:"))
+        }
+    }
+
+    @Test
     fun profileReloadListenerRunsOnlyAfterTheUpdateIntervalHasBeenApplied(
         @TempDir dataDirectory: Path,
     ) {
@@ -121,7 +153,7 @@ internal class ConfigurationReloadTest {
         val root = injector.getInstance(PaperCommands::class.java)
         val allowed = RecordingContext(injector.getInstance(MessageService::class.java), RELOAD_PERMISSION)
 
-        active.onUpdates { updates -> Runnable { activeInterval = updates.intervalMinutes } }.use {
+        active.onUpdates { updates -> TestUpdateChange { activeInterval = updates.intervalMinutes } }.use {
             assertEquals(360, activeInterval)
             Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
             assertTrue(root.execute(allowed, listOf("reload"), unexpectedTarget))
@@ -151,20 +183,27 @@ internal class ConfigurationReloadTest {
     ) {
         val file = dataDirectory.resolve("config.yml")
         Files.writeString(file, settings(mode = "auto", breakPolicy = "protect"))
-        val active = createInjector(dataDirectory) {}.getInstance(PaperConfiguration::class.java)
+        val injector = createInjector(dataDirectory) {}
+        val active = injector.getInstance(PaperConfiguration::class.java)
         active.initialize()
-        val original = active.snapshot()
+        val messages = injector.getInstance(MessageService::class.java)
+
+        fun version() = messages.resolve(BaseMessages.version("7"), null).plainText()
+
+        assertEquals("Installed ShareControl version: 7.", version())
+        val english = dataDirectory.resolve("locales/en.properties")
+        Files.writeString(english, Files.readString(english).replace("Installed ShareControl version", "New version"))
         val events = mutableListOf<String>()
 
         fun subscriber(name: String) =
             ConfigurationReloadListener {
                 assertEquals(5, active.current.updates.intervalMinutes)
-                assertNotSame(original, active.snapshot())
+                assertEquals("New version: 7.", version())
                 events += name
             }
 
         val reload = ReloadConfiguration(active, linkedSetOf(subscriber("first"), subscriber("second")))
-        active.onUpdates { updates -> Runnable { events += updates.intervalMinutes.toString() } }.use {
+        active.onUpdates { updates -> TestUpdateChange { events += updates.intervalMinutes.toString() } }.use {
             Files.writeString(file, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
             assertEquals(0, reload.reload())
             assertEquals(listOf("360", "5", "first", "second"), events)
@@ -185,7 +224,7 @@ internal class ConfigurationReloadTest {
         val allowed = RecordingContext(injector.getInstance(MessageService::class.java), RELOAD_PERMISSION)
         var interval = 0
 
-        active.onUpdates { updates -> Runnable { interval = updates.intervalMinutes } }.use {
+        active.onUpdates { updates -> TestUpdateChange { interval = updates.intervalMinutes } }.use {
             Files.writeString(file, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
             val thrown =
                 assertThrows(IOException::class.java) {

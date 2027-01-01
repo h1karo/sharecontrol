@@ -42,26 +42,26 @@ internal class ConfigCommandsModule : AbstractModule() {
             }
 
             authorizer.authorize(context, RELOAD.node, BaseMessages.denied()) {
-                context.reply(reloadReply(configuration))
+                val warnings =
+                    try {
+                        configuration.reload()
+                    } catch (failure: RejectedException) {
+                        context.reply(Message("config", "reload-rejected", mapOf("reason" to failure.detail)))
+                        return@authorize
+                    }
+
+                context.reply(reloadReply(warnings))
             }
 
             true
         }
 
-    private fun reloadReply(configuration: ReloadConfiguration): Message {
-        val warnings =
-            try {
-                configuration.reload()
-            } catch (failure: RejectedException) {
-                return Message("config", "reload-rejected", mapOf("reason" to failure.detail))
-            }
-
-        return if (warnings == 0) {
+    private fun reloadReply(warnings: Int): Message =
+        if (warnings == 0) {
             Message("config", "reloaded")
         } else {
             Message("config", "reloaded-with-warnings", mapOf("warnings" to warnings.toString()))
         }
-    }
 
     private companion object {
         val RELOAD =
