@@ -48,14 +48,33 @@ internal fun publishLocaleFile(
     updated: ByteArray,
 ) = publishLocaleFile(path, original) { staged -> Files.write(staged, updated) }
 
+/** @throws IOException if the flushed copy cannot be verified or published under a new name. */
+internal fun publishLocaleBackup(
+    path: Path,
+    bytes: ByteArray,
+    writeStaged: (Path) -> Unit = { Files.write(it, bytes) },
+) = publishLocaleFile(path, original = null, expectedCopy = bytes, writeStaged = writeStaged)
+
+/** @throws IOException if the copy cannot be read as a regular file or differs from the captured bytes. */
+internal fun verifyLocaleBackup(
+    path: Path,
+    bytes: ByteArray,
+) {
+    val copy = readRegularLocaleFile(path)
+    if (!copy.contentEquals(bytes)) {
+        throw IOException("Backup bytes differ from the original history")
+    }
+}
+
 internal fun publishLocaleFile(
     path: Path,
     original: ByteArray?,
+    expectedCopy: ByteArray? = null,
     writeStaged: (Path) -> Unit,
 ) {
     Files.createDirectories(path.parent)
     val staged = Files.createTempFile(path.parent, ".sharecontrol-", ".tmp")
-    val publication = runCatching { publishStaged(path, original, staged, writeStaged) }
+    val publication = runCatching { publishStaged(path, original, staged, expectedCopy, writeStaged) }
     // A completed publication stays successful even if its temporary link cannot be removed.
     runCatching { Files.deleteIfExists(staged) }.onFailure { cleanup ->
         publication.exceptionOrNull()?.addSuppressed(cleanup)
@@ -67,6 +86,7 @@ private fun publishStaged(
     path: Path,
     original: ByteArray?,
     staged: Path,
+    expectedCopy: ByteArray?,
     writeStaged: (Path) -> Unit,
 ) {
     try {
@@ -77,6 +97,10 @@ private fun publishStaged(
 
         writeStaged(staged)
         FileChannel.open(staged, WRITE).use { it.force(true) }
+        if (expectedCopy != null) {
+            verifyLocaleBackup(staged, expectedCopy)
+        }
+
         if (original == null) {
             // Linking publishes the complete file and fails if a concurrent creator won.
             Files.createLink(path, staged)

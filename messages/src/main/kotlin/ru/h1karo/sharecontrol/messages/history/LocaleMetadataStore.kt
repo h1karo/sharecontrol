@@ -3,9 +3,10 @@
 
 package ru.h1karo.sharecontrol.messages.history
 
+import ru.h1karo.sharecontrol.messages.files.publishLocaleBackup
 import ru.h1karo.sharecontrol.messages.files.publishLocaleFile
 import ru.h1karo.sharecontrol.messages.files.readLocaleFile
-import ru.h1karo.sharecontrol.messages.files.readRegularLocaleFile
+import ru.h1karo.sharecontrol.messages.files.verifyLocaleBackup
 import java.io.IOException
 import java.nio.file.Path
 import java.util.UUID
@@ -14,6 +15,7 @@ import java.util.logging.Logger
 internal class LocaleMetadataStore(
     dataDirectory: Path,
     private val logger: Logger,
+    private val publishBackup: (Path, ByteArray) -> Unit = ::publishLocaleBackup,
     private val publish: (Path, ByteArray?, ByteArray) -> Unit = ::publishLocaleFile,
 ) {
     val path: Path = dataDirectory.resolve("locale-history.properties")
@@ -66,11 +68,7 @@ internal class LocaleMetadataStore(
     ) {
         val backup = path.resolveSibling("locale-history.${UUID.randomUUID()}.bak")
         val reason = loaded.cause.message
-        try {
-            saveVerifiedCopy(backup, loaded.bytes)
-        } catch (failure: IOException) {
-            throw IOException("$reason. Cannot create and verify $backup. Check file access and free space.", failure)
-        }
+        saveVerifiedCopy(backup, loaded)
 
         try {
             publish(path, loaded.bytes, updated)
@@ -83,11 +81,21 @@ internal class LocaleMetadataStore(
 
     private fun saveVerifiedCopy(
         backup: Path,
-        bytes: ByteArray,
+        loaded: Loaded.Invalid,
     ) {
-        publish(backup, null, bytes)
-        if (!readRegularLocaleFile(backup).contentEquals(bytes)) {
-            throw IOException("Backup bytes differ from the original history")
+        val reason = loaded.cause.message
+        try {
+            publishBackup(backup, loaded.bytes)
+        } catch (failure: IOException) {
+            val message = "$reason. Cannot save backup to $backup. Original history was not replaced."
+            throw IOException("$message Check file access and free space.", failure)
+        }
+
+        try {
+            verifyLocaleBackup(backup, loaded.bytes)
+        } catch (failure: IOException) {
+            val message = "$reason. Unverified backup at $backup. Original history was not replaced."
+            throw IOException("$message Preserve both files and retry.", failure)
         }
     }
 }

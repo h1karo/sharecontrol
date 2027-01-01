@@ -15,6 +15,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
+import ru.h1karo.sharecontrol.messages.files.publishLocaleBackup
 import ru.h1karo.sharecontrol.messages.files.publishLocaleFile
 import ru.h1karo.sharecontrol.messages.history.LocaleHistoryCodec
 import ru.h1karo.sharecontrol.messages.history.LocaleMetadata
@@ -41,9 +42,13 @@ internal class LocaleHistoryRecoveryTest {
     private val key = LocaleApprovalScope.Key("base.one")
     private val unsupported = "version=2\r\napproval.es.base.two=unknown\r\n".toByteArray()
 
-    private fun service(publish: (Path, ByteArray?, ByteArray) -> Unit = ::publishLocaleFile): LocaleMaintenance {
-        val logger = Logger.getAnonymousLogger()
-        return LocaleMaintenance(root, english, LocaleMetadataStore(root, logger, publish), logger)
+    private fun service(
+        logger: Logger = Logger.getAnonymousLogger(),
+        publishBackup: (Path, ByteArray) -> Unit = ::publishLocaleBackup,
+        publish: (Path, ByteArray?, ByteArray) -> Unit = ::publishLocaleFile,
+    ): LocaleMaintenance {
+        val store = LocaleMetadataStore(root, logger, publishBackup, publish)
+        return LocaleMaintenance(root, english, store, logger)
     }
 
     private fun backups(): List<Path> = Files.newDirectoryStream(root, "locale-history.*.bak").use { it.toList() }
@@ -220,13 +225,13 @@ internal class LocaleHistoryRecoveryTest {
     @Test
     fun interruptedBackupNeverPublishesPartialBytes() {
         Files.write(history, unsupported)
-        val running =
-            service { path, original, _ ->
-                publishLocaleFile(path, original) { staged ->
-                    Files.writeString(staged, "partial")
-                    throw IOException("Interrupted backup")
-                }
+        val interrupt: (Path, ByteArray) -> Unit = { path, bytes ->
+            publishLocaleBackup(path, bytes) { staged ->
+                Files.writeString(staged, "partial")
+                throw IOException("Interrupted backup")
             }
+        }
+        val running = service(publishBackup = interrupt)
 
         val failure = assertThrows(IOException::class.java) { running.recordStartedReference() }
         assertEquals("Interrupted backup", failure.cause?.message)
@@ -238,38 +243,87 @@ internal class LocaleHistoryRecoveryTest {
     fun backupCollisionPreservesTheExistingCopyAndRefusesApproval() {
         install()
         Files.write(history, unsupported)
-        val running =
-            service { path, original, updated ->
-                if (path != history) {
-                    Files.createFile(path)
-                    Files.writeString(path, "Earlier backup")
-                }
-
-                publishLocaleFile(path, original, updated)
-            }
+        val collide: (Path, ByteArray) -> Unit = { path, bytes ->
+            Files.createFile(path)
+            Files.writeString(path, "Earlier backup")
+            publishLocaleBackup(path, bytes)
+        }
+        val running = service(publishBackup = collide)
 
         val result = assertThrows(LocaleResult.Failure::class.java) { running.approve("es", key) }.lines()
         assertTrue(result.any { it.key == "file-error" })
         assertEquals("0", result.last().arguments["count"])
-        assertEquals("Earlier backup", Files.readString(backups().single()))
+        val earlier = backups().single()
+        assertEquals("Earlier backup", Files.readString(earlier))
         assertArrayEquals(unsupported, Files.readAllBytes(history))
+
+        assertEquals("1", reportLines(service().approve("es", key)).last().arguments["count"])
+        assertArrayEquals(unsupported, Files.readAllBytes(backups().single { it != earlier }))
+        assertEquals("Earlier backup", Files.readString(earlier))
     }
 
-    @Test
-    fun verificationRejectsDamageAfterTheBackupWasClosed() {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun damagedBackupBlocksResetUntilRetry(damageAfterPublication: Boolean) {
+        val catalog = install()
         Files.write(history, unsupported)
-        val running =
-            service { path, original, updated ->
-                publishLocaleFile(path, original, updated)
-                if (path != history) {
-                    assertFalse(Files.isSameFile(path, history))
-                    Files.writeString(path, "damaged")
+        val warnings = mutableListOf<LogRecord>()
+        val logger =
+            object : Logger(null, null) {
+                override fun log(record: LogRecord) {
+                    warnings += record
                 }
             }
 
-        val failure = assertThrows(IOException::class.java) { running.recordStartedReference() }
-        assertEquals("Backup bytes differ from the original history", failure.cause?.message)
+        val damage = if (damageAfterPublication) ::damagePublishedBackup else ::damageStagedBackup
+        val running = service(logger, publishBackup = damage)
+        LocaleStartupCompletion(running, logger).onStarted()
+
+        val failure = warnings.single().thrown
         assertArrayEquals(unsupported, Files.readAllBytes(history))
+        val remaining = backups()
+        assertEquals("Backup bytes differ from the original history", failure.cause?.message)
+        assertTrue(failure.message.orEmpty().contains("Original history was not replaced"))
+        if (damageAfterPublication) {
+            val damaged = remaining.single()
+            assertEquals("damaged", Files.readString(damaged))
+            assertTrue(failure.message.orEmpty().contains("Unverified backup at $damaged"))
+        } else {
+            assertEquals(emptyList<Path>(), remaining)
+            assertTrue(failure.message.orEmpty().contains("Cannot save backup"))
+        }
+
+        service(logger).recordStartedReference()
+        val confirmed = (backups() - remaining.toSet()).single()
+        assertFalse(Files.isSameFile(confirmed, history))
+        assertArrayEquals(unsupported, Files.readAllBytes(confirmed))
+        assertEquals(2, warnings.size)
+        assertTrue(warnings.last().message.contains("Original saved to $confirmed"))
+        assertEquals(LocaleMetadata(ReferenceSnapshot(english)), LocaleHistoryCodec.decode(Files.readAllBytes(history)))
+        assertEquals("base.one=Hola\n", Files.readString(catalog))
+
+        if (damageAfterPublication) {
+            assertEquals("damaged", Files.readString(remaining.single()))
+        }
+    }
+
+    private fun damagePublishedBackup(
+        path: Path,
+        bytes: ByteArray,
+    ) {
+        publishLocaleBackup(path, bytes)
+        assertFalse(Files.isSameFile(path, history))
+        Files.writeString(path, "damaged")
+    }
+
+    private fun damageStagedBackup(
+        path: Path,
+        bytes: ByteArray,
+    ) {
+        publishLocaleBackup(path, bytes) { staged ->
+            Files.write(staged, bytes)
+            Files.writeString(staged, "damaged")
+        }
     }
 
     @Test
