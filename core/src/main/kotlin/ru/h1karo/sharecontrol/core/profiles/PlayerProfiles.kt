@@ -10,14 +10,23 @@ interface PlayerProfiles {
     /** Missing permits bootstrap. All other non-valid results keep the saved data protected. */
     fun read(playerId: UUID): Read
 
-    /** Publishes one complete record and requests a player save at the transition boundary. */
+    /**
+     * Return only after the primary player save contains the complete encoded record.
+     * On failure restore the validated prior value in memory only while the attempt still owns the bytes.
+     * Disk state remains uncertain. Neither a backup nor a normal save request return proves persistence.
+     * @throws SaveException if the record cannot be admitted, written or confirmed.
+     */
     fun write(
         playerId: UUID,
         record: ProfileRecord,
-    ): Write
+    )
 
-    /** Persists a recovery marker while preserving the original profile record. */
-    fun quarantine(playerId: UUID): Write
+    /**
+     * Confirm the recovery marker in the primary save without replacing the original profile.
+     * The same conditional rollback applies as for [write]. Reconfirm even an existing marker.
+     * @throws SaveException if the marker cannot be admitted, written or confirmed.
+     */
+    fun quarantine(playerId: UUID)
 
     sealed interface Read {
         data object Missing : Read
@@ -35,10 +44,17 @@ interface PlayerProfiles {
         data object Quarantined : Read
     }
 
-    enum class Write {
-        WRITTEN,
-        UNAVAILABLE,
-        CORRUPT,
-        UNSUPPORTED,
+    /** A failed restore is suppressed on this attempt, never on a reusable provider exception. */
+    class SaveException(
+        val reason: Reason,
+        cause: Exception? = null,
+    ) : IllegalStateException("Profile checkpoint failed ($reason)", cause) {
+        enum class Reason {
+            UNAVAILABLE,
+            CORRUPT,
+            UNSUPPORTED,
+            CHANGED,
+            UNCONFIRMED,
+        }
     }
 }

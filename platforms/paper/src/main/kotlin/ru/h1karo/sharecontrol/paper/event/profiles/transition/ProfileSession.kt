@@ -48,7 +48,7 @@ internal class ProfileSession(
     }
 
     /**
-     * Skip detached sessions. Otherwise checkpoint the complete record before continuing.
+     * Skip detached sessions. Otherwise require the complete record in the primary player save.
      * @throws CheckpointException if the player store cannot confirm the write.
      */
     fun saveIfAttached(record: ProfileRecord): Boolean {
@@ -56,11 +56,12 @@ internal class ProfileSession(
             return false
         }
 
-        val result = records.write(player.uniqueId, record)
-        if (result != PlayerProfiles.Write.WRITTEN) {
+        try {
+            records.write(player.uniqueId, record)
+        } catch (failure: PlayerProfiles.SaveException) {
             val generation = record.transition?.generation ?: record.generation
             val phase = record.transition?.phase ?: "completed"
-            throw CheckpointException("write failed at $generation / $phase ($result)")
+            throw CheckpointException("write failed at $generation / $phase (${failure.reason})", failure)
         }
 
         return true
@@ -95,7 +96,15 @@ internal class ProfileSession(
             val playerId = player.uniqueId
             warn("Player profile $playerId quarantined: $reason.", failure)
             try {
-                restrict(markerSaved = records.quarantine(playerId) == PlayerProfiles.Write.WRITTEN)
+                val markerSaved =
+                    try {
+                        records.quarantine(playerId)
+                        true
+                    } catch (problem: PlayerProfiles.SaveException) {
+                        warn("Quarantine marker unconfirmed for $playerId (${problem.reason}).", null)
+                        false
+                    }
+                restrict(markerSaved)
             } catch (recovery: RuntimeException) {
                 // The caller must still veto the event, even when MONITOR was the first to see it.
                 warn("Could not finish quarantine for $playerId.", recovery)
@@ -128,7 +137,8 @@ internal class ProfileSession(
 
     private class CheckpointException(
         val reason: String,
-    ) : IllegalStateException(reason)
+        cause: PlayerProfiles.SaveException,
+    ) : IllegalStateException(reason, cause)
 
     enum class Status {
         READY,

@@ -360,20 +360,21 @@ internal class ModeFixture(
         override fun write(
             playerId: UUID,
             record: ProfileRecord,
-        ): PlayerProfiles.Write {
+        ) {
             if (failWrites) {
-                return PlayerProfiles.Write.UNAVAILABLE
+                throw PlayerProfiles.SaveException(PlayerProfiles.SaveException.Reason.UNAVAILABLE)
             }
 
             saved = record
             writes++
-            return PlayerProfiles.Write.WRITTEN
         }
 
-        override fun quarantine(playerId: UUID): PlayerProfiles.Write {
-            check(!failQuarantine) { "Cannot store quarantine marker" }
+        override fun quarantine(playerId: UUID) {
+            if (failQuarantine) {
+                throw PlayerProfiles.SaveException(PlayerProfiles.SaveException.Reason.UNCONFIRMED)
+            }
+
             quarantined = true
-            return PlayerProfiles.Write.WRITTEN
         }
     }
 
