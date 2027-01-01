@@ -18,6 +18,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileState;
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund;
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundRecordCodec;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundQueue;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
 
@@ -61,8 +62,84 @@ final class RefundFaults extends ProfileActor {
         var world = emptyContainer();
         refunds = queue(world);
         checkRecoveryBoundaries(world);
+        checkWorldConfirmation();
+        checkReplacedRollback();
         checkPublicationFaults();
         refunds.close();
+    }
+
+    private void checkWorldConfirmation() throws Exception {
+        var world = emptyContainer();
+        var rollback = key("rollback");
+        var failure = new IllegalStateException("interrupted rollback confirmation");
+        var faults = new ArrayDeque<>(List.of(failure, failure));
+        var container = (PersistentDataContainer) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[]{PersistentDataContainer.class}, (proxy, method, args) -> {
+                if (method.getName().equals("get") && rollback.equals(args[0]) && !faults.isEmpty()) {
+                    check(world.has(rollback, PersistentDataType.BYTE_ARRAY), "rollback bytes present before failed get");
+                    throw faults.remove();
+                }
+                if (method.getName().equals("set") && rollback.equals(args[0]) && world.has(rollback))
+                    throw new AssertionError("rewrote existing rollback");
+                return method.invoke(world, args);
+            });
+        var queue = queue(container);
+        var refund = debt(7);
+        queue.record(player, refund);
+        save();
+        online = false;
+        try {
+            try {
+                queue.enqueue(refund);
+                throw new AssertionError("accepted unverified rollback");
+            } catch (SaveBedRefund.PublicationFailure expected) {
+                check(expected.getCause() == failure, "new rollback retains confirmation failure");
+            }
+            var bytes = world.get(rollback, PersistentDataType.BYTE_ARRAY);
+            try {
+                queue.enqueue(refund);
+                throw new AssertionError("accepted unreadable prior rollback");
+            } catch (SaveBedRefund.Conflict expected) {
+                check(expected.getCause() == failure, "existing rollback retains read conflict");
+            }
+            queue.enqueue(refund);
+            check(count() == 0 && Arrays.equals(bytes, world.get(rollback, PersistentDataType.BYTE_ARRAY)),
+                "identical retry preserves rollback bytes before login");
+        } finally {
+            online = true;
+        }
+        queue.recover(player);
+        queue.retry();
+        queue.enqueue(refund);
+        queue.retry();
+        check(count() == 1 && paid(7) && world.isEmpty() && data.isEmpty(), "one credit after confirmation retry");
+        queue.close();
+        slots[7] = null;
+        save();
+    }
+
+    private void checkReplacedRollback() {
+        var world = emptyContainer();
+        var rollback = key("rollback");
+        var refund = debt(7);
+        var other = new PendingBedRefund(refund.getId(), new UUID(8, 167), 7, mode, refund.getItem());
+        var foreign = BedRefundRecordCodec.INSTANCE.encode(other);
+        var container = (PersistentDataContainer) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[]{PersistentDataContainer.class}, (proxy, method, args) -> {
+                var result = method.invoke(world, args);
+                if (method.getName().equals("set") && rollback.equals(args[0]))
+                    world.set(rollback, PersistentDataType.BYTE_ARRAY, foreign);
+                return result;
+            });
+        var queue = queue(container, id -> null);
+        try {
+            queue.enqueue(refund);
+            throw new AssertionError("accepted another owner's rollback");
+        } catch (SaveBedRefund.Conflict expected) {
+            check(expected.getCause() == null && Arrays.equals(foreign, world.get(rollback, PersistentDataType.BYTE_ARRAY)),
+                "confirmed different owner is a conflict after write");
+        }
+        queue.close();
     }
 
     private PendingBedRefund debt(int id) {

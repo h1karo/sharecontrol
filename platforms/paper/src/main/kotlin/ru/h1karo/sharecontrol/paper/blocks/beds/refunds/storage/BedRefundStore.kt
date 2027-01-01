@@ -38,12 +38,16 @@ internal class BedRefundStore(
     fun write(refund: PendingBedRefund) {
         val key = key(refund.id)
         try {
-            if (!data.has(key)) {
-                data.set(key, PersistentDataType.BYTE_ARRAY, BedRefundRecordCodec.encode(refund))
-                check(data.has(key)) { "Bed rollback was not stored" }
-            }
+            val stored =
+                if (data.has(key)) {
+                    read(key)
+                } else {
+                    data.set(key, PersistentDataType.BYTE_ARRAY, BedRefundRecordCodec.encode(refund))
+                    check(data.has(key)) { "Bed rollback was not stored" }
+                    decode(key, refund.id)
+                }
 
-            requireMatching(key, refund)
+            requireMatching(stored, refund)
             reported.remove(key)
         } catch (conflict: Conflict) {
             throw conflict
@@ -95,20 +99,10 @@ internal class BedRefundStore(
     @Throws(Conflict::class)
     fun remove(refund: PendingBedRefund) {
         val key = key(refund.id)
-        requireMatching(key, refund)
+        requireMatching(read(key), refund)
         data.remove(key)
         check(!data.has(key)) { "Bed rollback removal was not confirmed" }
         reported.remove(key)
-    }
-
-    private fun requireMatching(
-        key: NamespacedKey,
-        refund: PendingBedRefund,
-    ) {
-        val stored = read(key)
-        if (stored != refund) {
-            throw Conflict()
-        }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -116,15 +110,18 @@ internal class BedRefundStore(
         try {
             val id = UUID.fromString(key.key.removePrefix(prefix.key))
             require(key == key(id))
-            if (data.has(key)) {
-                val encoded = requireNotNull(data.get(key, PersistentDataType.BYTE_ARRAY))
-                BedRefundRecordCodec.decode(id, encoded)
-            } else {
-                null
-            }
+            if (data.has(key)) decode(key, id) else null
         } catch (failure: RuntimeException) {
             throw Conflict(failure)
         }
+
+    private fun decode(
+        key: NamespacedKey,
+        id: UUID,
+    ): PendingBedRefund {
+        val encoded = requireNotNull(data.get(key, PersistentDataType.BYTE_ARRAY))
+        return BedRefundRecordCodec.decode(id, encoded)
+    }
 
     private fun report(
         key: NamespacedKey,
@@ -139,6 +136,15 @@ internal class BedRefundStore(
 
     private companion object {
         val prefix = requireNotNull(NamespacedKey.fromString("sharecontrol:bed_refund_rollback_"))
+
+        fun requireMatching(
+            stored: PendingBedRefund?,
+            refund: PendingBedRefund,
+        ) {
+            if (stored != refund) {
+                throw Conflict()
+            }
+        }
 
         fun key(id: UUID): NamespacedKey = requireNotNull(NamespacedKey.fromString("$prefix$id"))
 
