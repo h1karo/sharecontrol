@@ -12,7 +12,6 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.messages.Message
@@ -90,7 +89,7 @@ internal class BlockMarkCommands
             try {
                 val outcome = editTargetMark(edit, target, rules, current)
                 if (outcome is EditTargetMark.Outcome.Changed) {
-                    logEdit(target, outcome.change)
+                    logEdit(target, outcome)
                 }
 
                 BlockMarkMessages.edit(target, outcome)
@@ -103,7 +102,7 @@ internal class BlockMarkCommands
 
         private fun logEdit(
             target: BlockCommandTarget.Found,
-            change: BlockMarkWriteResult.Changed,
+            change: EditTargetMark.Outcome.Changed,
         ) {
             logger.info {
                 "Block mark edited by ${target.actorName} (${target.actor.playerId}) in world " +

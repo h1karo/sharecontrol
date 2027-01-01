@@ -332,6 +332,25 @@ internal class BlockMarkCommandsTest {
     }
 
     @Test
+    fun replacingAStaleMarkLogsBothCompleteRecords() {
+        val builder = BlockAttribution(UUID.fromString("a6336062-9ecd-466d-8be5-1226e4a6ad79"))
+        val stale = BlockMark("glass", builder, UUID.fromString("deee749c-dbb6-4766-8a61-56bcfd1a4361"))
+        val replacement = BlockMark("stone", actor, UUID.fromString("54ef7ba8-13b1-4027-a8c0-6a78c242b450"))
+        val marks = RecordingMarks(BlockMarkWriteResult.Changed(before = stale, after = replacement))
+        marks.current = BlockMarkReadResult.MaterialMismatch(stale)
+        val root = createRoot(marks)
+        val context = Context("mark", Locale.ENGLISH)
+
+        assertTrue(root.execute(context, listOf("mark")))
+
+        assertEquals(
+            listOf("§7world (-2, 65, 17) §9stone§7. Recorded a Creative-origin mark. Changed: 1."),
+            context.replies,
+        )
+        assertTrue(logs.single().message.endsWith("$stale -> $replacement"))
+    }
+
+    @Test
     fun onlyTheFirstClearLogsRemoval() {
         val mark = BlockMark("stone", actor)
         val marks = RecordingMarks(BlockMarkWriteResult.Changed(before = mark, after = null))
