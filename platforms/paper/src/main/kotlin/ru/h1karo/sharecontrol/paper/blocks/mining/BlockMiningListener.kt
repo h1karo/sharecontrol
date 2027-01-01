@@ -12,10 +12,10 @@ import org.bukkit.event.Listener
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockDropItemEvent
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.actions.BlockBreakDecision
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockPermissions
 import ru.h1karo.sharecontrol.paper.access.PaperAccess

@@ -5,13 +5,13 @@ package ru.h1karo.sharecontrol.core.blocks.marks.edit
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial

@@ -3,7 +3,8 @@
 
 package ru.h1karo.sharecontrol.paper.command.blocks
 
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException.Reason
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules.MarkedBlockBreakPolicy
 import ru.h1karo.sharecontrol.messages.Message
@@ -107,36 +108,54 @@ internal object BlockMarkMessages {
         }
     }
 
-    fun editUnavailable(target: BlockCommandTarget.Found) = Message(DOMAIN, EDIT_UNAVAILABLE, target.arguments())
-
-    fun editConflict(target: BlockCommandTarget.Found) = Message(DOMAIN, EDIT_CONFLICT, target.arguments())
+    fun editConflict(
+        target: BlockCommandTarget.Found,
+        reason: Reason,
+    ): Message {
+        val key =
+            when (reason) {
+                Reason.MULTIPLE_POSITIONS -> EDIT_MULTIPOSITION
+                Reason.CHANGE_PENDING, Reason.MATERIAL_CHANGED, Reason.MARK_CHANGED -> EDIT_CONFLICT
+            }
+        return Message(DOMAIN, key, target.arguments())
+    }
 
     fun edit(
         target: BlockCommandTarget.Found,
-        mark: Boolean,
-        result: BlockMarkEditResult,
+        outcome: EditTargetMark.Outcome,
     ): Message {
         val key =
-            when (result) {
-                is BlockMarkEditResult.Changed -> {
-                    if (mark) SET else CLEAR
+            when (outcome) {
+                is EditTargetMark.Outcome.Changed -> {
+                    when (outcome.edit) {
+                        is BlockMarkEdit.Mark -> SET
+                        BlockMarkEdit.Clear -> CLEAR
+                    }
                 }
 
-                BlockMarkEditResult.Unchanged -> {
-                    if (mark) ALREADY_MARKED else ALREADY_UNMARKED
+                EditTargetMark.Outcome.AlreadyMarked -> {
+                    ALREADY_MARKED
                 }
 
-                BlockMarkEditResult.MultiPosition -> {
+                EditTargetMark.Outcome.AlreadyUnmarked -> {
+                    ALREADY_UNMARKED
+                }
+
+                EditTargetMark.Outcome.MultiPosition -> {
                     EDIT_MULTIPOSITION
                 }
 
-                BlockMarkEditResult.StaleUnsupportedOre -> {
+                EditTargetMark.Outcome.StaleUnsupportedOre -> {
                     EDIT_STALE_ORE
                 }
 
-                is BlockMarkEditResult.IneligibleMaterial -> {
+                EditTargetMark.Outcome.Unavailable -> {
+                    EDIT_UNAVAILABLE
+                }
+
+                is EditTargetMark.Outcome.IneligibleMaterial -> {
                     return RulesMessages
-                        .creativeMaterialDenied(result.denial, target.materialKey)
+                        .creativeMaterialDenied(outcome.denial, target.materialKey)
                         .copy(cause = Message.Cause.COMMAND_REPLY)
                 }
             }

@@ -3,8 +3,8 @@
 
 package ru.h1karo.sharecontrol.core.blocks.actions
 
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import java.util.Collections
 
 class DestructionPlan(

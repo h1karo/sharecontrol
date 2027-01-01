@@ -14,6 +14,7 @@ import org.bukkit.block.Block;
 import org.bukkit.event.HandlerList;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition;
 import ru.h1karo.sharecontrol.core.blocks.marks.*;
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.*;
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult;
@@ -123,8 +124,13 @@ final class BlockStorageProbe {
                 var result = single.editBlockMark(a, name, absent, new BlockMarkEdit.Mark(owner));
                 require(result instanceof BlockMarkEditResult.Changed, "single live shape");
                 var written = ((BlockMarkEditResult.Changed)result).getAfter();
-                require(single.editBlockMark(a, name, new BlockMarks.Expected.Present(written), BlockMarkEdit.Clear.INSTANCE)
-                    ==BlockMarkEditResult.MultiPosition.INSTANCE, "stored shape is conservative");
+                try {
+                    single.editBlockMark(a, name, new BlockMarks.Expected.Present(written), BlockMarkEdit.Clear.INSTANCE);
+                    throw new AssertionError("stored multipart shape was editable");
+                } catch (BlockMarkConflictException conflict) {
+                    require(conflict.getReason() == BlockMarkConflictException.Reason.MULTIPLE_POSITIONS,
+                        "stored shape is conservative");
+                }
                 single.clearBlockMark(a, written);
             } finally {
                 left.setType(org.bukkit.Material.AIR, false);

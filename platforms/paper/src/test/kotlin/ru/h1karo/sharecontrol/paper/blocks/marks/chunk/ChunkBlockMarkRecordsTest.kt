@@ -173,6 +173,8 @@ internal class ChunkBlockMarkRecordsTest {
         val old = current.copy(revision = null)
         val priorBytes = fixture.data.bytes(fixture.key)
 
+        val otherBuilder = current.copy(attribution = newAttribution)
+        assertChanged { fixture.edit("stone", otherBuilder, BlockMarkEdit.Clear) }
         assertChanged { fixture.edit("stone", old, BlockMarkEdit.Mark(newAttribution)) }
         assertChanged { fixture.edit("glass", old, BlockMarkEdit.Clear) }
         assertTrue(priorBytes.contentEquals(fixture.data.bytes(fixture.key)))
@@ -189,18 +191,15 @@ internal class ChunkBlockMarkRecordsTest {
         val encoded = BlockMarkCodec.encode(bed)
         fixture.data.putBytes(fixture.key, encoded)
 
-        assertEquals(BlockMarkEditResult.MultiPosition, fixture.edit("white_bed", bed, BlockMarkEdit.Clear))
-        assertEquals(BlockMarkEditResult.MultiPosition, fixture.edit("stone", bed, BlockMarkEdit.Clear))
-        assertEquals(
-            BlockMarkEditResult.MultiPosition,
-            fixture.edit("stone", bed, BlockMarkEdit.Mark(newAttribution)),
-        )
+        assertMultipart { fixture.edit("white_bed", bed, BlockMarkEdit.Clear) }
+        assertMultipart { fixture.edit("stone", bed, BlockMarkEdit.Clear) }
+        assertMultipart { fixture.edit("stone", bed, BlockMarkEdit.Mark(newAttribution)) }
         assertTrue(encoded.contentEquals(fixture.data.bytes(fixture.key)))
 
         val singleFixture = RecordFixture()
         singleFixture.setMark()
         val single = singleFixture.readMark()
-        assertEquals(BlockMarkEditResult.MultiPosition, singleFixture.edit("white_bed", single, BlockMarkEdit.Clear))
+        assertMultipart { singleFixture.edit("white_bed", single, BlockMarkEdit.Clear) }
         assertEquals(single, singleFixture.readMark())
     }
 
@@ -211,8 +210,7 @@ internal class ChunkBlockMarkRecordsTest {
         val stale = fixture.readMark()
         val bytes = fixture.data.bytes(fixture.key)
 
-        val blocked = fixture.edit("chest", stale, BlockMarkEdit.Clear, liveMultipart = true)
-        assertEquals(BlockMarkEditResult.MultiPosition, blocked)
+        assertMultipart { fixture.edit("chest", stale, BlockMarkEdit.Clear, liveMultipart = true) }
         assertTrue(bytes.contentEquals(fixture.data.bytes(fixture.key)))
 
         assertEquals(
@@ -313,6 +311,11 @@ internal class ChunkBlockMarkRecordsTest {
         assertEquals("Injected remover failure after mutation", first.suppressed.single().message)
         assertTrue(next.suppressed.isEmpty())
         assertTrue(primary.suppressed.isEmpty())
+    }
+
+    private fun assertMultipart(action: () -> Unit) {
+        val failure = assertThrows<BlockMarkConflictException> { action() }
+        assertEquals(BlockMarkConflictException.Reason.MULTIPLE_POSITIONS, failure.reason)
     }
 
     private fun assertChanged(action: () -> Unit) {

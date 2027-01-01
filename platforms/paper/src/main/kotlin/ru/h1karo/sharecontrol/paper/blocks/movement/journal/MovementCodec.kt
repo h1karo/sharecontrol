@@ -3,7 +3,7 @@
 
 package ru.h1karo.sharecontrol.paper.blocks.movement.journal
 
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.BlockMarkCodec
 import ru.h1karo.sharecontrol.paper.blocks.position.ChunkPosition

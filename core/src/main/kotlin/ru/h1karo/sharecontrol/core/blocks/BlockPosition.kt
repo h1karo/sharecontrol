@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.core.blocks.marks
+package ru.h1karo.sharecontrol.core.blocks
 
 import ru.h1karo.sharecontrol.core.context.WorldId
 

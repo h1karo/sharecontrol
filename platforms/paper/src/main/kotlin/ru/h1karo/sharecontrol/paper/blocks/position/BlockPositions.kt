@@ -5,7 +5,7 @@ package ru.h1karo.sharecontrol.paper.blocks.position
 
 import org.bukkit.Chunk
 import org.bukkit.block.Block
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.context.WorldId
 
 private const val CHUNK_WIDTH = 16

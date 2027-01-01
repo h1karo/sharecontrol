@@ -88,25 +88,17 @@ internal class BlockMarkCommands
             current: BlockMarkReadResult,
         ): Message =
             try {
-                when (val outcome = editTargetMark(edit, target, rules, current)) {
-                    EditTargetMark.Outcome.Unavailable -> {
-                        BlockMarkMessages.editUnavailable(target)
-                    }
-
-                    is EditTargetMark.Outcome.Evaluated -> {
-                        val result = outcome.result
-                        if (result is BlockMarkEditResult.Changed) {
-                            logEdit(target, result)
-                        }
-
-                        BlockMarkMessages.edit(target, edit is BlockMarkEdit.Mark, result)
-                    }
+                val outcome = editTargetMark(edit, target, rules, current)
+                if (outcome is EditTargetMark.Outcome.Changed) {
+                    logEdit(target, outcome.change)
                 }
-            } catch (_: BlockMarkConflictException) {
-                BlockMarkMessages.editConflict(target)
+
+                BlockMarkMessages.edit(target, outcome)
+            } catch (conflict: BlockMarkConflictException) {
+                BlockMarkMessages.editConflict(target, conflict.reason)
             } catch (failure: BlockMarkUnavailableException) {
                 failures.report(logger, "edit mark at ${target.position}", failure)
-                BlockMarkMessages.editUnavailable(target)
+                BlockMarkMessages.edit(target, EditTargetMark.Outcome.Unavailable)
             }
 
         private fun logEdit(

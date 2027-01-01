@@ -3,6 +3,8 @@
 
 package ru.h1karo.sharecontrol.core.blocks.marks
 
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
+
 /**
  * Server-thread access to chunk records. Writes compare the full expected record before any
  * mutation or no-op. A missing, unreadable or unsupported store never establishes absence.
@@ -24,7 +26,7 @@ interface BlockMarks {
     /**
      * Correct a single live block. Preserve multipart structures and unchanged record bytes.
      *
-     * @throws BlockMarkConflictException if the position is reserved or the material or record changed.
+     * @throws BlockMarkConflictException if reserved, changed or found to span multiple positions at write time.
      * @throws BlockMarkUnavailableException if storage cannot verify or apply the write.
      */
     @Throws(BlockMarkConflictException::class, BlockMarkUnavailableException::class)

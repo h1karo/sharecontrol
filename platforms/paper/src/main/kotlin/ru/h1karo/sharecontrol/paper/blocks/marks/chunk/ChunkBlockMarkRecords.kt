@@ -64,7 +64,7 @@ internal class ChunkBlockMarkRecords(
     ): BlockMarkEditResult.Stored {
         val previous = requireExpectedState(container, key, expectedMark)
         if (live.multipart || previous?.mark?.materialKey?.let(isStoredMaterialMultipart) == true) {
-            return BlockMarkEditResult.MultiPosition
+            throw BlockMarkConflictException(BlockMarkConflictException.Reason.MULTIPLE_POSITIONS)
         }
 
         return when (edit) {

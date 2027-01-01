@@ -3,8 +3,8 @@
 
 package ru.h1karo.sharecontrol.paper.command.blocks
 
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 
 internal sealed interface BlockCommandTarget {
     data object NoPlayer : BlockCommandTarget

@@ -3,7 +3,7 @@
 
 package ru.h1karo.sharecontrol.core.blocks.marks.batch
 
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 
 /** Applies world eligibility to each new mark before attempting a conditional batch write. */

@@ -264,6 +264,40 @@ final class MiningScenario implements Listener {
         next.run();
     }
 
+    private void checkModeration(Block stone) {
+        Player player = fixture.miner;
+        Location aim = new Location(fixture.world, stone.getX() + .5, 199, 4101);
+        aim.setDirection(stone.getLocation().add(.5, .5, .5).toVector()
+            .subtract(aim.clone().add(0, player.getEyeHeight(), 0).toVector()));
+        fixture.check(player.teleport(aim) && stone.equals(player.getTargetBlockExact(5))
+            && fixture.mark(stone) == null, "aimed at ordinary stone");
+        var grants = player.addAttachment(fixture.plugin);
+        try {
+            grants.setPermission("sharecontrol.command.mark", true);
+            grants.setPermission("sharecontrol.command.unmark", true);
+            for (String root : new String[]{"sc", "sharecontrol"}) {
+                fixture.check(player.performCommand(root + " mark")
+                    && player.getUniqueId().equals(fixture.builderId(stone)), root + " mark records actor");
+                byte[] written = fixture.mark(stone);
+                grants.setPermission("sharecontrol.command.inspect", false);
+                fixture.check(!player.hasPermission("sharecontrol.command.inspect")
+                    && player.performCommand(root + " inspect")
+                    && Arrays.equals(written, fixture.mark(stone)), root + " denied inspect preserves mark");
+                grants.setPermission("sharecontrol.command.inspect", true);
+                fixture.check(player.performCommand(root + " inspect")
+                    && Arrays.equals(written, fixture.mark(stone)), root + " inspect preserves mark");
+                fixture.check(player.performCommand(root + " mark")
+                    && Arrays.equals(written, fixture.mark(stone)), root + " repeat mark preserves revision");
+                fixture.check(player.performCommand(root + " unmark") && fixture.mark(stone) == null,
+                    root + " unmark removes record");
+                fixture.check(player.performCommand(root + " unmark") && fixture.mark(stone) == null,
+                    root + " repeat unmark retains absence");
+            }
+        } finally {
+            player.removeAttachment(grants);
+        }
+    }
+
     void prepareMining(java.util.function.Consumer<Block> checkProbes) {
         fixture.modes(GameMode.SURVIVAL, GameMode.SURVIVAL);
         stand(fixture.builder, 30, 30);
@@ -274,6 +308,7 @@ final class MiningScenario implements Listener {
             fixture.miner.addAttachment(fixture.plugin, "sharecontrol.bypass.protected-break", false);
             fixture.miner.addAttachment(fixture.plugin, "sharecontrol.command.inspect", true);
             fixture.miner.getInventory().setItemInMainHand(new ItemStack(Material.IRON_PICKAXE));
+            checkModeration(ore(3));
             Location eye = new Location(fixture.world, 4101.5, 199, 4101);
             eye.setDirection(ore(5).getLocation().add(.5, .5, .5).toVector()
                 .subtract(eye.clone().add(0, fixture.miner.getEyeHeight(), 0).toVector()));

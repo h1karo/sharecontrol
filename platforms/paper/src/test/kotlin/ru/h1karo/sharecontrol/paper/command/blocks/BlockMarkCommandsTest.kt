@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.command.CommandsModule
+import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
@@ -22,7 +23,6 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockPosition
 import ru.h1karo.sharecontrol.core.context.WorldId
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
@@ -37,6 +37,7 @@ import java.nio.file.Path
 import java.util.Locale
 import java.util.UUID
 import java.util.logging.Handler
+import java.util.logging.Level
 import java.util.logging.LogRecord
 import java.util.logging.Logger
 
@@ -157,6 +158,7 @@ internal class BlockMarkCommandsTest {
 
         val editor = Context("mark", Locale.ENGLISH)
         assertTrue(root.execute(editor, listOf("mark")))
+        assertTrue(logs.isEmpty())
         assertEquals(listOf(BlockMarks.Expected.Present(stale) to BlockMarkEdit.Mark(actor)), marks.edits)
         assertEquals(
             listOf("§cThe block or mark at world (-2, 65, 17) for stone changed. Run /sc inspect again."),
@@ -166,7 +168,8 @@ internal class BlockMarkCommandsTest {
 
     @Test
     fun refusesSinglePositionEditOfMultipartRecord() {
-        val marks = RecordingMarks(BlockMarkEditResult.MultiPosition)
+        val conflict = BlockMarkConflictException(BlockMarkConflictException.Reason.MULTIPLE_POSITIONS)
+        val marks = RecordingMarks(failure = conflict)
         val stale = BlockMark("red_bed", actor)
         marks.current = BlockMarkReadResult.MaterialMismatch(stale)
         val root = createRoot(marks)
@@ -176,6 +179,7 @@ internal class BlockMarkCommandsTest {
         assertTrue(root.execute(marking, listOf("mark")))
         assertTrue(root.execute(unmarking, listOf("unmark")))
 
+        assertTrue(logs.isEmpty())
         val expected = BlockMarks.Expected.Present(stale)
         assertEquals(listOf(expected to BlockMarkEdit.Mark(actor), expected to BlockMarkEdit.Clear), marks.edits)
         assertEquals(
@@ -192,6 +196,36 @@ internal class BlockMarkCommandsTest {
             ),
             unmarking.replies,
         )
+    }
+
+    @Test
+    fun knownMultipartRecordStopsBeforeTheStoreEdit() {
+        val marks = RecordingMarks()
+        marks.current = BlockMarkReadResult.MaterialMismatch(BlockMark("white_bed", actor))
+        val root = createRoot(marks)
+
+        for (command in listOf("mark", "unmark")) {
+            val context = Context(command, Locale.ENGLISH)
+            assertTrue(root.execute(context, listOf(command)))
+            assertTrue(context.replies.single().contains("belongs to a multipart block"))
+        }
+
+        assertTrue(marks.edits.isEmpty())
+        assertTrue(logs.isEmpty())
+    }
+
+    @Test
+    fun deniedMaterialReportsTheWorldRuleWithoutWriting() {
+        val ore = found.copy(materialKey = "diamond_ore", isOre = true)
+        val marks = RecordingMarks(observedMaterialKey = ore.materialKey)
+        val root = createRoot(marks)
+        val context = Context("mark", Locale.ENGLISH, ore)
+
+        assertTrue(root.execute(context, listOf("mark")))
+
+        assertEquals(listOf("§cCreative building with §6diamond_ore§c is disabled in this world."), context.replies)
+        assertTrue(marks.edits.isEmpty())
+        assertTrue(logs.isEmpty())
     }
 
     @Test
@@ -231,12 +265,15 @@ internal class BlockMarkCommandsTest {
 
     @Test
     fun technicalFailureAfterAnEmptyReadReportsUnavailableInsteadOfConflict() {
-        val marks = RecordingMarks(failure = BlockMarkUnavailableException(IllegalStateException("write failed")))
+        val failure = BlockMarkUnavailableException(IllegalStateException("write failed"))
+        val marks = RecordingMarks(failure = failure)
         val root = createRoot(marks)
         val context = Context("mark", Locale.ENGLISH)
 
         assertTrue(root.execute(context, listOf("mark")))
 
+        assertEquals(Level.WARNING, logs.single().level)
+        assertEquals(failure, logs.single().thrown)
         assertEquals(listOf(BlockMarks.Expected.Absent to BlockMarkEdit.Mark(actor)), marks.edits)
         assertEquals(
             listOf("§cCannot edit the mark at world (-2, 65, 17) for stone. Mark data is unavailable."),
@@ -269,18 +306,6 @@ internal class BlockMarkCommandsTest {
 
     @Test
     fun onlyACompletedChangeReportsAnEdit() {
-        val changes = mutableListOf<String>()
-        logger.addHandler(
-            object : Handler() {
-                override fun publish(record: LogRecord) {
-                    changes += record.message
-                }
-
-                override fun flush() = Unit
-
-                override fun close() = Unit
-            },
-        )
         val mark = BlockMark("stone", actor)
         val marks = RecordingMarks(BlockMarkEditResult.Changed(before = null, after = mark))
         val root = createRoot(marks)
@@ -291,13 +316,42 @@ internal class BlockMarkCommandsTest {
         marks.editResult = BlockMarkEditResult.Unchanged
         assertTrue(root.execute(context, listOf("mark")))
 
-        assertTrue(changes.single().contains("Moderator"))
-        assertTrue(changes.single().contains(actor.playerId.toString()))
-        assertEquals(2, context.replies.size)
-        assertTrue(context.replies.first().endsWith("Changed: 1."))
-        assertTrue(context.replies.last().endsWith("Changed: 0."))
+        assertEquals(
+            listOf(
+                "§7world (-2, 65, 17) §9stone§7. Recorded a Creative-origin mark. Changed: 1.",
+                "§7world (-2, 65, 17) §9stone§7. Already marked. Changed: 0.",
+            ),
+            context.replies,
+        )
+        assertTrue(logs.single().message.contains("Moderator"))
+        assertTrue(logs.single().message.contains(actor.playerId.toString()))
+        assertTrue(logs.single().message.endsWith("null -> $mark"))
     }
 
+    @Test
+    fun onlyTheFirstClearLogsRemoval() {
+        val mark = BlockMark("stone", actor)
+        val marks = RecordingMarks(BlockMarkEditResult.Changed(before = mark, after = null))
+        marks.current = BlockMarkReadResult.Marked(mark)
+        val root = createRoot(marks)
+        val context = Context("unmark", Locale.forLanguageTag("ru-RU"))
+
+        assertTrue(root.execute(context, listOf("unmark")))
+        marks.current = BlockMarkReadResult.Unmarked
+        marks.editResult = BlockMarkEditResult.Unchanged
+        assertTrue(root.execute(context, listOf("unmark")))
+
+        assertEquals(
+            listOf(
+                "§7world (-2, 65, 17) §9stone§7. Метка удалена. Изменено: 1.",
+                "§7world (-2, 65, 17) §9stone§7. Метки уже нет. Изменено: 0.",
+            ),
+            context.replies,
+        )
+        assertTrue(logs.single().message.endsWith("$mark -> null"))
+    }
+
+    private val logs = mutableListOf<LogRecord>()
     private val logger = Logger.getAnonymousLogger()
     private lateinit var messages: MessageService
 
@@ -310,6 +364,17 @@ internal class BlockMarkCommandsTest {
         val injector = Guice.createInjector(CommandsModule(), MessagesModule(), BlockMarkCommandsModule(), config)
         injector.getInstance(PaperConfiguration::class.java).initialize()
         messages = injector.getInstance(MessageService::class.java)
+        logger.addHandler(
+            object : Handler() {
+                override fun publish(record: LogRecord) {
+                    logs += record
+                }
+
+                override fun flush() = Unit
+
+                override fun close() = Unit
+            },
+        )
         return injector.getInstance(PaperCommands::class.java)
     }
 
@@ -349,7 +414,7 @@ internal class BlockMarkCommandsTest {
     private class RecordingMarks(
         var editResult: BlockMarkEditResult.Stored? = null,
         private val observedMaterialKey: String = found.materialKey,
-        private val failure: BlockMarkUnavailableException? = null,
+        private val failure: RuntimeException? = null,
     ) : BlockMarks {
         var current: BlockMarkReadResult = BlockMarkReadResult.Unmarked
         val edits = mutableListOf<Pair<BlockMarks.Expected, BlockMarkEdit>>()
