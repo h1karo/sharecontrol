@@ -64,16 +64,18 @@ final class UpdateScenarios {
         var release = new CountDownLatch(1);
         var platform = new ControlledUpdatePlatform(config);
         var outcome = new AtomicReference<SelectionResult>(availableUpdate());
+        var worker = Executors.newSingleThreadExecutor();
+        var log = new UpdateCommandReplies.UpdateLog(probe.plugin.getLogger());
         var service = new UpdateCheckService(
-            probe.plugin.getLogger(), Executors.newSingleThreadExecutor(), platform::enqueueDelivery,
+            log, worker, platform::enqueueDelivery,
             ignored -> awaitOutcome(requests, entered, release, outcome));
         var environment = (ru.h1karo.sharecontrol.updates.UpdateEnvironment) () -> {
             environmentReads.incrementAndGet();
             return input;
         };
-        var lifecycle = new UpdatesLifecycle(environment, service, platform, messages, probe.plugin.getLogger());
+        var lifecycle = new UpdatesLifecycle(environment, service, platform, messages, log);
         var command = new UpdateCheckCommand(environment, service, new CommandAuthorizer());
-        var replies = new UpdateCommandReplies(probe, command, messages);
+        var replies = new UpdateCommandReplies(probe, command, messages, log);
         try {
             replies.checkDenial(environmentReads, requests);
             replies.grantPermission();
@@ -86,9 +88,9 @@ final class UpdateScenarios {
             probe.need(platform.hasTimer() && environmentReads.get() == 4 && requests.get() == 1,
                 "retained timer shares pending check through refusal and reloads");
             release.countDown();
-            deliverOverlap(platform);
+            platform.deliverAll(worker);
             replies.checkReloadedReply(requests.get());
-            replies.checkOutcomes(platform, outcome, requests);
+            replies.checkOutcomes(platform, worker, outcome, requests);
         } finally {
             release.countDown();
             lifecycle.stop();
@@ -96,14 +98,6 @@ final class UpdateScenarios {
 
         if (platform.hasRegistrations()) {
             throw new AssertionError("Update registration survived shutdown");
-        }
-    }
-
-    private void deliverOverlap(ControlledUpdatePlatform platform) throws InterruptedException {
-        for (int i = 0; i < 4; i++) {
-            Runnable delivery = platform.poll();
-            probe.need(delivery != null, "overlap delivery " + i);
-            delivery.run();
         }
     }
 

@@ -3,6 +3,7 @@
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import kotlin.Unit;
@@ -128,6 +129,16 @@ final class ControlledUpdatePlatform implements UpdatePlatform {
         if (!hasTimer()) throw new IllegalStateException("Expected one timer");
         var timer = timers.getFirst();
         return () -> timer.invoke();
+    }
+
+    void deliverAll(ExecutorService worker) throws Exception {
+        // The single lookup worker queues the warning and completes the request before this task.
+        var batch = worker.submit(() -> {
+            var pending = new ArrayList<Runnable>();
+            deliveries.drainTo(pending);
+            return pending;
+        }).get(5, TimeUnit.SECONDS);
+        batch.forEach(Runnable::run);
     }
 
     Runnable poll() throws InterruptedException {
