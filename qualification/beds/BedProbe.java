@@ -38,7 +38,8 @@ public final class BedProbe extends JavaPlugin implements Listener {
         var placement = new NativePlacement(this, player, world, breaks::start);
         Bukkit.getPluginManager().registerEvents(breaks, this);
         Bukkit.getPluginManager().registerEvents(placement, this);
-        new SyntheticPlacement(this, player, world, placement::start).start();
+        var synthetic = new SyntheticPlacement(this, player, world, placement::start);
+        new BedPlacementVeto(this, player, synthetic::start).start();
     }
 
     private OfflineSettlement registerSettlement(Player player, World world) {

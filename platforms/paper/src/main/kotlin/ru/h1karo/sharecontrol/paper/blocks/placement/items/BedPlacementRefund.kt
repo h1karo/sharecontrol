@@ -32,32 +32,62 @@ internal class BedPlacementRefund private constructor(
     private var debit: PendingBedRefund? = null
     private var queued = false
     private var owner: ProfileMode? = null
+    private var vetoMarks: (() -> Boolean)? = null
 
     val consumed: Boolean get() = debit != null
 
-    fun cancelledRollback(
+    fun watchBedMarks(unchanged: () -> Boolean) {
+        vetoMarks = unchanged
+    }
+
+    /** Transfer the one post-dispatch check to the tick and shutdown owner. */
+    fun takeVetoCheck(
         event: BlockMultiPlaceEvent,
         logger: Logger,
-    ): () -> Boolean {
-        // Paper reverts a cancelled placement only after all event listeners return.
-        val states = event.replacedBlockStates.toList()
-        val reference = "Bed rollback $id for $playerId at ${states.map { it.block.position() }}"
-        val diagnostics = MarkStorageDiagnostics()
-        return {
-            val vetoed = event.isCancelled || !event.canBuild()
-            val result =
-                runCatching {
-                    vetoed && states.isNotEmpty() && states.all { it.block.blockData == it.blockData }
-                }
-            val restored = result.getOrDefault(false)
-            if (restored) {
-                diagnostics.warnRetry(logger, "$reference (cancelled placement).")
-            } else {
-                val operation = "confirm $reference. Check the saved debit before recovery"
-                diagnostics.report(logger, operation, result.exceptionOrNull())
+        vetoed: Boolean,
+    ): (() -> Boolean)? {
+        val marksUnchanged = vetoMarks
+        vetoMarks = null
+
+        // A detached debit can outlive a late veto. An earlier veto may have skipped reservation entirely.
+        if (!consumed || (!vetoed && marksUnchanged == null)) {
+            return null
+        }
+
+        val states = event.replacedBlockStates.map { it.block to it.blockData }
+        val positions = states.map { it.first.position() }
+        val pair = positions.size == 2 && positions.first() != positions.last()
+        val complete = if (earlyDebit) pair && marksUnchanged != null else states.isNotEmpty()
+        val reference = "Bed rollback $id for $playerId at $positions"
+        return confirm@{
+            // A final approval belongs to multipart settlement, even if an earlier listener saw a veto.
+            if (!event.isCancelled && event.canBuild()) {
+                return@confirm false
             }
 
+            val result =
+                runCatching {
+                    val restored = complete && states.all { (block, previous) -> block.blockData == previous }
+                    restored && marksUnchanged?.invoke() != false
+                }
+            val restored = result.getOrDefault(false)
+            reportVeto(logger, reference, restored, result.exceptionOrNull())
             restored
+        }
+    }
+
+    private fun reportVeto(
+        logger: Logger,
+        reference: String,
+        restored: Boolean,
+        failure: Throwable?,
+    ) {
+        if (restored) {
+            // A logging callback must not interrupt publication or the rest of the tick.
+            runCatching { logger.info("$reference (cancelled placement).") }
+        } else {
+            val operation = "confirm $reference. Check the saved debit before recovery"
+            MarkStorageDiagnostics().report(logger, operation, failure)
         }
     }
 
