@@ -11,6 +11,7 @@ mkdir classes server
 prepare_server server
 classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar:$(paper_libraries /paper-dist)"
 javac -proc:none -cp "$classpath" -d classes "$src/../BlockMarkFixture.java" "$src/BedProbe.java" \
+    "$src/../blocks/BatchFaults.java" "$src/BedBatchRecovery.java" \
     "$src/BedFixture.java" "$src/SyntheticPlacement.java" "$src/NativeBedUse.java" \
     "$src/NativePlacement.java" "$src/BedBreaks.java" "$src/OfflineSettlement.java"
 printf 'name: BedProbe\nversion: 1.0\nmain: qualification.BedProbe\napi-version: "26.3"\ndepend: [ShareControl]\n' > classes/plugin.yml
@@ -61,6 +62,7 @@ rollback=$(awk '/BED PASS offline rollback / {print $NF}' ../server.log)
 [[ "$rollback" =~ ^sharecontrol:bed_refund_debit_[a-f0-9-]{36}$ ]]
 
 run_phase credit ../actor-credit.log
+grep -Fq "BED PASS saved partial cleanup retires after record repair" ../credit.log
 grep -Fq "BED PASS restart one credit $rollback" ../credit.log
 placed=$(awk '/BED PASS offline commit / {print $NF}' ../credit.log)
 [[ "$placed" =~ ^sharecontrol:bed_refund_debit_[a-f0-9-]{36}$ && "$placed" != "$rollback" ]]

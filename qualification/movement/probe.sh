@@ -40,7 +40,8 @@ uuid=$(printf '%s-%s-3%s-%s%s-%s' "${digest:0:8}" "${digest:8:4}" "${digest:13:3
     "$variant" "${digest:17:3}" "${digest:20:12}")
 printf '[{"uuid":"%s","name":"PlanEight"}]\n' "$uuid" >"$server/whitelist.json"
 classpath=$(paper_libraries "$server")
-javac -classpath "$classpath" -d "$root/classes" "$script_dir/../BlockMarkFixture.java" "$script_dir/Probe.java" \
+javac -proc:none -classpath "$CANDIDATE:$classpath" -d "$root/classes" "$script_dir/../BlockMarkFixture.java" "$script_dir/Probe.java" \
+    "$script_dir/../blocks/BatchFaults.java" "$script_dir/PartialTransfer.java" \
     "$script_dir/MovementFixture.java" "$script_dir/EffectBoundaries.java" "$script_dir/PistonScenarios.java" \
     "$script_dir/MovementRecovery.java" "$script_dir/BlastScenarios.java" "$script_dir/TntRewards.java" "$script_dir/BedExplosion.java"
 jar --create --file "$server/plugins/MovementProbe.jar" -C "$root/classes" . -C "$script_dir" plugin.yml

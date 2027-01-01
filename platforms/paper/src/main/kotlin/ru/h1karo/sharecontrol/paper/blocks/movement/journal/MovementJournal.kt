@@ -15,6 +15,7 @@ import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.blocks.BlockPosition
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteException
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
 import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
@@ -260,9 +261,18 @@ internal class MovementJournal
                 }
             return try {
                 when (settlement.reconcile(entry.intent, live)) {
-                    SettleBlockMovement.Outcome.SETTLED -> Outcome.SETTLED
-                    SettleBlockMovement.Outcome.PENDING -> Outcome.RETRY
+                    SettleBlockMovement.Outcome.SETTLED -> {
+                        val stored = storage.get(key, PersistentDataType.BYTE_ARRAY)
+                        if (stored.contentEquals(entry.encoded)) Outcome.SETTLED else Outcome.CHANGED
+                    }
+
+                    SettleBlockMovement.Outcome.PENDING -> {
+                        Outcome.RETRY
+                    }
                 }
+            } catch (failure: BlockMarkBatchWriteException) {
+                failures.report(plugin.logger, "transfer marks for $key", failure)
+                Outcome.RETRY
             } catch (_: SettleBlockMovement.WriteRejected) {
                 Outcome.RETRY
             }

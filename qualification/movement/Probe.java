@@ -31,8 +31,13 @@ public final class Probe extends JavaPlugin {
             boolean restart = phase.equals("restart");
             Runnable explosions = () -> blasts.start(restart, () -> rewards.start(restart, () -> {
                 bed.run(restart);
-                fixture.complete(phase);
-                Bukkit.shutdown();
+                var partial = PartialTransfer.prepare(fixture);
+                Runnable done = () -> {
+                    fixture.complete(phase);
+                    Bukkit.shutdown();
+                };
+                if (restart) partial.resume(done);
+                else partial.interrupt(done);
             }));
             switch (phase) {
                 case "first" -> pistons.start(effects::checkEffectBoundaries, explosions);

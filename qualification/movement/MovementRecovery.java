@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import qualification.BlockMarkFixture;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -61,7 +62,13 @@ final class MovementRecovery implements Listener {
                 fixture.check(target.equals(player.getTargetBlockExact(5)) && player.performCommand("sc mark"),
                     "registered mark target pending=" + pending);
                 fixture.check(fixture.empty(target) == pending, "registered mark result pending=" + pending);
-                if (!pending) {
+                if (pending) {
+                    var revision = fixture.revisedRecord("glass", 87, 136);
+                    fixture.put(target, revision);
+                    fixture.check(player.performCommand("sc unmark") &&
+                        java.util.Arrays.equals(revision, fixture.bytes(target)), "journal guards newer revision");
+                    target.getChunk().getPersistentDataContainer().remove(BlockMarkFixture.key(target));
+                } else {
                     fixture.check(player.performCommand("sc unmark") && fixture.empty(target), "clear control mark");
                 }
             }
@@ -100,6 +107,7 @@ final class MovementRecovery implements Listener {
         fixture.check(fixture.journalCount(180,252)==1 && fixture.lane(182,252).getType()==Material.OBSIDIAN &&
             fixture.marked(fixture.lane(181,252),"stone"),"abrupt stop preserves partial world, mark and journal");
         recoveredConsumers();
+        fixture.check(fixture.journalCount(180,252)==1, "moderation leaves the interrupted intent intact");
         fixture.lane(182,252).setType(Material.STONE,false);
         Player player=fixture.nearby(141);
         fixture.check(player.hasPermission("sharecontrol.bypass.protected-break"),"dismantle nearby bypass granted");
