@@ -20,6 +20,8 @@ import ru.h1karo.sharecontrol.messages.history.LocaleHistoryCodec
 import ru.h1karo.sharecontrol.messages.history.LocaleMetadata
 import ru.h1karo.sharecontrol.messages.history.LocaleMetadataStore
 import ru.h1karo.sharecontrol.messages.history.ReferenceSnapshot
+import ru.h1karo.sharecontrol.messages.maintenance.report.lines
+import ru.h1karo.sharecontrol.messages.maintenance.report.reportLines
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -54,16 +56,16 @@ internal class LocaleHistoryRecoveryTest {
         val catalog = install()
         Files.write(history, unsupported)
         val running = service()
-        assertTrue(running.check("es").any { it.key == "history-gap" })
-        assertEquals("0", running.approve("es", LocaleApprovalScope.All).last().arguments["count"])
+        assertTrue(reportLines(running.check("es")).any { it.key == "history-gap" })
+        assertEquals("0", reportLines(running.approve("es", LocaleApprovalScope.All)).last().arguments["count"])
         assertArrayEquals(unsupported, Files.readAllBytes(history))
         assertTrue(backups().isEmpty())
 
-        assertEquals("1", running.approve("es", key).last().arguments["count"])
+        assertEquals("1", reportLines(running.approve("es", key)).last().arguments["count"])
         assertArrayEquals(unsupported, Files.readAllBytes(backups().single()))
         val saved = LocaleHistoryCodec.decode(Files.readAllBytes(history))
         assertEquals(setOf("es.base.one"), saved.approvals.keys)
-        assertEquals("0", service().approve("es", key).last().arguments["count"])
+        assertEquals("0", reportLines(service().approve("es", key)).last().arguments["count"])
         assertEquals("base.one=Hola\n", Files.readString(catalog))
     }
 
@@ -77,16 +79,16 @@ internal class LocaleHistoryRecoveryTest {
         val damaged = Files.readString(history) + "approval.es.base.one=$digest\n"
         Files.writeString(history, damaged)
 
-        assertEquals("1", running.approve("es", key).last().arguments["count"])
+        assertEquals("1", reportLines(running.approve("es", key)).last().arguments["count"])
         assertArrayEquals(damaged.toByteArray(), Files.readAllBytes(backups().single()))
-        assertEquals("0", service().approve("es", key).last().arguments["count"])
+        assertEquals("0", reportLines(service().approve("es", key)).last().arguments["count"])
     }
 
     @Test
     fun staleApprovalsRemainReadableWithoutAnInstalledCatalogAndReopenAfterALocalEdit() {
         val catalog = install()
         val running = service()
-        assertEquals("1", running.approve("es", key).last().arguments["count"])
+        assertEquals("1", reportLines(running.approve("es", key)).last().arguments["count"])
         val saved = Files.readString(history) + "extension.note=extra\n"
         Files.writeString(history, saved)
         Files.delete(catalog)
@@ -96,7 +98,7 @@ internal class LocaleHistoryRecoveryTest {
         Files.writeString(catalog, "base.one=Editado\n")
         val reopened = service()
         reopened.recordStartedReference()
-        assertTrue(reopened.check("es").any { it.key == "local-review" })
+        assertTrue(reportLines(reopened.check("es")).any { it.key == "local-review" })
         assertEquals(saved, Files.readString(history))
         assertTrue(backups().isEmpty())
     }
@@ -202,12 +204,12 @@ internal class LocaleHistoryRecoveryTest {
         assertEquals(LocaleMetadata(ReferenceSnapshot(english)), LocaleHistoryCodec.decode(Files.readAllBytes(history)))
 
         Files.write(history, unsupported)
-        assertEquals("1", running.approve("es", key).last().arguments["count"])
-        assertEquals("0", running.approve("es", key).last().arguments["count"])
+        assertEquals("1", reportLines(running.approve("es", key)).last().arguments["count"])
+        assertEquals("0", reportLines(running.approve("es", key)).last().arguments["count"])
         Files.delete(history)
         Files.createDirectory(history)
         completion.onStarted()
-        val refused = running.approve("es", key)
+        val refused = assertThrows(LocaleResult.Failure::class.java) { running.approve("es", key) }.lines()
         assertTrue(refused.any { it.key == "file-error" })
         assertEquals("0", refused.last().arguments["count"])
         val failure = records.last().thrown
@@ -246,7 +248,7 @@ internal class LocaleHistoryRecoveryTest {
                 publishLocaleFile(path, original, updated)
             }
 
-        val result = running.approve("es", key)
+        val result = assertThrows(LocaleResult.Failure::class.java) { running.approve("es", key) }.lines()
         assertTrue(result.any { it.key == "file-error" })
         assertEquals("0", result.last().arguments["count"])
         assertEquals("Earlier backup", Files.readString(backups().single()))
@@ -321,17 +323,17 @@ internal class LocaleHistoryRecoveryTest {
         val catalog = install()
         Files.writeString(catalog, "base.one=Hola\nbase.two=Mundo\n")
         val reopened = service()
-        val report = reopened.check("es")
+        val report = reportLines(reopened.check("es"))
         assertEquals("World", report.single { it.key == "review" }.arguments["old"])
-        assertEquals("1", reopened.approve("es", key).last().arguments["count"])
+        assertEquals("1", reportLines(reopened.approve("es", key)).last().arguments["count"])
         val approved = Files.copy(history, root.resolve("known-good.properties"))
         Files.write(history, unsupported)
         reopened.recordStartedReference()
-        assertTrue(reopened.check("es").any { it.key == "history-gap" })
+        assertTrue(reportLines(reopened.check("es")).any { it.key == "history-gap" })
         Files.copy(approved, history, REPLACE_EXISTING)
         val restored = service()
-        assertEquals("World", restored.check("es").single { it.key == "review" }.arguments["old"])
-        assertEquals("0", restored.approve("es", key).last().arguments["count"])
+        assertEquals("World", reportLines(restored.check("es")).single { it.key == "review" }.arguments["old"])
+        assertEquals("0", reportLines(restored.approve("es", key)).last().arguments["count"])
     }
 
     @Test

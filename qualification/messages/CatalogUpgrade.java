@@ -4,11 +4,11 @@
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Set;
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleApprovalScope;
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance;
-import ru.h1karo.sharecontrol.messages.maintenance.LocaleReportLine;
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult;
+import ru.h1karo.sharecontrol.messages.maintenance.report.LocaleMaintenanceReportsKt;
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate;
 
 final class CatalogUpgrade {
@@ -18,13 +18,13 @@ final class CatalogUpgrade {
         this.probe = probe;
     }
 
-    private static boolean line(List<LocaleReportLine> lines, String type, String key) {
-        return lines.stream().anyMatch(item -> item.getKey().equals(type) &&
+    private static boolean line(LocaleResult result, String type, String key) {
+        return LocaleMaintenanceReportsKt.reportLines(result).stream().anyMatch(item -> item.getKey().equals(type) &&
             key.equals(item.getArguments().get("key")));
     }
 
-    private static boolean approval(List<LocaleReportLine> lines, String count, String diagnostics, String awaiting) {
-        return lines.stream().anyMatch(item -> item.getKey().equals("approved") &&
+    private static boolean approval(LocaleResult result, String count, String diagnostics, String awaiting) {
+        return LocaleMaintenanceReportsKt.reportLines(result).stream().anyMatch(item -> item.getKey().equals("approved") &&
             count.equals(item.getArguments().get("count")) &&
             diagnostics.equals(item.getArguments().get("diagnostics")) &&
             awaiting.equals(item.getArguments().get("awaiting")));

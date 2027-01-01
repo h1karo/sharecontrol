@@ -53,7 +53,7 @@ final class PaperDelivery {
             Set.of());
         var store = new MessageCatalogStore(Set.of(base, updates));
         var settings = new LocaleSettings(Locale.ENGLISH, Locale.ENGLISH, LocaleSettings.Mode.AUTO);
-        var activeCatalog = new AtomicReference<>(store.loadInstalled(root, settings, false));
+        var activeCatalog = new AtomicReference<>(store.loadInstalled(root, settings));
         var messages = new MessageService(activeCatalog::get);
         var locale = new AtomicReference<>("es");
         var connected = new AtomicBoolean(true);
@@ -103,7 +103,7 @@ final class PaperDelivery {
         queuePaperReply(context.get(), message);
         var spanish = root.resolve("locales/es.properties");
         Files.writeString(spanish, probe.replaceKey(Files.readString(spanish), "base.version", "Recargada {version}"));
-        activeCatalog.set(store.loadInstalled(root, settings, false));
+        activeCatalog.set(store.loadInstalled(root, settings));
         locale.set("es");
         laterPaperCheck(() -> {
             probe.need(sent.equals(List.of("[ShareControl] Actualización 3.0.0: ShareControl-Paper26.3.jar",

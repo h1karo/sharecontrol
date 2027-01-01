@@ -5,7 +5,6 @@ package ru.h1karo.sharecontrol.messages.catalog
 
 import ru.h1karo.sharecontrol.messages.CatalogDiagnostic
 import ru.h1karo.sharecontrol.messages.catalog.properties.catalogProperty
-import ru.h1karo.sharecontrol.messages.files.publishLocaleFile
 import ru.h1karo.sharecontrol.messages.parseLocaleTag
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
@@ -14,11 +13,15 @@ import java.nio.file.Path
 
 internal class ShippedCatalogExporter(
     private val bundled: BundledCatalogReader.BundledCatalogs,
+    private val publishMissing: (Path, String) -> Unit,
 ) {
-    fun exportMissing(
-        directory: Path,
-        diagnostics: MutableList<CatalogDiagnostic>,
-    ): Map<String, Map<String, String>> {
+    class Result(
+        val fallback: Map<String, Map<String, String>>,
+        val diagnostics: List<CatalogDiagnostic>,
+    )
+
+    fun exportMissing(directory: Path): Result {
+        val diagnostics = mutableListOf<CatalogDiagnostic>()
         Files.createDirectories(directory)
         val installed = installedCatalogPaths(directory)
         val failed = mutableMapOf<String, Map<String, String>>()
@@ -35,7 +38,7 @@ internal class ShippedCatalogExporter(
                 }
 
             try {
-                publishLocaleFile(path, original = null, updated = source)
+                publishMissing(path, source)
             } catch (_: FileAlreadyExistsException) {
                 // A file appeared after discovery. Its bytes belong to the owner.
             } catch (failure: IOException) {
@@ -49,6 +52,6 @@ internal class ShippedCatalogExporter(
             }
         }
 
-        return failed
+        return Result(failed, diagnostics)
     }
 }

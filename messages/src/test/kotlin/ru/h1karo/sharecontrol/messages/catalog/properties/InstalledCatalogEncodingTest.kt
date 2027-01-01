@@ -6,6 +6,7 @@ package ru.h1karo.sharecontrol.messages.catalog.properties
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -17,6 +18,9 @@ import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleApprovalScope
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult
+import ru.h1karo.sharecontrol.messages.maintenance.report.lines
+import ru.h1karo.sharecontrol.messages.maintenance.report.reportLines
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
@@ -36,7 +40,7 @@ internal class InstalledCatalogEncodingTest {
                 "version" to emptySet(),
             )
         val store = MessageCatalogStore(setOf(MessageDomain("installed", javaClass, keys)))
-        store.loadInstalled(root, LocaleSettings(), exportShipped = true)
+        store.installAndLoad(root, LocaleSettings())
         val locales = root.resolve("locales")
         val english = locales.resolve("en.properties")
         Files.writeString(english, Files.readString(english).replace("Packaged version", "Owner English"))
@@ -44,7 +48,7 @@ internal class InstalledCatalogEncodingTest {
         val bytes = writeMixedCatalog(spanish) + "installed.coded=Usuario {user}\r\n".toByteArray()
         Files.write(spanish, bytes)
 
-        val snapshot = store.loadInstalled(root, LocaleSettings(), exportShipped = false)
+        val snapshot = store.loadInstalled(root, LocaleSettings())
         val locale = Locale.forLanguageTag("es")
 
         assertEquals("Sintaxis", snapshot.template(Message("installed", "usage"), locale))
@@ -71,23 +75,23 @@ internal class InstalledCatalogEncodingTest {
         val maintenance = LocaleMaintenance(root, reference, Logger.getAnonymousLogger())
         maintenance.recordStartedReference()
 
-        val check = maintenance.check("es")
+        val check = reportLines(maintenance.check("es"))
         val invalid = check.single { it.key == "invalid-entry" }
         assertEquals("installed.version", invalid.arguments["key"])
         assertEquals("Malformed UTF-8", invalid.arguments["reason"])
         assertFalse(check.any { it.key == "file-error" })
-        val invalidApproval = maintenance.approve("es", LocaleApprovalScope.Key("installed.version"))
-        val validApproval = maintenance.approve("es", LocaleApprovalScope.Key("installed.usage"))
+        val invalidApproval = reportLines(maintenance.approve("es", LocaleApprovalScope.Key("installed.version")))
+        val validApproval = reportLines(maintenance.approve("es", LocaleApprovalScope.Key("installed.usage")))
         assertEquals("0", invalidApproval.last().arguments["count"])
         assertEquals("1", validApproval.last().arguments["count"])
         assertArrayEquals(original, Files.readAllBytes(spanish))
 
-        assertEquals("1", maintenance.sync("es").single().arguments["added"])
+        assertEquals("1", reportLines(maintenance.sync("es")).single().arguments["added"])
         val synced = Files.readAllBytes(spanish)
         assertArrayEquals(original, synced.copyOf(original.size))
         val added = readInstalledCatalog(spanish).entries.single { it.key == "installed.new" }
         assertEquals("Español de prueba", added.value)
-        assertEquals("0", maintenance.sync("es").single().arguments["added"])
+        assertEquals("0", reportLines(maintenance.sync("es")).single().arguments["added"])
         assertArrayEquals(synced, Files.readAllBytes(spanish))
     }
 
@@ -103,9 +107,11 @@ internal class InstalledCatalogEncodingTest {
             )
         val maintenance = LocaleMaintenance(root, reference, Logger.getAnonymousLogger())
 
-        val check = maintenance.check("es")
+        val check = reportLines(maintenance.check("es"))
         assertTrue(check.any { it.key == "invalid-entry" && it.arguments["reason"] == "Malformed UTF-8" })
-        assertEquals("file-error", maintenance.sync("es").single().key)
+        val failure = assertThrows(LocaleResult.Failure::class.java) { maintenance.sync("es") }
+        assertEquals("The file contains an unreadable property key", failure.cause.message)
+        assertEquals("file-error", failure.lines().single().key)
         assertArrayEquals(bytes, Files.readAllBytes(spanish))
     }
 

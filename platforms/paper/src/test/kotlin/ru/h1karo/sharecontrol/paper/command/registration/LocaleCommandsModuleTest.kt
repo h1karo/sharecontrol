@@ -80,6 +80,36 @@ internal class LocaleCommandsModuleTest {
         }
     }
 
+    @Test
+    fun failedHistoryReadKeepsScopedDiagnosticsBeforeErrorAndZeroSummary(
+        @TempDir directory: Path,
+    ) {
+        val file = Files.createDirectory(directory.resolve("locales")).resolve("es.properties")
+        Files.write(file, listOf("other.z=Other", "base.z=Last", "base.a=First"))
+        val history = Files.createDirectory(directory.resolve("locale-history.properties"))
+        val provider = Provider { LocaleMaintenance(directory, emptyMap(), Logger.getAnonymousLogger()) }
+        val branch = LocaleCommandsModule().locale(provider, CommandAuthorizer())
+        val sender = Sender(granted = true)
+        val command = listOf("approve", "es", "--domain", "base")
+        assertTrue(branch.execute(sender, command, unexpectedTarget))
+
+        val replies = sender.replies
+        assertEquals(listOf("unknown", "unknown", "file-error", "approved"), replies.map { it.key })
+        assertEquals(listOf("base.a", "base.z"), replies.mapNotNull { it.arguments["key"] })
+        assertEquals(history.toString(), replies[2].arguments["path"])
+        assertEquals(
+            mapOf(
+                "path" to file.toString(),
+                "scope" to "--domain base",
+                "count" to "0",
+                "diagnostics" to "2",
+                "awaiting" to "0",
+                "command" to "/sc locale check es",
+            ),
+            replies.last().arguments,
+        )
+    }
+
     private class Sender(
         private val granted: Boolean,
     ) : CommandContext {

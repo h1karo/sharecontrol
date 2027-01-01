@@ -14,6 +14,9 @@ import ru.h1karo.sharecontrol.messages.history.LocaleMetadataStore
 import ru.h1karo.sharecontrol.messages.history.ReferenceSnapshot
 import ru.h1karo.sharecontrol.messages.history.warnHistory
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleCatalogSync.syncCatalog
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult.Approval
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult.Checked
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult.Failure
 import ru.h1karo.sharecontrol.messages.parseLocaleTag
 import ru.h1karo.sharecontrol.messages.toLocaleKey
 import java.io.IOException
@@ -55,25 +58,50 @@ class LocaleMaintenance internal constructor(
         }
     }
 
+    /** @throws Failure if discovery or reading the selected catalog fails. History errors remain advisory. */
     @Synchronized
-    fun check(tag: String): List<LocaleReportLine> =
+    @Throws(Failure::class)
+    fun check(tag: String): LocaleResult =
         withTarget(tag) { target ->
             val document = readInstalledCatalog(target.path)
-            val history = historyForCheck()
-            val assessment = assessCatalog(document, target.displayPath, english, history.state)
-
-            buildList {
-                history.diagnostic?.let(::add)
-                addAll(assessment.diagnostics.map(CatalogAssessment.Diagnostic::line))
-                addAll(translationReviews(target, assessment, history.state))
-                if (size == 0) {
-                    add(report("current", "path" to target.displayPath))
+            val history =
+                try {
+                    metadata.read().findMetadata()?.alignedWith(reference)
+                } catch (failure: IOException) {
+                    return@withTarget checked(target, document, null, failure)
                 }
+            checked(target, document, history)
+        }
+
+    private fun checked(
+        target: LocaleTarget,
+        document: CatalogDocument,
+        history: LocaleMetadata?,
+        error: IOException? = null,
+    ): Checked {
+        val assessment = assessCatalog(document, english, history)
+        val reviews = mutableMapOf<String, Checked.Review>()
+        if (history != null) {
+            for (key in history.reviewKeys(target.normalizedTag)) {
+                val review = assessment.findReview(target.normalizedTag, key, history) ?: continue
+                reviews[key] = Checked.Review(history.reviewFrom[key], review.template, review.translation)
             }
         }
 
+        val pending = assessment.awaiting.mapValues { (key, copied) -> Checked.Pending(copied, english.getValue(key)) }
+        val status =
+            when {
+                error != null -> Checked.History.Unreadable(metadata.path, error)
+                history?.previous == null -> Checked.History.Gap(metadata.path)
+                else -> Checked.History.Available
+            }
+        return Checked(target, status, assessment.diagnostics, reviews, pending)
+    }
+
+    /** @throws Failure if the selected file cannot be read, safely edited or published. */
     @Synchronized
-    fun sync(tag: String): List<LocaleReportLine> =
+    @Throws(Failure::class)
+    fun sync(tag: String): LocaleResult =
         withTarget(tag) { target ->
             val original =
                 try {
@@ -89,101 +117,64 @@ class LocaleMaintenance internal constructor(
                 }
             }
 
-            listOf(
-                report(
-                    "synced",
-                    "path" to target.displayPath,
-                    "added" to updated.additions.toString(),
-                    "annotated" to updated.annotated.toString(),
-                    "cleared" to updated.cleared.toString(),
-                ),
-            )
+            LocaleResult.Synced(target, updated.additions, updated.annotated, updated.cleared)
         }
 
+    /** @throws Failure with scoped findings and zero confirmations if the operation cannot complete. */
     @Synchronized
+    @Throws(Failure::class)
     fun approve(
         tag: String,
         scope: LocaleApprovalScope,
-    ): List<LocaleReportLine> =
+    ): LocaleResult =
         withTarget(tag, scope) { target ->
             val document = readInstalledCatalog(target.path)
             val loaded =
                 try {
                     metadata.read()
                 } catch (failure: IOException) {
-                    val assessment = assessCatalog(document, target.displayPath, english, history = null)
-                    val error = approvalFailure(failure)
-                    return@withTarget approvalReport(target, scope, assessment, approved = 0, error = error)
+                    val assessment = assessCatalog(document, english, history = null)
+                    throw approvalFailure(target, scope, assessment, failure)
                 }
-            approveTranslations(target, scope, document, loaded)
-        }
-
-    private fun approvalFailure(failure: IOException): LocaleReportLine {
-        logger.warnHistory("Cannot record translation approvals in ${metadata.path}.", failure)
-        return fileFailure(metadata.path, failure)
-    }
-
-    private fun approveTranslations(
-        target: LocaleTarget,
-        scope: LocaleApprovalScope,
-        document: CatalogDocument,
-        loaded: LocaleMetadataStore.Loaded,
-    ): List<LocaleReportLine> {
-        val state = loaded.findMetadata()?.alignedWith(reference) ?: LocaleMetadata(reference)
-        val assessment = assessCatalog(document, target.displayPath, english, state)
-        val candidates =
-            if (scope is LocaleApprovalScope.Key) setOf(scope.key) else state.reviewKeys(target.normalizedTag)
-        val updated = newApprovals(target, scope, candidates, assessment, state)
-        if (updated.isNotEmpty()) {
-            try {
-                metadata.write(loaded, state.copy(approvals = state.approvals + updated))
-            } catch (failure: IOException) {
-                val error = approvalFailure(failure)
-                return approvalReport(target, scope, assessment, approved = 0, error = error)
+            val state = loaded.findMetadata()?.alignedWith(reference) ?: LocaleMetadata(reference)
+            val assessment = assessCatalog(document, english, state)
+            val updated = newApprovals(target, scope, assessment, state)
+            if (updated.isNotEmpty()) {
+                try {
+                    metadata.write(loaded, state.copy(approvals = state.approvals + updated))
+                } catch (failure: IOException) {
+                    throw approvalFailure(target, scope, assessment, failure)
+                }
             }
+
+            assessment.approval(target, scope, updated.size)
         }
 
-        return approvalReport(target, scope, assessment, updated.size)
-    }
-
-    private fun approvalReport(
+    private fun approvalFailure(
         target: LocaleTarget,
         scope: LocaleApprovalScope,
         assessment: CatalogAssessment,
-        approved: Int,
-        error: LocaleReportLine? = null,
-    ): List<LocaleReportLine> {
-        val diagnostics = assessment.diagnostics.filter { scope.includes(it.key) }.map { it.line }
-        val awaiting = assessment.awaiting.keys.count(scope::includes)
-        return buildList {
-            addAll(diagnostics)
-            if (scope is LocaleApprovalScope.Key && diagnostics.isEmpty()) {
-                val key = scope.key
-                when {
-                    key !in english -> {
-                        add(report("unknown", "path" to target.displayPath, "key" to key))
-                    }
-
-                    key in assessment.awaiting -> {
-                        add(report("cannot-approve-todo", "path" to target.displayPath, "key" to key))
-                    }
-                }
-            }
-
-            val findings = size
-            error?.let(::add)
-            add(approvalSummary(target, scope, approved, findings, awaiting))
-        }
+        failure: IOException,
+    ): Failure {
+        logger.warnHistory("Cannot record translation approvals in ${metadata.path}.", failure)
+        return Failure(metadata.path, failure, assessment.approval(target, scope, approved = 0))
     }
+
+    private fun CatalogAssessment.approval(
+        target: LocaleTarget,
+        scope: LocaleApprovalScope,
+        approved: Int,
+    ): Approval = Approval(target, scope, findings(scope), awaiting.keys.count(scope::includes), approved)
 
     private fun newApprovals(
         target: LocaleTarget,
         scope: LocaleApprovalScope,
-        candidates: Set<String>,
         assessment: CatalogAssessment,
         state: LocaleMetadata,
     ): Map<String, String> =
         buildMap {
+            val candidates =
+                if (scope is LocaleApprovalScope.Key) setOf(scope.key) else state.reviewKeys(target.normalizedTag)
             for (key in candidates.sorted()) {
                 if (!scope.includes(key)) {
                     continue
@@ -196,57 +187,12 @@ class LocaleMaintenance internal constructor(
             }
         }
 
-    private fun historyForCheck(): HistoryForCheck {
-        val state =
-            try {
-                metadata.read().findMetadata()?.alignedWith(reference)
-            } catch (failure: IOException) {
-                val reason = failure.message ?: failure.javaClass.simpleName
-                return HistoryForCheck(
-                    null,
-                    report("history-error", "path" to metadata.path.toString(), "reason" to reason),
-                )
-            }
-        val diagnostic =
-            if (state?.previous == null) {
-                report("history-gap", "path" to metadata.path.toString())
-            } else {
-                null
-            }
-        return HistoryForCheck(state, diagnostic)
-    }
-
-    private fun translationReviews(
-        target: LocaleTarget,
-        assessment: CatalogAssessment,
-        history: LocaleMetadata?,
-    ): List<LocaleReportLine> =
-        buildList {
-            if (history != null) {
-                for (key in history.reviewKeys(target.normalizedTag).sorted()) {
-                    val review = assessment.findReview(target.normalizedTag, key, history) ?: continue
-                    val earlier = history.reviewFrom[key]
-                    val line =
-                        if (earlier == null) {
-                            localReviewLine(target, key, review.template, review.translation)
-                        } else {
-                            reviewLine(target, key, earlier, review.template, review.translation)
-                        }
-                    add(line)
-                }
-            }
-
-            for ((key, copied) in assessment.awaiting.toSortedMap()) {
-                add(awaitingLine(target, key, copied, english.getValue(key)))
-            }
-        }
-
     private fun withTarget(
         tag: String,
         approvalScope: LocaleApprovalScope? = null,
-        action: (LocaleTarget) -> List<LocaleReportLine>,
-    ): List<LocaleReportLine> {
-        val locale = parseLocaleTag(tag) ?: return listOf(report("invalid-tag", "tag" to tag))
+        action: (LocaleTarget) -> LocaleResult,
+    ): LocaleResult {
+        val locale = parseLocaleTag(tag) ?: return LocaleResult.InvalidTag(tag)
         val canonicalTag = locale.toLanguageTag()
         val path = directory.resolve("$canonicalTag.properties")
         var target = LocaleTarget(path, canonicalTag, locale.toLocaleKey(), locale.language)
@@ -254,67 +200,11 @@ class LocaleMaintenance internal constructor(
             target = target.copy(path = installedCatalogPath(directory, locale))
             action(target)
         } catch (failure: IOException) {
-            val diagnostic = fileFailure(target.path, failure)
-            if (approvalScope == null) {
-                listOf(diagnostic)
-            } else {
-                failedApproval(target, approvalScope, diagnostic)
-            }
+            val partial =
+                approvalScope?.let {
+                    Approval(target, it, emptyList(), awaiting = 0, approved = 0, catalogUnavailable = true)
+                }
+            throw Failure(target.path, failure, partial)
         }
     }
-
-    private data class HistoryForCheck(
-        val state: LocaleMetadata?,
-        val diagnostic: LocaleReportLine?,
-    )
 }
-
-private fun LocaleApprovalScope.includes(key: String?): Boolean =
-    when (this) {
-        is LocaleApprovalScope.Key -> key == this.key
-        is LocaleApprovalScope.Domain -> key != null && '.' in key && key.substringBefore('.') == domain
-        LocaleApprovalScope.All -> true
-    }
-
-private fun LocaleApprovalScope.description(): String =
-    when (this) {
-        is LocaleApprovalScope.Key -> key
-        is LocaleApprovalScope.Domain -> "--domain $domain"
-        LocaleApprovalScope.All -> "--all"
-    }
-
-private fun failedApproval(
-    target: LocaleTarget,
-    scope: LocaleApprovalScope,
-    diagnostic: LocaleReportLine,
-): List<LocaleReportLine> {
-    val summary = approvalSummary(target, scope, approved = 0, diagnostics = 1, awaiting = 0)
-    return listOf(diagnostic, summary)
-}
-
-private fun approvalSummary(
-    target: LocaleTarget,
-    scope: LocaleApprovalScope,
-    approved: Int,
-    diagnostics: Int,
-    awaiting: Int,
-): LocaleReportLine =
-    report(
-        "approved",
-        "path" to target.displayPath,
-        "scope" to scope.description(),
-        "count" to approved.toString(),
-        "diagnostics" to diagnostics.toString(),
-        "awaiting" to awaiting.toString(),
-        "command" to "/sc locale check ${target.tag}",
-    )
-
-private fun fileFailure(
-    path: Path,
-    failure: IOException,
-): LocaleReportLine =
-    if (failure is NoSuchFileException) {
-        report("missing-file", "path" to path.toString())
-    } else {
-        report("file-error", "path" to path.toString(), "reason" to (failure.message ?: failure.javaClass.simpleName))
-    }

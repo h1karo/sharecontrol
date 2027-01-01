@@ -8,6 +8,7 @@ import ru.h1karo.sharecontrol.messages.catalog.EntryAssessment
 import ru.h1karo.sharecontrol.messages.catalog.properties.CatalogDocument
 import ru.h1karo.sharecontrol.messages.history.LocaleMetadata
 import ru.h1karo.sharecontrol.messages.history.localeFingerprint
+import ru.h1karo.sharecontrol.messages.maintenance.CatalogAssessment.Diagnostic
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleCatalogSync.awaitingTranslations
 
 internal class CatalogAssessment(
@@ -15,10 +16,48 @@ internal class CatalogAssessment(
     val diagnostics: List<Diagnostic>,
     val awaiting: Map<String, String>,
 ) {
-    data class Diagnostic(
+    sealed class Diagnostic(
         val key: String?,
-        val line: LocaleReportLine,
-    )
+    ) {
+        class Invalid(
+            key: String?,
+            val reason: String,
+        ) : Diagnostic(key)
+
+        class Duplicate(
+            key: String,
+        ) : Diagnostic(key)
+
+        class Unknown(
+            key: String,
+            val previous: ReferenceTemplate? = null,
+            val lastKnown: ReferenceTemplate? = null,
+        ) : Diagnostic(key)
+
+        class Missing(
+            key: String,
+            val english: String,
+            val added: Boolean,
+        ) : Diagnostic(key)
+
+        class Pending(
+            key: String,
+        ) : Diagnostic(key)
+    }
+
+    fun findings(scope: LocaleApprovalScope): List<Diagnostic> {
+        val scoped = diagnostics.filter { scope.includes(it.key) }
+        if (scope !is LocaleApprovalScope.Key || scoped.isNotEmpty()) {
+            return scoped
+        }
+
+        val key = scope.key
+        return when {
+            key !in entries.present -> listOf(Diagnostic.Unknown(key))
+            key in awaiting -> listOf(Diagnostic.Pending(key))
+            else -> emptyList()
+        }
+    }
 
     fun findReview(
         locale: String,
@@ -61,66 +100,34 @@ internal class CatalogAssessment(
 
 internal fun assessCatalog(
     document: CatalogDocument,
-    path: String,
     english: Map<String, ReferenceTemplate>,
     history: LocaleMetadata?,
 ): CatalogAssessment {
     val entries = EntryAssessment(document, english)
-    val diagnostics =
-        buildList {
-            for (problem in entries.malformed) {
-                add(invalidEntry(path, null, problem))
-            }
+    val diagnostics = mutableListOf<Diagnostic>()
+    for (problem in entries.malformed) {
+        diagnostics.add(Diagnostic.Invalid(null, problem))
+    }
 
-            for ((key, entry) in entries.present.toSortedMap()) {
-                if (entry.duplicate) {
-                    add(CatalogAssessment.Diagnostic(key, report("duplicate", "path" to path, "key" to key)))
-                }
-
-                if (entry.template == null) {
-                    add(unknownEntry(key, path, history))
-                }
-
-                for (problem in entry.problems) {
-                    add(invalidEntry(path, key, problem))
-                }
-            }
-
-            for (key in entries.missing.sorted()) {
-                val added = history?.previous?.templates?.containsKey(key) == false
-                val message = if (added) "new-missing" else "missing"
-                val template = english.getValue(key).text
-                val line = report(message, "path" to path, "key" to key, "english" to template)
-                add(CatalogAssessment.Diagnostic(key, line))
-            }
+    for ((key, entry) in entries.present.toSortedMap()) {
+        if (entry.duplicate) {
+            diagnostics.add(Diagnostic.Duplicate(key))
         }
+
+        if (entry.template == null) {
+            diagnostics.add(Diagnostic.Unknown(key, history?.previous?.templates?.get(key), history?.removed?.get(key)))
+        }
+
+        for (problem in entry.problems) {
+            diagnostics.add(Diagnostic.Invalid(key, problem))
+        }
+    }
+
+    for (key in entries.missing.sorted()) {
+        val added = history?.previous?.templates?.containsKey(key) == false
+        diagnostics.add(Diagnostic.Missing(key, english.getValue(key).text, added))
+    }
 
     val awaiting = document.awaitingTranslations().filterKeys { it in english }
-    return CatalogAssessment(entries, diagnostics.distinct(), awaiting)
-}
-
-private fun invalidEntry(
-    path: String,
-    key: String?,
-    problem: String,
-): CatalogAssessment.Diagnostic =
-    CatalogAssessment.Diagnostic(
-        key,
-        report("invalid-entry", "path" to path, "key" to (key ?: "?"), "reason" to problem),
-    )
-
-private fun unknownEntry(
-    key: String,
-    path: String,
-    history: LocaleMetadata?,
-): CatalogAssessment.Diagnostic {
-    val previous = history?.previous?.templates?.get(key)
-    val lastKnown = history?.removed?.get(key)
-    val line =
-        when {
-            previous != null -> report("removed", "path" to path, "key" to key, "english" to previous.text)
-            lastKnown != null -> report("unknown-history", "path" to path, "key" to key, "english" to lastKnown.text)
-            else -> report("unknown", "path" to path, "key" to key)
-        }
-    return CatalogAssessment.Diagnostic(key, line)
+    return CatalogAssessment(entries, diagnostics, awaiting)
 }
