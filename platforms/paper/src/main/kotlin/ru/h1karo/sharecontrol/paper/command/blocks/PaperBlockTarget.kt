@@ -14,8 +14,11 @@ internal class PaperBlockTarget(
     private val sender: CommandSender,
 ) {
     fun resolve(): BlockCommandTarget {
-        val player = sender as? Player ?: return BlockCommandTarget.NoPlayer
-        val block = player.getTargetBlockExact(BLOCK_COMMAND_REACH, FluidCollisionMode.NEVER)
+        if (sender !is Player) {
+            return BlockCommandTarget.NoPlayer
+        }
+
+        val block = sender.getTargetBlockExact(BLOCK_COMMAND_REACH, FluidCollisionMode.NEVER)
         val material = block?.type
         return if (block == null || material == null || material.isAir) {
             BlockCommandTarget.NoBlock
@@ -24,8 +27,8 @@ internal class PaperBlockTarget(
                 position = block.position(),
                 worldName = block.world.name,
                 materialKey = material.key.key,
-                actorName = player.name,
-                actor = BlockAttribution(player.uniqueId),
+                actorName = sender.name,
+                actor = BlockAttribution(sender.uniqueId),
                 isOre = material.isVanillaOre() || Tag.ORES.isTagged(material),
             )
         }

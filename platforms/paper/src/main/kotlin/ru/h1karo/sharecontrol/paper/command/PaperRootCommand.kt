@@ -9,7 +9,6 @@ import org.bukkit.command.CommandSender
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
-import ru.h1karo.sharecontrol.paper.command.blocks.PaperBlockTarget
 import java.util.Locale
 
 internal class PaperRootCommand(
@@ -31,7 +30,7 @@ internal class PaperRootCommand(
 
         val sender = commandSourceStack.sender
         val context = PaperCommandContext(plugin, sender, access, messages, ::isActive)
-        val handled = rootCommand.execute(context, args.toList(), PaperBlockTarget(sender)::resolve)
+        val handled = rootCommand.execute(PaperBranch.Invocation(context, sender), args.toList())
 
         if (!handled) {
             val branches = rootCommand.branchNames.sorted().joinToString("|")

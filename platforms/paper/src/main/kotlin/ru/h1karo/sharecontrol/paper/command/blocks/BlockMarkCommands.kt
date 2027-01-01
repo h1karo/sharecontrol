@@ -10,9 +10,9 @@ import ru.h1karo.sharecontrol.command.CommandAuthorizer
 import ru.h1karo.sharecontrol.command.CommandContext
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
 import ru.h1karo.sharecontrol.messages.Message
@@ -103,7 +103,7 @@ internal class BlockMarkCommands
 
         private fun logEdit(
             target: BlockCommandTarget.Found,
-            change: BlockMarkEditResult.Changed,
+            change: BlockMarkWriteResult.Changed,
         ) {
             logger.info {
                 "Block mark edited by ${target.actorName} (${target.actor.playerId}) in world " +

@@ -35,7 +35,7 @@ interface BlockMarks {
         observedMaterialKey: String,
         expectedMark: Expected,
         edit: BlockMarkEdit,
-    ): BlockMarkEditResult.Stored
+    ): BlockMarkWriteResult
 
     /**
      * Record a confirmed placement with a fresh revision even for the same material and builder.

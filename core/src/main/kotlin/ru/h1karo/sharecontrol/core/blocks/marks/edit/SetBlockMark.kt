@@ -7,7 +7,6 @@ import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.policy.BlockRules
@@ -36,7 +35,9 @@ class SetBlockMark(
                 if (expectedMark.requiresBatch(eligibility.material.multipart)) {
                     BlockMarkEditResult.MultiPosition
                 } else {
-                    marks.editBlockMark(position, observedMaterialKey, expectedMark, BlockMarkEdit.Mark(attribution))
+                    val edit = BlockMarkEdit.Mark(attribution)
+                    val write = marks.editBlockMark(position, observedMaterialKey, expectedMark, edit)
+                    BlockMarkEditResult.Completed(write)
                 }
             }
 

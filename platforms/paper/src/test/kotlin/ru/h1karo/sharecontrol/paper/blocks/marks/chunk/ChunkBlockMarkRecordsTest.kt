@@ -17,9 +17,9 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkRecords.LiveBlockShape
 import ru.h1karo.sharecontrol.paper.testing.TestPersistentData
@@ -36,7 +36,7 @@ internal class ChunkBlockMarkRecordsTest {
         assertEquals(mark, storedMark.copy(revision = null))
         assertNotNull(storedMark.revision)
         assertEquals(
-            BlockMarkEditResult.Unchanged,
+            BlockMarkWriteResult.Unchanged,
             fixture.edit("stone", storedMark, BlockMarkEdit.Mark(newAttribution)),
         )
         assertEquals(storedMark, fixture.readMark())
@@ -47,7 +47,7 @@ internal class ChunkBlockMarkRecordsTest {
         assertEquals(BlockMarkReadResult.Unmarked, fixture.records.read(fixture.container, fixture.key, "stone"))
         assertFalse(fixture.data.has(fixture.key))
         assertChanged { fixture.clear(storedMark) }
-        assertEquals(BlockMarkEditResult.Unchanged, fixture.edit("stone", null, BlockMarkEdit.Clear))
+        assertEquals(BlockMarkWriteResult.Unchanged, fixture.edit("stone", null, BlockMarkEdit.Clear))
     }
 
     @Test
@@ -158,10 +158,13 @@ internal class ChunkBlockMarkRecordsTest {
         val result = fixture.edit("glass", mark, edit)
         val replacement = fixture.readMark("glass")
         val replacementBytes = fixture.data.bytes(fixture.key)
-        assertEquals(BlockMarkEditResult.Changed(mark, replacement), result)
+        assertEquals(BlockMarkWriteResult.Changed(mark, replacement), result)
         assertEquals(BlockMark("glass", newAttribution), replacement.copy(revision = null))
         assertNotNull(replacement.revision)
-        assertEquals(BlockMarkEditResult.Unchanged, fixture.edit("glass", replacement, BlockMarkEdit.Mark(attribution)))
+        assertEquals(
+            BlockMarkWriteResult.Unchanged,
+            fixture.edit("glass", replacement, BlockMarkEdit.Mark(attribution)),
+        )
         assertTrue(replacementBytes.contentEquals(fixture.data.bytes(fixture.key)))
     }
 
@@ -179,8 +182,8 @@ internal class ChunkBlockMarkRecordsTest {
         assertChanged { fixture.edit("glass", old, BlockMarkEdit.Clear) }
         assertTrue(priorBytes.contentEquals(fixture.data.bytes(fixture.key)))
 
-        assertEquals(BlockMarkEditResult.Changed(current, null), fixture.edit("glass", current, BlockMarkEdit.Clear))
-        assertEquals(BlockMarkEditResult.Unchanged, fixture.edit("glass", null, BlockMarkEdit.Clear))
+        assertEquals(BlockMarkWriteResult.Changed(current, null), fixture.edit("glass", current, BlockMarkEdit.Clear))
+        assertEquals(BlockMarkWriteResult.Unchanged, fixture.edit("glass", null, BlockMarkEdit.Clear))
         assertFalse(fixture.data.has(fixture.key))
     }
 
@@ -214,7 +217,7 @@ internal class ChunkBlockMarkRecordsTest {
         assertTrue(bytes.contentEquals(fixture.data.bytes(fixture.key)))
 
         assertEquals(
-            BlockMarkEditResult.Changed(stale, null),
+            BlockMarkWriteResult.Changed(stale, null),
             fixture.edit("chest", stale, BlockMarkEdit.Clear, liveMultipart = false),
         )
         assertFalse(fixture.data.has(fixture.key))
@@ -349,7 +352,7 @@ internal class ChunkBlockMarkRecordsTest {
             expectedMark: BlockMark?,
             edit: BlockMarkEdit,
             liveMultipart: Boolean = material == "white_bed",
-        ): BlockMarkEditResult.Stored =
+        ): BlockMarkWriteResult =
             records.editBlockMark(
                 container,
                 key,

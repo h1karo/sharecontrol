@@ -45,11 +45,12 @@ internal class BaseCommandsModule(
         authorizer: CommandAuthorizer,
         message: () -> Message,
     ): PaperBranch =
-        PaperBranch { context, arguments, _ ->
+        PaperBranch { invocation, arguments ->
             if (arguments.isNotEmpty()) {
                 return@PaperBranch false
             }
 
+            val context = invocation.context
             authorizer.authorize(context, action.node, BaseMessages.denied()) {
                 context.reply(message())
             }

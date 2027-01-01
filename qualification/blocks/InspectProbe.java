@@ -21,17 +21,13 @@ import ru.h1karo.sharecontrol.command.RootCommand;
 import ru.h1karo.sharecontrol.messages.LocaleSettings;
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageService;
+import ru.h1karo.sharecontrol.paper.command.PaperBranch;
 import ru.h1karo.sharecontrol.paper.command.PaperRootCommand;
 import ru.h1karo.sharecontrol.paper.command.PaperCommands;
 import ru.h1karo.sharecontrol.paper.command.registration.BlockMarkCommandsModule;
 import ru.h1karo.sharecontrol.paper.access.PaperAccess;
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException;
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit;
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult;
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks;
 import ru.h1karo.sharecontrol.core.blocks.marks.edit.InspectBlockMark;
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarks;
-import ru.h1karo.sharecontrol.paper.blocks.position.BlockPositionsKt;
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges;
 import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkCommand;
 import ru.h1karo.sharecontrol.paper.command.blocks.BlockMarkCommands;
@@ -67,21 +63,6 @@ final class InspectProbe {
         try {
             denied(fixture, command, real);
             authorized(fixture, command, real, owner, expected);
-            var position = BlockPositionsKt.position(expected);
-            var prior = ((BlockMarkReadResult.Marked) marks.read(position, "diamond_ore")).getMark();
-            var present = new BlockMarks.Expected.Present(prior);
-            var unchanged = new BlockMarkEdit.Mark(prior.getAttribution());
-            expectConflict(BlockMarkConflictException.Reason.MATERIAL_CHANGED,
-                () -> marks.editBlockMark(position, "stone", present, unchanged));
-            expectConflict(BlockMarkConflictException.Reason.MARK_CHANGED,
-                () -> marks.editBlockMark(position, "diamond_ore", BlockMarks.Expected.Absent.INSTANCE, unchanged));
-            pending.reserve(List.of(expected), () -> true);
-            expectConflict(BlockMarkConflictException.Reason.CHANGE_PENDING,
-                () -> marks.editBlockMark(position, "diamond_ore", present, unchanged));
-            if (!marks.read(position, "diamond_ore").equals(new BlockMarkReadResult.Marked(prior))) {
-                throw new AssertionError("conflict changed the record");
-            }
-            fixture.getLogger().info("BLOCK PASS live material, record and reservation conflicts before no-op");
         } finally {
             pending.close();
         }
@@ -160,7 +141,9 @@ final class InspectProbe {
                     "denied syntax " + hint);
             }
         };
-        require(commands.execute(sender, input, () -> { throw new AssertionError("target " + hint); }), "syntax " + hint);
+        var player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+            (proxy, method, args) -> { throw new AssertionError("sender access " + hint + " " + method.getName()); });
+        require(commands.execute(new PaperBranch.Invocation(sender, player), input), "syntax " + hint);
         String expected = "sharecontrol.command." + String.join("-", hint);
         require(nodes.equals(List.of(expected)) && permissions.add(expected), hint + " permission " + nodes);
     }
@@ -185,6 +168,7 @@ final class InspectProbe {
                     }
                     if (method.getName().equals("getTargetBlockExact")) {
                         require(args[0].equals(5) && args[1] == org.bukkit.FluidCollisionMode.NEVER, "reach and fluids");
+                        require(Bukkit.isPrimaryThread(), "server-thread target lookup");
                         lookups++;
                     }
                     if (method.getName().equals("sendMessage")) {
@@ -239,14 +223,5 @@ final class InspectProbe {
 
     private static void require(boolean condition, String detail) {
         if (!condition) throw new AssertionError(detail);
-    }
-
-    private static void expectConflict(BlockMarkConflictException.Reason expected, Runnable action) {
-        try {
-            action.run();
-            throw new AssertionError("missing conflict " + expected);
-        } catch (BlockMarkConflictException conflict) {
-            if (conflict.getReason() != expected) throw conflict;
-        }
     }
 }

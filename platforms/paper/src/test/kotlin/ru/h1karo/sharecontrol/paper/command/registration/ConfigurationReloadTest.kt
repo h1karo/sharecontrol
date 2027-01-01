@@ -26,6 +26,7 @@ import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.guice.MessagesModule
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import ru.h1karo.sharecontrol.paper.command.PaperCommands
+import ru.h1karo.sharecontrol.paper.command.invocation
 import ru.h1karo.sharecontrol.paper.config.runtime.ConfigurationReloadListener
 import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.config.runtime.ReloadConfiguration
@@ -38,8 +39,6 @@ import java.util.Locale
 import java.util.logging.Logger
 
 internal class ConfigurationReloadTest {
-    private val unexpectedTarget = { error("Unexpected target lookup") }
-
     @Test
     fun successfulReloadActivatesBothSnapshotsAndFailedReloadRetainsThem(
         @TempDir dataDirectory: Path,
@@ -72,13 +71,13 @@ internal class ConfigurationReloadTest {
 
         val messages = injector.getInstance(MessageService::class.java)
         val allowed = RecordingContext(messages, RELOAD_PERMISSION, "sharecontrol.command.version")
-        assertTrue(root.execute(allowed, listOf("reload"), unexpectedTarget))
+        assertTrue(root.execute(allowed.invocation(), listOf("reload")))
         assertTrue(allowed.replies.last().startsWith("Avisos "))
         assertEquals(1, reloadNotifications)
         val rules = active.current.worlds.resolve("world")
         assertEquals(MarkedBlockBreakPolicy.DISMANTLE_WITHOUT_REWARDS, rules.markedBlockBreak)
         assertFalse(active.current.worlds.admitsCreative("world"))
-        assertTrue(root.execute(allowed, listOf("version"), unexpectedTarget))
+        assertTrue(root.execute(allowed.invocation(), listOf("version")))
         assertEquals("Versión test-build.", allowed.replies.last())
 
         val previousSettings = active.current
@@ -86,18 +85,18 @@ internal class ConfigurationReloadTest {
         Files.writeString(spanish, "base.version=Cambio {version}.\n")
         Files.writeString(yaml, settings(mode = "forced", breakPolicy = "protect", default = "es"))
 
-        assertTrue(root.execute(allowed, listOf("reload"), unexpectedTarget))
+        assertTrue(root.execute(allowed.invocation(), listOf("reload")))
         assertTrue(allowed.replies.last().startsWith("Error "))
         assertTrue(allowed.replies.last().contains("locale.mode"))
         assertSame(previousSettings, active.current)
         assertSame(previousMessages, active.snapshot())
         assertFalse(active.current.worlds.admitsCreative("world"))
-        assertTrue(root.execute(allowed, listOf("version"), unexpectedTarget))
+        assertTrue(root.execute(allowed.invocation(), listOf("version")))
         assertEquals("Versión test-build.", allowed.replies.last())
 
         Files.writeString(yaml, settings(mode = "force", breakPolicy = "protect", default = "es"))
         val denied = RecordingContext(messages)
-        assertTrue(root.execute(denied, listOf("reload"), unexpectedTarget))
+        assertTrue(root.execute(denied.invocation(), listOf("reload")))
         assertEquals(listOf(RELOAD_PERMISSION), denied.checkedPermissions)
         assertTrue(denied.replies.single().startsWith("[ShareControl]"))
         assertEquals(1, reloadNotifications)
@@ -129,7 +128,7 @@ internal class ConfigurationReloadTest {
             }
         observer.use {
             Files.writeString(file, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
-            assertTrue(root.execute(allowed, listOf("reload"), unexpectedTarget))
+            assertTrue(root.execute(allowed.invocation(), listOf("reload")))
             assertTrue(allowed.replies.single().contains("scheduler unavailable"))
             assertTrue(allowed.replies.single().startsWith("Reload rejected:"))
         }
@@ -156,7 +155,7 @@ internal class ConfigurationReloadTest {
         active.onUpdates { updates -> TestUpdateChange { activeInterval = updates.intervalMinutes } }.use {
             assertEquals(360, activeInterval)
             Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
-            assertTrue(root.execute(allowed, listOf("reload"), unexpectedTarget))
+            assertTrue(root.execute(allowed.invocation(), listOf("reload")))
             assertEquals(listOf(true to 5), notifications)
             val retainedSettings = active.current
 
@@ -164,7 +163,7 @@ internal class ConfigurationReloadTest {
                 yaml,
                 settings(mode = "auto", breakPolicy = "protect", creativeAdmission = false, updateInterval = 0),
             )
-            assertTrue(root.execute(allowed, listOf("reload"), unexpectedTarget))
+            assertTrue(root.execute(allowed.invocation(), listOf("reload")))
             assertTrue(allowed.replies.last().contains("updates.interval-minutes"))
             assertSame(retainedSettings, active.current)
             assertEquals(5, activeInterval)
@@ -228,7 +227,7 @@ internal class ConfigurationReloadTest {
             Files.writeString(file, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
             val thrown =
                 assertThrows(IOException::class.java) {
-                    root.execute(allowed, listOf("reload"), unexpectedTarget)
+                    root.execute(allowed.invocation(), listOf("reload"))
                 }
 
             assertSame(failure, thrown)

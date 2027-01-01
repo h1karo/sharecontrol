@@ -42,9 +42,10 @@ internal class LocaleCommandsModule : AbstractModule() {
         maintenance: Provider<LocaleMaintenance>,
         authorizer: CommandAuthorizer,
     ): PaperBranch =
-        PaperBranch { context, arguments, _ ->
+        PaperBranch { invocation, arguments ->
             val operation = Operation.entries.find { it.name.equals(arguments.firstOrNull(), ignoreCase = true) }
             val request = operation?.parse(arguments) ?: return@PaperBranch false
+            val context = invocation.context
             authorizer.authorize(context, operation.permission.node, BaseMessages.denied()) {
                 val lines =
                     try {

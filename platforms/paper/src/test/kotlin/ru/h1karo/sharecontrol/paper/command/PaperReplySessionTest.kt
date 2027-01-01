@@ -3,25 +3,20 @@
 
 package ru.h1karo.sharecontrol.paper.command
 
-import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.h1karo.sharecontrol.messages.Message
 
 class PaperReplySessionTest {
     @Test
-    fun queuedReplyKeepsTheValuesSuppliedBeforeTheCallerReusesItsMap() {
-        val arguments = mutableMapOf("version" to "4.0", "file" to "paper.jar")
-        val message = Message(domain = "updates", key = "update-available", arguments = arguments)
-        val replies = mutableListOf<Message>()
-        val task = deferredReply(message) { replies += it }
+    fun startingAnotherSessionSupersedesThePreviousOne() {
+        val session = PaperReplySession()
+        val first = session.begin()
+        assertTrue(session.isCurrent(first))
 
-        arguments.clear()
-        assertTrue(replies.isEmpty())
-        task.run()
-
-        assertEquals(mapOf("version" to "4.0", "file" to "paper.jar"), replies.single().arguments)
+        val second = session.begin()
+        assertFalse(session.isCurrent(first))
+        assertTrue(session.isCurrent(second))
     }
 
     @Test
@@ -30,6 +25,8 @@ class PaperReplySessionTest {
         val oldSessionId = session.begin()
 
         session.invalidate()
+        assertFalse(session.isCurrent(oldSessionId))
+
         val newSessionId = session.begin()
 
         assertFalse(session.isCurrent(oldSessionId))

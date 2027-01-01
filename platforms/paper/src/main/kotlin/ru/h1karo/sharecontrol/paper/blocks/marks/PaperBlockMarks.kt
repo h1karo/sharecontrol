@@ -14,9 +14,9 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkConflictException
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEdit
-import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkEditResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkReadResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkUnavailableException
+import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarkWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMarks
 import ru.h1karo.sharecontrol.core.blocks.policy.CreativeBlockMaterial
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
@@ -59,7 +59,7 @@ internal class PaperBlockMarks
             observedMaterialKey: String,
             expectedMark: BlockMarks.Expected,
             edit: BlockMarkEdit,
-        ): BlockMarkEditResult.Stored {
+        ): BlockMarkWriteResult {
             if (pending.contains(position)) {
                 throw BlockMarkConflictException(BlockMarkConflictException.Reason.CHANGE_PENDING)
             }
