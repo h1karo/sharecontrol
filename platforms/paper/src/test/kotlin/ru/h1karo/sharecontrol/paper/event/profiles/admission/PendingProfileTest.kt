@@ -28,13 +28,13 @@ internal class PendingProfileTest {
             val wrongSize = InventorySnapshot.empty(target.slots.size + 1)
             val invalid = saved.copy(inactive = saved.inactive + (PlayerMode.ADVENTURE to wrongSize))
             fixture.records.write(fixture.player.uniqueId, invalid)
-            val reads = fixture.inventoryReads
+            val reads = fixture.actor.inventoryReads
 
-            assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
-            assertEquals(reads, fixture.inventoryReads)
+            assertFalse(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertEquals(reads, fixture.actor.inventoryReads)
             assertEquals(invalid, fixture.records.saved)
             assertTrue(fixture.records.quarantined)
-            assertEquals(0, fixture.inventoryWrites)
+            assertEquals(0, fixture.actor.inventoryWrites)
         }
     }
 
@@ -43,11 +43,11 @@ internal class PendingProfileTest {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val observations = mutableListOf<ProfileState>()
             fixture.records.beforeWrite = { observations.add(fixture.state()) }
-            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertTrue(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             val pending = checkNotNull(fixture.records.saved)
-            fixture.onClose = {
+            fixture.actor.onClose = {
                 observations.add(fixture.state())
-                fixture.disconnect()
+                fixture.actor.disconnect()
             }
             fixture.runNextTick()
 
@@ -56,13 +56,13 @@ internal class PendingProfileTest {
                 observations,
             )
             assertEquals(pending, fixture.records.saved)
-            assertEquals(0, fixture.inventoryWrites)
+            assertEquals(0, fixture.actor.inventoryWrites)
             assertFalse(fixture.records.quarantined)
 
-            fixture.onClose = {}
-            fixture.rejoin()
+            fixture.actor.onClose = {}
+            fixture.actor.rejoin()
             assertTrue(fixture.state().readyFor(PlayerMode.ADVENTURE))
-            assertEquals(1, fixture.inventoryWrites)
+            assertEquals(1, fixture.actor.inventoryWrites)
             assertEquals(pending.transition?.generation, fixture.records.saved?.generation)
         }
     }
@@ -74,14 +74,14 @@ internal class PendingProfileTest {
 
     @Test
     fun replacingTheJournalDuringClosePreventsApplication() {
-        checkReplacement(expectedInventoryWrites = 0) { fixture, replace -> fixture.onClose = replace }
+        checkReplacement(expectedInventoryWrites = 0) { fixture, replace -> fixture.actor.onClose = replace }
     }
 
     @Test
     fun replacingTheJournalDuringEffectCleanupPreventsTheAppliedCheckpoint() {
         checkReplacement(expectedInventoryWrites = 1) { fixture, replace ->
-            fixture.onEffectRead = {
-                fixture.onEffectRead = {}
+            fixture.actor.onEffectRead = {
+                fixture.actor.onEffectRead = {}
                 replace()
             }
         }
@@ -92,7 +92,7 @@ internal class PendingProfileTest {
         arrange: (ModeFixture, () -> Unit) -> Unit,
     ) {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
-            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertTrue(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             val pending = checkNotNull(fixture.records.saved)
             val transition = checkNotNull(pending.transition)
             val replacement = pending.copy(generation = 1, transition = transition.copy(generation = 2))
@@ -101,7 +101,7 @@ internal class PendingProfileTest {
             arrange(fixture) { fixture.records.write(fixture.player.uniqueId, replacement) }
             fixture.runNextTick()
 
-            assertEquals(expectedInventoryWrites, fixture.inventoryWrites)
+            assertEquals(expectedInventoryWrites, fixture.actor.inventoryWrites)
             assertEquals(replacement, fixture.records.saved)
             assertEquals(writes + 1, fixture.records.writes)
             assertTrue(fixture.records.quarantined)
@@ -112,17 +112,17 @@ internal class PendingProfileTest {
     @Test
     fun respawnSettlesOnlyTheFirstAttemptBeforeTheNextTick() {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
-            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertTrue(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             fixture.profiles.beginRespawn(fixture.player)
             fixture.postDeathRespawn()
             assertTrue(fixture.state().readyFor(PlayerMode.ADVENTURE))
-            assertEquals(1, fixture.inventoryWrites)
+            assertEquals(1, fixture.actor.inventoryWrites)
 
-            assertTrue(fixture.changeMode(GameMode.SURVIVAL, Cause.COMMAND))
+            assertTrue(fixture.actor.changeMode(GameMode.SURVIVAL, Cause.COMMAND))
             skipObsoleteCallback(fixture)
             fixture.runNextTick()
             assertTrue(fixture.state().readyFor(PlayerMode.SURVIVAL))
-            assertEquals(2, fixture.inventoryWrites)
+            assertEquals(2, fixture.actor.inventoryWrites)
         }
     }
 
@@ -131,36 +131,59 @@ internal class PendingProfileTest {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             val veto = Veto()
             fixture.events.register(veto)
-            assertFalse(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertFalse(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             val first = checkNotNull(fixture.records.saved)
             fixture.profiles.beginRespawn(fixture.player)
             fixture.postDeathRespawn()
             assertTrue(fixture.state().readyFor(PlayerMode.SURVIVAL))
 
             veto.enabled = false
-            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertTrue(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             assertEquals(first, fixture.records.saved)
             skipObsoleteCallback(fixture)
             fixture.runNextTick()
             assertTrue(fixture.state().readyFor(PlayerMode.ADVENTURE))
-            assertEquals(1, fixture.inventoryWrites)
+            assertEquals(1, fixture.actor.inventoryWrites)
+        }
+    }
+
+    @Test
+    fun cancelledAttemptCannotFinishTheSameGenerationAfterRejoiningWithTheSamePlayer() {
+        ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
+            val veto = Veto()
+            fixture.events.register(veto)
+            assertFalse(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            val first = checkNotNull(fixture.records.saved)
+            fixture.actor.disconnect()
+            fixture.actor.rejoin()
+            veto.enabled = false
+
+            assertTrue(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertEquals(first, fixture.records.saved)
+            skipObsoleteCallback(fixture)
+            assertTrue(fixture.recoveries.isEmpty())
+
+            fixture.runNextTick()
+            assertTrue(fixture.state().readyFor(PlayerMode.ADVENTURE))
+            assertEquals(1, fixture.actor.inventoryWrites)
+            assertEquals(listOf(GameMode.ADVENTURE), fixture.recoveries)
         }
     }
 
     @Test
     fun obsoleteCallbackCannotClearALaterVetoedJournal() {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
-            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertTrue(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             fixture.profiles.beginRespawn(fixture.player)
             fixture.postDeathRespawn()
             fixture.events.register(Veto())
-            assertFalse(fixture.changeMode(GameMode.SURVIVAL, Cause.COMMAND))
+            assertFalse(fixture.actor.changeMode(GameMode.SURVIVAL, Cause.COMMAND))
 
             skipObsoleteCallback(fixture)
             fixture.runNextTick()
             assertNull(fixture.records.saved?.transition)
             assertTrue(fixture.state().readyFor(PlayerMode.ADVENTURE))
-            assertEquals(1, fixture.inventoryWrites)
+            assertEquals(1, fixture.actor.inventoryWrites)
         }
     }
 
@@ -171,13 +194,13 @@ internal class PendingProfileTest {
             fixture.restrictCreativeInCurrentWorld()
             fixture.runNextTick()
 
-            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertEquals(GameMode.SURVIVAL, fixture.actor.mode)
             val fallback = checkNotNull(fixture.records.saved?.transition)
             assertEquals(PlayerMode.SURVIVAL, fallback.target)
-            assertEquals(1, fixture.inventoryWrites)
+            assertEquals(1, fixture.actor.inventoryWrites)
             fixture.runNextTick()
             assertTrue(fixture.state().readyFor(PlayerMode.SURVIVAL))
-            assertEquals(2, fixture.inventoryWrites)
+            assertEquals(2, fixture.actor.inventoryWrites)
         }
     }
 
@@ -185,39 +208,38 @@ internal class PendingProfileTest {
     fun obsoleteWorldCheckCannotSwitchARejoinedSessionUsingTheSamePlayer() {
         ModeFixture(GameMode.SURVIVAL).runCase { fixture ->
             settleCreativeDuringRespawn(fixture)
-            fixture.disconnect()
-            fixture.rejoin()
+            fixture.actor.disconnect()
+            fixture.actor.rejoin()
             val writes = fixture.records.writes
             fixture.restrictCreativeInCurrentWorld()
             fixture.runNextTick()
 
-            assertEquals(GameMode.CREATIVE, fixture.mode)
+            assertEquals(GameMode.CREATIVE, fixture.actor.mode)
             assertEquals(writes, fixture.records.writes)
             assertFalse(fixture.hasScheduledTransition())
         }
     }
 
     private fun settleCreativeDuringRespawn(fixture: ModeFixture) {
-        assertTrue(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
-        fixture.protectedExperience = intArrayOf(fixture.level, 0f.toRawBits(), fixture.experience)
-        fixture.protectedDeath = true
+        assertTrue(fixture.actor.changeMode(GameMode.CREATIVE, Cause.COMMAND))
+        fixture.actor.protectExperience()
         fixture.resetOnRespawn()
         fixture.postDeathRespawn()
-        assertFalse(fixture.protectedDeath)
+        assertFalse(fixture.actor.protectedDeath)
         assertTrue(fixture.state().readyFor(PlayerMode.CREATIVE))
-        assertEquals(1, fixture.inventoryWrites)
+        assertEquals(1, fixture.actor.inventoryWrites)
     }
 
     private fun skipObsoleteCallback(fixture: ModeFixture) {
         val pending = checkNotNull(fixture.records.saved)
         assertEquals(ProfileTransition.Phase.PREPARED, pending.transition?.phase)
         val writes = fixture.records.writes
-        val applications = fixture.inventoryWrites
+        val applications = fixture.actor.inventoryWrites
         fixture.runNextTick()
 
         assertEquals(pending, fixture.records.saved)
         assertEquals(writes, fixture.records.writes)
-        assertEquals(applications, fixture.inventoryWrites)
+        assertEquals(applications, fixture.actor.inventoryWrites)
         assertTrue(fixture.state().pendingOrQuarantined)
     }
 

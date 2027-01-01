@@ -19,9 +19,9 @@ import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
 import ru.h1karo.sharecontrol.paper.context.playerMode
-import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INITIAL_EXPERIENCE
-import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INITIAL_LEVEL
-import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture.Companion.INITIAL_SLOT
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companion.INITIAL_EXPERIENCE
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companion.INITIAL_LEVEL
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companion.INITIAL_SLOT
 
 internal class ProfileLoginTest {
     @Test
@@ -38,11 +38,11 @@ internal class ProfileLoginTest {
                     }
                 },
             )
-            fixture.rejoin()
+            fixture.actor.rejoin()
 
-            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertEquals(GameMode.SURVIVAL, fixture.actor.mode)
             assertTrue(fixture.state().ready)
-            assertEquals(0, fixture.experience)
+            assertEquals(0, fixture.actor.experience)
             val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
             assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
         }
@@ -55,15 +55,15 @@ internal class ProfileLoginTest {
             assertEquals(PlayerMode.SURVIVAL, saved.activeMode)
             assertNull(saved.transition)
             assertEquals(INITIAL_EXPERIENCE, saved.inactive.getValue(PlayerMode.CREATIVE).totalExperience)
-            assertEquals(0, fixture.experience)
-            assertEquals(1, fixture.inventoryWrites)
+            assertEquals(0, fixture.actor.experience)
+            assertEquals(1, fixture.actor.inventoryWrites)
 
             fixture.denied.clear()
-            assertTrue(fixture.changeMode(GameMode.CREATIVE, Cause.COMMAND))
+            assertTrue(fixture.actor.changeMode(GameMode.CREATIVE, Cause.COMMAND))
             fixture.runNextTick()
-            assertEquals(INITIAL_LEVEL, fixture.level)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
-            assertEquals(INITIAL_SLOT, fixture.slot)
+            assertEquals(INITIAL_LEVEL, fixture.actor.level)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(INITIAL_SLOT, fixture.actor.slot)
         }
     }
 
@@ -71,32 +71,32 @@ internal class ProfileLoginTest {
     fun choosesAdventureThenSpectatorAndNeverGrantsCreativeAsFallback() {
         val denied = mutableSetOf(PlayerMode.SURVIVAL)
         ModeFixture(GameMode.SURVIVAL, denied = denied).runCase { fixture ->
-            assertEquals(GameMode.ADVENTURE, fixture.mode)
-            fixture.disconnect()
+            assertEquals(GameMode.ADVENTURE, fixture.actor.mode)
+            fixture.actor.disconnect()
             denied += PlayerMode.ADVENTURE
-            fixture.rejoin()
-            assertEquals(GameMode.SPECTATOR, fixture.mode)
+            fixture.actor.rejoin()
+            assertEquals(GameMode.SPECTATOR, fixture.actor.mode)
             assertFalse(fixture.state().pendingOrQuarantined)
 
-            fixture.disconnect()
+            fixture.actor.disconnect()
             denied += PlayerMode.SPECTATOR
-            fixture.rejoin()
-            assertEquals(1, fixture.kicks.size)
+            fixture.actor.rejoin()
+            assertEquals(1, fixture.actor.kicks.size)
             assertTrue(fixture.state().pendingOrQuarantined)
             assertFalse(fixture.records.quarantined)
 
-            fixture.disconnect()
+            fixture.actor.disconnect()
             denied -= PlayerMode.SURVIVAL
-            fixture.rejoin()
-            assertEquals(GameMode.SURVIVAL, fixture.mode)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            fixture.actor.rejoin()
+            assertEquals(GameMode.SURVIVAL, fixture.actor.mode)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
         }
     }
 
     @Test
     fun cancelledLoginFallbackKeepsTheDeniedSourceAndRefusesAdmission() {
         ModeFixture(GameMode.CREATIVE).runCase { fixture ->
-            fixture.disconnect()
+            fixture.actor.disconnect()
             val original = fixture.records.saved
             fixture.denied += PlayerMode.CREATIVE
             fixture.events.register(
@@ -107,13 +107,13 @@ internal class ProfileLoginTest {
                     }
                 },
             )
-            fixture.rejoin()
+            fixture.actor.rejoin()
 
             assertEquals(original, fixture.records.saved)
-            assertEquals(GameMode.CREATIVE, fixture.mode)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
-            assertEquals(0, fixture.inventoryWrites)
-            assertEquals(1, fixture.kicks.size)
+            assertEquals(GameMode.CREATIVE, fixture.actor.mode)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(0, fixture.actor.inventoryWrites)
+            assertEquals(1, fixture.actor.kicks.size)
             assertTrue(fixture.state().pendingOrQuarantined)
         }
     }
@@ -136,16 +136,16 @@ internal class ProfileLoginTest {
                     }
                 },
             )
-            fixture.rejoin()
+            fixture.actor.rejoin()
 
             assertEquals(listOf(GameMode.SURVIVAL), requests)
-            assertEquals(1, fixture.kicks.size)
+            assertEquals(1, fixture.actor.kicks.size)
             assertTrue(fixture.state().pendingOrQuarantined)
             assertFalse(fixture.records.quarantined)
             assertEquals(PlayerMode.CREATIVE, fixture.records.saved?.activeMode)
             assertNull(fixture.records.saved?.transition)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
-            assertEquals(0, fixture.inventoryWrites)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(0, fixture.actor.inventoryWrites)
             assertFalse(fixture.hasScheduledTransition())
         }
     }
@@ -164,16 +164,16 @@ internal class ProfileLoginTest {
                     fun enterWorld(event: PlayerGameModeChangeEvent) {
                         requests += event.newGameMode
                         if (event.newGameMode == GameMode.ADVENTURE) {
-                            fixture.enterRestrictedWorld()
+                            fixture.actor.enterRestrictedWorld()
                         }
                     }
                 },
             )
-            fixture.rejoin()
+            fixture.actor.rejoin()
 
             assertEquals(listOf(GameMode.ADVENTURE), requests)
-            assertEquals(GameMode.ADVENTURE, fixture.mode)
-            assertTrue(fixture.kicks.isEmpty())
+            assertEquals(GameMode.ADVENTURE, fixture.actor.mode)
+            assertTrue(fixture.actor.kicks.isEmpty())
             val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
             assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
         }
@@ -186,8 +186,8 @@ internal class ProfileLoginTest {
             denied = mutableSetOf(PlayerMode.CREATIVE, PlayerMode.SURVIVAL),
             initialWorld = "restricted",
         ).runCase { fixture ->
-            assertEquals(GameMode.ADVENTURE, fixture.mode)
-            assertTrue(fixture.kicks.isEmpty())
+            assertEquals(GameMode.ADVENTURE, fixture.actor.mode)
+            assertTrue(fixture.actor.kicks.isEmpty())
             val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
             assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
         }
@@ -200,12 +200,12 @@ internal class ProfileLoginTest {
             denied = PlayerMode.entries.toMutableSet(),
             initialWorld = "restricted",
         ).runCase { fixture ->
-            assertEquals(1, fixture.kicks.size)
+            assertEquals(1, fixture.actor.kicks.size)
             assertTrue(fixture.state().pendingOrQuarantined)
             assertEquals(PlayerMode.CREATIVE, fixture.records.saved?.activeMode)
             assertNull(fixture.records.saved?.transition)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
-            assertEquals(0, fixture.inventoryWrites)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(0, fixture.actor.inventoryWrites)
         }
     }
 
@@ -216,9 +216,10 @@ internal class ProfileLoginTest {
             deniedMode = PlayerMode.SURVIVAL,
             initialWorld = "restricted",
         ).runCase { fixture ->
-            assertEquals(GameMode.SURVIVAL, fixture.mode)
+            assertEquals(GameMode.SURVIVAL, fixture.actor.mode)
             assertTrue(fixture.state().ready)
-            assertTrue(fixture.kicks.isEmpty())
+            assertTrue(fixture.actor.kicks.isEmpty())
+            assertFalse(fixture.hasScheduledTransition())
             val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
             assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
         }
@@ -229,9 +230,9 @@ internal class ProfileLoginTest {
         val denied = mutableSetOf(PlayerMode.CREATIVE)
         for (next in listOf(GameMode.SURVIVAL, GameMode.ADVENTURE, GameMode.SPECTATOR)) {
             ModeFixture(GameMode.CREATIVE, denied = denied).runCase { fixture ->
-                assertEquals(next, fixture.mode)
+                assertEquals(next, fixture.actor.mode)
                 assertFalse(fixture.state().pendingOrQuarantined)
-                assertTrue(fixture.kicks.isEmpty())
+                assertTrue(fixture.actor.kicks.isEmpty())
                 val source = checkNotNull(fixture.records.saved).inactive.getValue(PlayerMode.CREATIVE)
                 assertEquals(INITIAL_EXPERIENCE, source.totalExperience)
             }
@@ -240,9 +241,9 @@ internal class ProfileLoginTest {
         }
 
         ModeFixture(GameMode.CREATIVE, denied = denied).runCase { fixture ->
-            assertEquals(1, fixture.kicks.size)
-            assertEquals(0, fixture.inventoryWrites)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(1, fixture.actor.kicks.size)
+            assertEquals(0, fixture.actor.inventoryWrites)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
             assertTrue(fixture.state().pendingOrQuarantined)
         }
     }
@@ -261,15 +262,15 @@ internal class ProfileLoginTest {
                     }
                 },
             )
-            fixture.rejoin()
+            fixture.actor.rejoin()
 
-            assertEquals(GameMode.SPECTATOR, fixture.mode)
+            assertEquals(GameMode.SPECTATOR, fixture.actor.mode)
             assertTrue(fixture.records.quarantined)
             val journal = checkNotNull(fixture.records.saved?.transition)
             assertEquals(ProfileTransition.Phase.PREPARED, journal.phase)
-            assertEquals(1, fixture.kicks.size)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
-            assertEquals(0, fixture.inventoryWrites)
+            assertEquals(1, fixture.actor.kicks.size)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(0, fixture.actor.inventoryWrites)
         }
     }
 
@@ -291,26 +292,26 @@ internal class ProfileLoginTest {
                     fun veto(event: PlayerGameModeChangeEvent) {
                         if (event.newGameMode == GameMode.SURVIVAL) {
                             event.isCancelled = true
-                            fixture.dead = true
+                            fixture.actor.dead = true
                         }
                     }
                 },
             )
-            fixture.rejoin()
+            fixture.actor.rejoin()
 
             val journal = checkNotNull(fixture.records.saved?.transition)
             assertEquals(ProfileTransition.Phase.PREPARED, journal.phase)
-            assertTrue(fixture.kicks.isEmpty())
+            assertTrue(fixture.actor.kicks.isEmpty())
             fixture.records.failWrites = failReconciliation
-            fixture.dead = false
+            fixture.actor.dead = false
             fixture.completeRespawn()
 
-            assertEquals(1, fixture.kicks.size)
+            assertEquals(1, fixture.actor.kicks.size)
             assertTrue(fixture.state().pendingOrQuarantined)
             assertEquals(failReconciliation, fixture.records.quarantined)
             assertEquals(if (failReconciliation) journal else null, fixture.records.saved?.transition)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
-            assertEquals(0, fixture.inventoryWrites)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(0, fixture.actor.inventoryWrites)
         }
     }
 
@@ -320,41 +321,41 @@ internal class ProfileLoginTest {
             val saved = checkNotNull(fixture.records.saved)
             assertTrue(fixture.records.quarantined)
             assertEquals(INITIAL_EXPERIENCE, saved.quarantine?.totalExperience)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
-            assertEquals(0, fixture.inventoryWrites)
-            assertTrue(fixture.kicks.isEmpty())
-            assertEquals(GameMode.SPECTATOR, fixture.mode)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(0, fixture.actor.inventoryWrites)
+            assertTrue(fixture.actor.kicks.isEmpty())
+            assertEquals(GameMode.SPECTATOR, fixture.actor.mode)
         }
     }
 
     @Test
     fun forcedLoginFollowsTheJournalAndRestoresTheSavedSurvivalProfile() {
         ModeFixture(GameMode.SURVIVAL, deniedMode = null).runCase { fixture ->
-            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertTrue(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             fixture.runNextTick()
             val adventure = fixture.records.saved
 
-            fixture.disconnect()
-            assertFalse(fixture.changeMode(GameMode.SURVIVAL, Cause.DEFAULT_GAMEMODE))
+            fixture.actor.disconnect()
+            assertFalse(fixture.actor.changeMode(GameMode.SURVIVAL, Cause.DEFAULT_GAMEMODE))
             assertEquals(adventure, fixture.records.saved)
-            fixture.rejoin()
+            fixture.actor.rejoin()
 
             assertEquals(
                 ProfileState.admitted(PlayerMode.SURVIVAL),
                 fixture.state(),
             )
-            assertEquals(INITIAL_LEVEL, fixture.level)
-            assertEquals(INITIAL_SLOT, fixture.slot)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(INITIAL_LEVEL, fixture.actor.level)
+            assertEquals(INITIAL_SLOT, fixture.actor.slot)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
             assertNull(fixture.records.saved?.transition)
             assertFalse(fixture.records.quarantined)
             assertFalse(fixture.hasScheduledTransition())
 
-            assertTrue(fixture.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
+            assertTrue(fixture.actor.changeMode(GameMode.ADVENTURE, Cause.COMMAND))
             fixture.runNextTick()
-            assertEquals(0, fixture.level)
-            assertEquals(0, fixture.experience)
-            assertEquals(0, fixture.slot)
+            assertEquals(0, fixture.actor.level)
+            assertEquals(0, fixture.actor.experience)
+            assertEquals(0, fixture.actor.slot)
         }
     }
 
@@ -363,17 +364,17 @@ internal class ProfileLoginTest {
         ModeFixture(GameMode.ADVENTURE, deniedMode = PlayerMode.CREATIVE).runCase { fixture ->
             val saved = fixture.records.saved
 
-            fixture.disconnect()
-            assertFalse(fixture.changeMode(GameMode.CREATIVE, Cause.DEFAULT_GAMEMODE))
-            fixture.rejoin()
+            fixture.actor.disconnect()
+            assertFalse(fixture.actor.changeMode(GameMode.CREATIVE, Cause.DEFAULT_GAMEMODE))
+            fixture.actor.rejoin()
 
             assertEquals(
                 ProfileState.admitted(PlayerMode.ADVENTURE),
                 fixture.state(),
             )
             assertEquals(saved, fixture.records.saved)
-            assertEquals(INITIAL_LEVEL, fixture.level)
-            assertEquals(INITIAL_EXPERIENCE, fixture.experience)
+            assertEquals(INITIAL_LEVEL, fixture.actor.level)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
             assertFalse(fixture.records.quarantined)
         }
     }

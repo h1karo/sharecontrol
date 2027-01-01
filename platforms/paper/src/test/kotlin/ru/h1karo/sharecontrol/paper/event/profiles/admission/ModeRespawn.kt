@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 ShareControl
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ru.h1karo.sharecontrol.paper.event.profiles.admission
+
+import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent
+import org.bukkit.Location
+import org.bukkit.entity.Player
+import org.bukkit.event.player.PlayerRespawnEvent.RespawnReason
+import org.bukkit.plugin.Plugin
+import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.event.profiles.ProfileDeathListener
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
+import ru.h1karo.sharecontrol.paper.event.profiles.proxy
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
+import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore
+import java.util.logging.Logger
+
+internal class ModeRespawn(
+    private val profiles: ProfileCoordinator,
+    private val settings: PluginSettings,
+    private val admission: ProfileAdmission,
+    private val logger: Logger,
+) {
+    fun dispatch(player: Player) {
+        val actions = ProfileActionGuard(profiles, settings)
+        val plugin = proxy(Plugin::class.java) { method, _ -> error("Unexpected plugin call: $method") }
+        val store = TemporaryItemStore.create(logger = { logger })
+        val temporary = ProfileTemporaryItems(profiles, actions, plugin, store)
+        val listener = ProfileDeathListener(profiles, admission, actions, temporary)
+        val spawn = Location(player.world, 0.0, 64.0, 0.0)
+        val bedSpawn = false
+        val anchorSpawn = false
+        val missingRespawnBlock = false
+        listener.onRespawn(
+            PlayerPostRespawnEvent(player, spawn, bedSpawn, anchorSpawn, missingRespawnBlock, RespawnReason.DEATH),
+        )
+    }
+}

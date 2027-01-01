@@ -3,9 +3,9 @@
 
 package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
-import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
 
 internal object ProfileMessages {
     private const val DOMAIN = "profiles"
@@ -24,14 +24,13 @@ internal object ProfileMessages {
                 ),
         )
 
-    fun modeDenied(outcome: TransitionOutcome): Message =
+    fun modeDenied(outcome: TransitionOutcome.Refusal): Message =
         notice(
             when (outcome) {
-                TransitionOutcome.DENIED -> "mode-denied"
-                TransitionOutcome.TEMPORARY_ITEMS -> "temporary-items"
-                TransitionOutcome.PENDING -> "transition-pending"
-                TransitionOutcome.QUARANTINED -> "profile-unavailable"
-                TransitionOutcome.ALLOWED, TransitionOutcome.STARTED -> error("An admitted change has no denial")
+                TransitionOutcome.Refusal.DENIED -> "mode-denied"
+                TransitionOutcome.Refusal.TEMPORARY_ITEMS -> "temporary-items"
+                TransitionOutcome.Refusal.PENDING -> "transition-pending"
+                TransitionOutcome.Refusal.QUARANTINED -> "profile-unavailable"
             },
         )
 

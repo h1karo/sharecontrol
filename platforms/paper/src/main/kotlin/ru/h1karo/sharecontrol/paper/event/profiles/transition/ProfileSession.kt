@@ -8,7 +8,6 @@ import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
-import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.storage.profiles.InvalidProtectedExperienceException
 import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath
@@ -57,23 +56,24 @@ internal class ProfileSession(
         respawning = false
     }
 
+    class Membership
+
+    val membership = Membership()
+
     /** Vetoed attempts can reuse both the generation and the exact journal contents. */
     class Attempt(
-        private val owner: ProfileSession,
-    ) {
-        fun belongsTo(session: ProfileSession?): Boolean = owner === session && !owner.detached
-    }
+        val membership: Membership,
+    )
 
-    val pendingAttempt: Attempt?
-        get() = (status as? Status.Pending)?.attempt
-
-    fun markPending(record: ProfileRecord) {
+    fun markPending(record: ProfileRecord): Attempt {
         requireNotNull(record.transition)
-        status = Status.Pending(record, Attempt(this))
+        val attempt = Attempt(membership)
+        status = Status.Pending(record, attempt)
+        return attempt
     }
 
-    fun beginReconciliation(): ProfileRecord? {
-        val pending = status as? Status.Pending
+    fun beginReconciliation(expected: Attempt? = null): ProfileRecord? {
+        val pending = (status as? Status.Pending)?.takeIf { expected == null || it.attempt === expected }
         if (pending == null || detached || restoringRespawn) {
             return null
         }
@@ -164,7 +164,7 @@ internal class ProfileSession(
     fun quarantine(
         reason: String,
         failure: RuntimeException? = null,
-    ): TransitionOutcome {
+    ) {
         if (status != Status.Blocked && !detached) {
             status = Status.Blocked
             val playerId = player.uniqueId
@@ -184,8 +184,6 @@ internal class ProfileSession(
                 warn("Could not finish quarantine for $playerId.", recovery)
             }
         }
-
-        return TransitionOutcome.QUARANTINED
     }
 
     @Suppress("TooGenericExceptionCaught")

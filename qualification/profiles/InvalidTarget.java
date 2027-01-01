@@ -18,6 +18,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses;
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeRequests;
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.LiveProfile;
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator;
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome;
 
 // Exercise the installed item registry with isolated records and read-only access to the online actor.
 final class InvalidTarget implements PlayerProfiles {
@@ -61,10 +62,10 @@ final class InvalidTarget implements PlayerProfiles {
         var requests = new ModeRequests(profiles, PluginSettingsSnapshot.Companion::recovery, access, new ProfileInventoryUses());
         var decision = requests.prepareModeChange(actor, GameMode.ADVENTURE, false);
         if (malformed) {
-            if (decision.getOutcome() != TransitionOutcome.QUARANTINED || !quarantined || !spectatorRequested ||
+            if (decision.getOutcome() != TransitionOutcome.Refusal.QUARANTINED || !quarantined || !spectatorRequested ||
                 captures != 0 || saved != prior || !profiles.state(actor.getUniqueId()).getPendingOrQuarantined())
                 throw new AssertionError("malformed target touched source or journal");
-        } else if (decision.getOutcome() != TransitionOutcome.STARTED || captures == 0 || quarantined ||
+        } else if (!(decision.getOutcome() instanceof TransitionOutcome.Started) || captures == 0 || quarantined ||
             saved.getTransition().getPhase() != ProfileTransition.Phase.PREPARED ||
             !saved.getTransition().getTargetSnapshot().equals(target)) {
             throw new AssertionError("readable target did not prepare");

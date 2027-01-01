@@ -13,8 +13,8 @@ import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
-import ru.h1karo.sharecontrol.core.profiles.TransitionOutcome
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
 import java.util.WeakHashMap
 
 @Singleton
@@ -47,9 +47,9 @@ internal class ProfileModeListener
 
             val decision = decisions.remove(event) ?: handleReopened(event) ?: return
             when (decision.outcome) {
-                TransitionOutcome.STARTED -> completeStarted(event, decision)
-                TransitionOutcome.ALLOWED -> Unit
-                else -> event.isCancelled = true
+                is TransitionOutcome.Started -> completeStarted(event, decision.completion)
+                TransitionOutcome.Allowed -> Unit
+                is TransitionOutcome.Refusal -> event.isCancelled = true
             }
         }
 
@@ -61,7 +61,7 @@ internal class ProfileModeListener
             val mode = event.newGameMode
             val pluginRequest = event.cause == PlayerGameModeChangeEvent.Cause.PLUGIN
             val decision = admission.prepareModeChange(player, mode, pluginRequest)
-            if (decision.outcome != TransitionOutcome.ALLOWED && decision.outcome != TransitionOutcome.STARTED) {
+            if (decision.outcome is TransitionOutcome.Refusal) {
                 event.isCancelled = true
                 admission.reportDenial(player, decision.outcome)
             }
@@ -71,7 +71,7 @@ internal class ProfileModeListener
 
         private fun completeStarted(
             event: PlayerGameModeChangeEvent,
-            decision: ModeRequests.Decision,
+            completion: ModeRequests.Completion,
         ) {
             val world = event.player.world
             if (event.newGameMode == GameMode.CREATIVE && !settings.current.worlds.admitsCreative(world.name)) {
@@ -79,8 +79,8 @@ internal class ProfileModeListener
             }
 
             // Paper commits the mode after the event returns. Login reconciles synchronously after dispatch.
-            if (decision.origin != ModeRequests.Origin.LOGIN) {
-                admission.finishNextTick(event.player, decision)
+            if (completion is ModeRequests.Completion.NextTick) {
+                admission.finishNextTick(event.player, completion)
             }
         }
 
