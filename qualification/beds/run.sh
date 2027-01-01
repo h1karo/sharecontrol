@@ -38,16 +38,30 @@ pause-when-empty-seconds=-1
 difficulty=peaceful
 EOF
 cd server
-cmp plugins/ShareControl.jar "$CANDIDATE"
-sha256sum plugins/ShareControl.jar
-log=../server.log
-start_server . "$log" 160s 5s -Xmx1G -Dterminal.jline=false </dev/null
-await_marker "$log" 'Done (' 115
-start_actor 31148 PlanEight 70s ../actor.log
-finish_phase "$log"
+run_phase() {
+    local phase=$1 log="../$1.log" actor_log=$2
+    cmp plugins/ShareControl.jar "$CANDIDATE"
+    sha256sum plugins/ShareControl.jar
+    start_server . "$log" 160s 5s -Xmx1G -Dterminal.jline=false -Dbed.phase="$phase" </dev/null
+    await_marker "$log" 'Done (' 115
+    start_actor 31148 PlanEight 70s "$actor_log"
+    finish_phase "$log"
+    check_server_log "$log"
+    grep -q 'Disabling ShareControl' "$log"
+    grep -q 'All RegionFile I/O tasks to complete' "$log"
+    grep -E 'Running Java|Paper version|BED (EVENT|FIXTURE|OFFLINE|PASS)|ShareControl.*(Enabling|Disabling)' "$log"
+}
+
+run_phase server ../actor.log
 grep -Fq 'BED PASS veto and ordinary cross-chunk placement' ../server.log || { tail -100 ../server.log; exit 1; }
-check_server_log ../server.log
 grep -Fq 'BED PASS native placement and bypass on both halves' ../server.log
-grep -q 'Disabling ShareControl' ../server.log
-grep -q 'All RegionFile I/O tasks to complete' ../server.log
-grep -E 'Running Java|Paper version|BED (EVENT|FIXTURE|PASS)|ShareControl.*(Enabling|Disabling)' ../server.log
+rollback=$(awk '/BED PASS offline rollback / {print $NF}' ../server.log)
+[[ "$rollback" =~ ^sharecontrol:bed_refund_debit_[a-f0-9-]{36}$ ]]
+
+run_phase credit ../actor-credit.log
+grep -Fq "BED PASS restart one credit $rollback" ../credit.log
+placed=$(awk '/BED PASS offline commit / {print $NF}' ../credit.log)
+[[ "$placed" =~ ^sharecontrol:bed_refund_debit_[a-f0-9-]{36}$ && "$placed" != "$rollback" ]]
+
+run_phase placed ../actor-placed.log
+grep -Fq "BED PASS restart no credit $placed" ../placed.log

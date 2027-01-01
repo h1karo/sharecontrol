@@ -80,7 +80,10 @@ final class UpdateScenarios {
                 notice.getKey().equals("update-available") && requests.get() == 1,
                 "authorized cached join sends one notice without a request");
             new PaperDelivery(probe).run(notice);
-            probe.need(platform.join(deny) == null && requests.get() == 1, "denied cached join stays silent");
+            probe.need(environmentReads.get() == 1, "authorized notice reads cache input once");
+            environmentReads.set(0);
+            probe.need(platform.join(deny) == null && environmentReads.get() == 0 && requests.get() == 1,
+                "denied cached join skips cache input and stays silent");
             platform.apply(new UpdateSettings(false, 1, false));
             environmentReads.set(0);
             probe.need(platform.join(allow) == null && environmentReads.get() == 0,

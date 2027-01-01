@@ -26,7 +26,6 @@ import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundListener;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundQueue;
 import ru.h1karo.sharecontrol.paper.blocks.placement.BlockPlacementListener;
-import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
@@ -43,7 +42,7 @@ public final class CreditProbe extends JavaPlugin {
     private Player player;
     private BedRefundQueue refunds;
     private BedRefundListener listener;
-    private BedRefundListener registered;
+    private org.bukkit.plugin.RegisteredListener registered;
     private JavaPlugin sc;
 
     public void onEnable() {
@@ -60,7 +59,7 @@ public final class CreditProbe extends JavaPlugin {
                 var listeners=PlayerJoinEvent.getHandlerList().getRegisteredListeners();
                 var matches=Arrays.stream(listeners).filter(l -> l.getPlugin()==sc && l.getListener() instanceof BedRefundListener).toList();
                 check(matches.size()==1,"one live ShareControl refund listener");
-                registered = (BedRefundListener) matches.getFirst().getListener();
+                registered = matches.getFirst();
                 check(Bukkit.getServer().getLevelDirectory().getFileName().toString().equals("profile-refunds"),"custom level name");
                 switch (stage) {
                     case "hold" -> hold();
@@ -184,34 +183,44 @@ public final class CreditProbe extends JavaPlugin {
     }
 
     private void publishAfterQuit() throws Exception {
-        refunds.record(player,debt(3));
-        refunds.record(player,debt(5));
-        refunds.record(player,debt(6));
+        refunds.record(player, debt(3));
+        refunds.record(player, debt(5));
+        refunds.record(player, debt(6));
         data.set(conflict(),PersistentDataType.BYTE_ARRAY,new byte[]{9,8,7});
         save();
         online = false;
-        var live = placementRefunds();
-        live.committed(debt(6));
-        live.enqueue(debt(3));
-        check(hasRollback(3), "quit before rollback");
-        live.enqueue(debt(4));
-        check(hasRollback(4), "external rollback without debit");
-        live.enqueue(debt(5));
-        check(hasRollback(5), "rollback with conflicting due evidence");
-    }
-
-    // Drive the installed placement port with an offline owner. Keep the synthetic player out of Bukkit lookup.
-    private SaveBedRefund placementRefunds() throws ReflectiveOperationException {
-        var placement = Arrays.stream(BlockPlaceEvent.getHandlerList().getRegisteredListeners())
+        var placements = Arrays.stream(BlockPlaceEvent.getHandlerList().getRegisteredListeners())
             .filter(handler -> handler.getPlugin() == sc)
             .map(handler -> handler.getListener())
             .filter(BlockPlacementListener.class::isInstance)
-            .findFirst().orElseThrow();
-        var tracker = BlockPlacementListener.class.getDeclaredField("itemUses");
-        var port = PlacementItemUses.class.getDeclaredField("refunds");
-        tracker.setAccessible(true);
-        port.setAccessible(true);
-        return (SaveBedRefund) port.get(tracker.get(placement));
+            .distinct().count();
+        check(placements == 1 && Bukkit.getPlayer(owner) == null, "one installed placement listener, owner offline");
+        publishOffline(refunds);
+    }
+
+    // Drive the placement port with controlled recipients. BedProbe exercises the installed placement path.
+    private void publishOffline(SaveBedRefund port) {
+        var world = Bukkit.getWorld(NamespacedKey.minecraft("overworld")).getPersistentDataContainer();
+        var placed = new NamespacedKey(sc, "bed_refund_placed_" + debt(6).getId());
+        check(!world.has(placed) && !hasRollback(3), "no proof before offline settlement");
+        port.committed(debt(6));
+        check(world.has(placed, PersistentDataType.BYTE_ARRAY) && !hasRollback(6), "offline placement proof only");
+        var original = debt(3);
+        port.enqueue(original);
+        check(hasRollback(3), "quit before rollback");
+        var key = new NamespacedKey(sc, "bed_refund_rollback_" + original.getId());
+        var before = world.get(key, PersistentDataType.BYTE_ARRAY);
+        try {
+            port.enqueue(new PendingBedRefund(original.getId(), owner, 8, PlayerMode.ADVENTURE, original.getItem()));
+            throw new AssertionError("different debt replaced offline rollback");
+        } catch (SaveBedRefund.Conflict expected) {
+            check(Arrays.equals(before, world.get(key, PersistentDataType.BYTE_ARRAY)), "conflict preserves offline debt");
+        }
+        port.enqueue(original);
+        port.enqueue(debt(4));
+        check(hasRollback(4), "external rollback without debit");
+        port.enqueue(debt(5));
+        check(hasRollback(5), "rollback with conflicting due evidence");
     }
 
     private void verifySavedRollback(int id) throws Exception {
@@ -256,7 +265,7 @@ public final class CreditProbe extends JavaPlugin {
         load();
         check(Arrays.equals(original,data.get(debit,PersistentDataType.BYTE_ARRAY)),"reloaded primary debit after save failure");
         failedSave=false;
-        registered.onJoin(new PlayerJoinEvent(player, Component.empty()));
+        registered.callEvent(new PlayerJoinEvent(player, Component.empty()));
         check(!primary.has(placed) && !data.has(debit),"placed proof retired after confirmed save");
         data=ItemStack.of(Material.DIAMOND).getItemMeta().getPersistentDataContainer();
         load();

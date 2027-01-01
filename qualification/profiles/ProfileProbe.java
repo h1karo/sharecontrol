@@ -17,6 +17,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import ru.h1karo.sharecontrol.core.context.PlayerMode;
 import ru.h1karo.sharecontrol.core.profiles.*;
 import ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot;
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileModeListener;
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.LiveProfile;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileItemGuard;
@@ -36,10 +37,9 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         Bukkit.getPluginManager().registerEvents(this, this);
         check(share != null && share.isEnabled(), "candidate enabled");
         var handlers = Arrays.stream(PlayerJoinEvent.getHandlerList().getRegisteredListeners())
-            .filter(r -> r.getPlugin() == share && r.getListener().getClass().getSimpleName().equals("ProfileModeListener"))
+            .filter(r -> r.getPlugin() == share && r.getListener() instanceof ProfileModeListener)
             .toList();
-        check(!handlers.isEmpty() && handlers.stream().allMatch(r -> r.getListener() == handlers.getFirst().getListener()),
-            "one profile listener");
+        check(handlers.size() == 1, "one profile listener");
         if (phase.equals("dual")) {
             admissionWorld = new WorldCreator("qualification-admission").type(WorldType.FLAT)
                 .generateStructures(false).createWorld();

@@ -24,6 +24,7 @@ import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageDomain;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.paper.updates.PaperBuildCompatibility;
+import ru.h1karo.sharecontrol.paper.updates.PaperUpdatePlatform;
 import ru.h1karo.sharecontrol.paper.ShareControlPlugin;
 import ru.h1karo.sharecontrol.updates.github.GitHubReleaseClient;
 import ru.h1karo.sharecontrol.updates.release.PlatformVersion;
@@ -49,9 +50,12 @@ public final class MessagesProbe extends JavaPlugin {
                     fixture.need(Files.size(data.resolve("locales/ru.properties")) == 0, "empty Russian catalog preserved");
                     fixture.need(Files.readString(data.resolve("locales/en.properties")).contains("Disk English {version}"),
                         "edited English catalog preserved");
-                    fixture.need(schedules() == 1 && joins() == 1, "restart one schedule and listener");
+                    fixture.need(schedules() == 1 && updateJoins().size() == 1, "restart one schedule and listener");
                     deniedJoin();
                     command("sc version");
+                    Bukkit.getPluginManager().disablePlugin(target);
+                    fixture.need(!target.isEnabled() && allListeners() == 0 && schedules() == 0,
+                        "disable removes all ShareControl handlers and tasks");
                     getLogger().info("PASS messages restart complete");
                 } catch (Throwable failure) {
                     failure.printStackTrace();
@@ -107,11 +111,11 @@ public final class MessagesProbe extends JavaPlugin {
             .filter(task -> task.getOwner().getName().equals("ShareControl") && !task.isCancelled()).count();
     }
 
-    private long joins() {
+    private List<org.bukkit.plugin.RegisteredListener> updateJoins() {
         return java.util.Arrays.stream(PlayerJoinEvent.getHandlerList().getRegisteredListeners())
-            .filter(listener -> listener.getPlugin().getName().equals("ShareControl"))
-            .filter(listener -> listener.getListener().getClass().getName().contains("PaperUpdatePlatform"))
-            .count();
+            .filter(handler -> handler.getPlugin() == target)
+            .filter(handler -> handler.getListener() instanceof PaperUpdatePlatform.JoinListener)
+            .toList();
     }
 
     private long allListeners() {
@@ -138,13 +142,10 @@ public final class MessagesProbe extends JavaPlugin {
                 default -> throw new UnsupportedOperationException(method.getName());
             });
         var event = new PlayerJoinEvent(player, (net.kyori.adventure.text.Component) null);
-        for (var listener : PlayerJoinEvent.getHandlerList().getRegisteredListeners()) {
-            if (listener.getPlugin() == target &&
-                listener.getListener().getClass().getName().contains("PaperUpdatePlatform")) {
-                listener.callEvent(event);
-            }
+        for (var listener : updateJoins()) {
+            listener.callEvent(event);
         }
-        fixture.need(permissionReads.get() == 1 && messages.get() == 0, "one denied update join response");
+        fixture.need(permissionReads.get() == 1 && messages.get() == 0, "denied update join reads permission once and stays silent");
     }
 
     private void initial() throws Exception {
@@ -162,7 +163,7 @@ public final class MessagesProbe extends JavaPlugin {
             String catalog = Files.readString(locales.resolve(tag + ".properties"));
             fixture.need(catalog.contains("base.usage=") && catalog.contains("updates.usage="), tag + " domain keys");
         }
-        fixture.need(schedules() == 1 && joins() == 1, "initial one schedule and update listener");
+        fixture.need(schedules() == 1 && updateJoins().size() == 1, "initial one schedule and update listener");
         deniedJoin();
         command("sc version");
         command("sc update check");
@@ -363,7 +364,7 @@ public final class MessagesProbe extends JavaPlugin {
     }
 
     private void disabledSchedule() throws Exception {
-        fixture.need(schedules() == 0 && joins() == 1, "disabled refresh retains one listener");
+        fixture.need(schedules() == 0 && updateJoins().size() == 1, "disabled refresh retains one listener");
         command("sharecontrol update check");
     }
 
@@ -373,20 +374,20 @@ public final class MessagesProbe extends JavaPlugin {
     }
 
     private void enabledSchedule() throws Exception {
-        fixture.need(schedules() == 1 && joins() == 1, "enabled refresh one schedule");
+        fixture.need(schedules() == 1 && updateJoins().size() == 1, "enabled refresh one schedule");
         command("sc reload");
         writeConfig("forced", false, 0);
         command("sc reload");
     }
 
     private void invalidReload() throws Exception {
-        fixture.need(schedules() == 1 && joins() == 1, "invalid reload retains schedule");
+        fixture.need(schedules() == 1 && updateJoins().size() == 1, "invalid reload retains schedule");
         writeConfig("auto", true, 1);
     }
 
     @SuppressWarnings("deprecation")
     private void reloadServer() throws Exception {
-        fixture.need(schedules() == 1 && joins() == 1, "before reload one schedule and listener");
+        fixture.need(schedules() == 1 && updateJoins().size() == 1, "before reload one schedule and listener");
         Files.writeString(RELOAD_MARKER, ProcessHandle.current().pid() + "\n" +
             System.identityHashCode(target.getClass().getClassLoader()) + "\n" + allListeners() + "\n");
         getLogger().info("BEGIN messages pending old reply");
@@ -401,7 +402,7 @@ public final class MessagesProbe extends JavaPlugin {
         fixture.need(Long.toString(ProcessHandle.current().pid()).equals(previous.get(0)), "reload same process");
         fixture.need(!Integer.toString(System.identityHashCode(target.getClass().getClassLoader())).equals(previous.get(1)),
             "reload new plugin loader");
-        fixture.need(target.isEnabled() && schedules() == 1 && joins() == 1, "reload one schedule and update listener");
+        fixture.need(target.isEnabled() && schedules() == 1 && updateJoins().size() == 1, "reload one schedule and update listener");
         fixture.need(Long.toString(allListeners()).equals(previous.get(2)), "reload no accumulated listeners");
         deniedJoin();
         getLogger().info("BEGIN messages re-enabled command");
