@@ -17,7 +17,7 @@ internal class PaperUpdateEnvironmentTest {
     @Test
     fun mapsTheRunningPaperBuildToReleaseSelectionInput() {
         val input =
-            selectionInputFor(
+            findSelectionInputFor(
                 serverBuildInfo = buildInfo(buildNumber = OptionalInt.of(273)),
                 installedVersion = "3.0.0-dev",
                 javaFeature = 25,
@@ -37,17 +37,17 @@ internal class PaperUpdateEnvironmentTest {
 
     @Test
     fun declinesToBuildSelectionInputForUnknownOrUnsupportedServerBuilds() {
-        assertNull(selectionInputFor(null, "3.0.0-dev", 25))
-        assertNull(selectionInputFor(buildInfo(buildNumber = OptionalInt.empty()), "3.0.0-dev", 25))
-        assertNull(selectionInputFor(buildInfo(brand = Key.key("example:fork")), "3.0.0-dev", 25))
+        assertNull(findSelectionInputFor(null, "3.0.0-dev", 25))
+        assertNull(findSelectionInputFor(buildInfo(buildNumber = OptionalInt.empty()), "3.0.0-dev", 25))
+        assertNull(findSelectionInputFor(buildInfo(brand = Key.key("example:fork")), "3.0.0-dev", 25))
     }
 
     @Test
     fun declinesToBuildSelectionInputWhenRequiredFactsAreInvalid() {
         val buildInfo = buildInfo()
 
-        assertNull(selectionInputFor(buildInfo, " ", 25))
-        assertNull(selectionInputFor(buildInfo, "3.0.0-dev", 0))
+        assertNull(findSelectionInputFor(buildInfo, " ", 25))
+        assertNull(findSelectionInputFor(buildInfo, "3.0.0-dev", 0))
     }
 
     private fun buildInfo(

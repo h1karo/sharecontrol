@@ -7,9 +7,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import ru.h1karo.sharecontrol.updates.github.GitHubReleaseClient
 import ru.h1karo.sharecontrol.updates.release.PlatformVersion
 import ru.h1karo.sharecontrol.updates.release.SelectionInput
 import ru.h1karo.sharecontrol.updates.release.SelectionResult
@@ -20,6 +22,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
@@ -45,7 +48,7 @@ internal class UpdateCheckServiceTest {
         val calls = AtomicInteger()
         val started = CountDownLatch(1)
         val finish = CountDownLatch(1)
-        val selected = SelectionResult.Current("3.0.0")
+        val selected = SelectionResult.Current(installedVersion = "3.0.0", compatibleVersion = "3.0.0")
 
         UpdateCheckService(Logger.getAnonymousLogger()) {
             calls.incrementAndGet()
@@ -82,14 +85,14 @@ internal class UpdateCheckServiceTest {
                 input.copy(installedVersion = "4.0.0"),
                 input.copy(channel = "preview"),
             )
-        val selected = SelectionResult.Current("3.0.0")
+        val selected = SelectionResult.Current(installedVersion = "3.0.0", compatibleVersion = "3.0.0")
         UpdateCheckService(Logger.getAnonymousLogger()) { selected }.use { service ->
             service.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS)
-            assertEquals(selected, service.cached(input.copy()))
-            changes.forEach { assertNull(service.cached(it)) }
+            assertEquals(selected, service.findCachedResult(input.copy()))
+            changes.forEach { assertNull(service.findCachedResult(it)) }
 
             service.invalidate()
-            assertNull(service.cached(input))
+            assertNull(service.findCachedResult(input))
         }
     }
 
@@ -105,7 +108,7 @@ internal class UpdateCheckServiceTest {
                 assertTrue(finish.await(5, TimeUnit.SECONDS))
                 SelectionResult.NoCompatibleBuild
             } else {
-                SelectionResult.Current("3.0.0")
+                SelectionResult.Current(installedVersion = "3.0.0", compatibleVersion = "3.0.0")
             }
         }.use { service ->
             val old = service.check(input).toCompletableFuture()
@@ -117,8 +120,8 @@ internal class UpdateCheckServiceTest {
             finish.countDown()
             executor.shutdown()
             assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS))
-            assertEquals(SelectionResult.Current("3.0.0"), current)
-            assertEquals(current, service.cached(input))
+            assertEquals(SelectionResult.Current(installedVersion = "3.0.0", compatibleVersion = "3.0.0"), current)
+            assertEquals(current, service.findCachedResult(input))
         }
     }
 
@@ -126,7 +129,7 @@ internal class UpdateCheckServiceTest {
     fun distinctInputsCanFinishIndependently() {
         val started = CountDownLatch(1)
         val finish = CountDownLatch(1)
-        val firstResult = SelectionResult.Current("3.0.0")
+        val firstResult = SelectionResult.Current(installedVersion = "3.0.0", compatibleVersion = "3.0.0")
 
         UpdateCheckService(Logger.getAnonymousLogger()) { request ->
             if (request.platform == input.platform) {
@@ -152,7 +155,7 @@ internal class UpdateCheckServiceTest {
     @Test
     fun aCompletedFailureDoesNotPreventTheNextCheck() {
         val calls = AtomicInteger()
-        val selected = SelectionResult.Current("3.0.0")
+        val selected = SelectionResult.Current(installedVersion = "3.0.0", compatibleVersion = "3.0.0")
 
         UpdateCheckService(Logger.getAnonymousLogger()) {
             if (calls.incrementAndGet() == 1) {
@@ -162,11 +165,58 @@ internal class UpdateCheckServiceTest {
             selected
         }.use { service ->
             val failure = service.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS)
-            assertEquals(SelectionResult.Unavailable("Fixture source unavailable"), failure)
+            assertEquals(SelectionResult.SourceUnavailable, failure)
 
             val retry = service.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS)
             assertEquals(selected, retry)
             assertEquals(2, calls.get())
+        }
+    }
+
+    @Test
+    fun cancellationAndInterruptionLeaveThePreviousResultAndAllowRetry() {
+        val cancelled = CancellationException("cancelled")
+        val interrupted = InterruptedException("interrupted")
+        val calls = AtomicInteger()
+        val client =
+            GitHubReleaseClient {
+                when (calls.incrementAndGet()) {
+                    2 -> throw cancelled
+                    3 -> throw interrupted
+                    else -> "[]"
+                }
+            }
+        val deliveries = AtomicInteger()
+        val flags = LinkedBlockingQueue<Boolean>()
+        val worker = recordingWorker(flags)
+        val logger = Logger.getAnonymousLogger()
+        val service = UpdateCheckService(logger, worker, { deliveries.incrementAndGet() }, client::check)
+        service.use {
+            val previous = it.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS)
+            assertSame(SelectionResult.NoCompatibleBuild, previous)
+            for (cause in listOf(cancelled, interrupted)) {
+                val request = it.check(input).toCompletableFuture()
+                val failure = assertThrows<ExecutionException> { request.get(5, TimeUnit.SECONDS) }
+                assertSame(cause, failure.cause)
+                assertSame(previous, it.findCachedResult(input))
+            }
+
+            assertSame(previous, it.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS))
+            assertEquals(4, calls.get())
+            assertEquals(listOf(false, false, true, false), List(4) { flags.poll(5, TimeUnit.SECONDS) })
+            assertEquals(0, deliveries.get())
+        }
+    }
+
+    private fun recordingWorker(flags: LinkedBlockingQueue<Boolean>): ExecutorService {
+        val pool = Executors.newSingleThreadExecutor()
+        return object : ExecutorService by pool {
+            override fun execute(command: Runnable) {
+                pool.execute {
+                    command.run()
+                    flags.add(Thread.currentThread().isInterrupted)
+                }
+            }
         }
     }
 
@@ -189,13 +239,13 @@ internal class UpdateCheckServiceTest {
         )
 
         val executor = Executors.newSingleThreadExecutor()
-        UpdateCheckService(logger, executor) { SelectionResult.Unavailable("offline") }.use { service ->
+        UpdateCheckService(logger, executor) { throw IOException("offline") }.use { service ->
             val pending = service.check(input).toCompletableFuture()
             try {
                 assertTrue(logging.await(5, TimeUnit.SECONDS))
                 service.invalidate()
                 assertTrue(pending.isCompletedExceptionally)
-                assertNull(service.cached(input))
+                assertNull(service.findCachedResult(input))
             } finally {
                 finish.countDown()
             }
@@ -251,7 +301,7 @@ internal class UpdateCheckServiceTest {
         val rejected = service.check(input).toCompletableFuture()
         val failure = assertThrows<ExecutionException> { rejected.get(5, TimeUnit.SECONDS) }
         assertInstanceOf(CancellationException::class.java, failure.cause)
-        assertNull(service.cached(input))
+        assertNull(service.findCachedResult(input))
     }
 
     @Test
@@ -275,7 +325,7 @@ internal class UpdateCheckServiceTest {
                 throw failure
             }
 
-            SelectionResult.Current("3.0.0")
+            SelectionResult.Current(installedVersion = "3.0.0", compatibleVersion = "3.0.0")
         }.use { service ->
             val pending =
                 service

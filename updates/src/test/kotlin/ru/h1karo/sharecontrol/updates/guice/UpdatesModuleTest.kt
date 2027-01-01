@@ -34,11 +34,16 @@ import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.UpdateSettings
 import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand
 import ru.h1karo.sharecontrol.updates.github.GitHubReleaseClient
+import ru.h1karo.sharecontrol.updates.github.GitHubTransport
 import ru.h1karo.sharecontrol.updates.release.Artifact
 import ru.h1karo.sharecontrol.updates.release.PlatformVersion
 import ru.h1karo.sharecontrol.updates.release.SelectionInput
 import ru.h1karo.sharecontrol.updates.release.SelectionResult
+import ru.h1karo.sharecontrol.updates.release.SelectionResult.Unavailable
+import java.io.IOException
+import java.net.http.HttpResponse
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -115,7 +120,7 @@ internal class UpdatesModuleTest {
                 check(finishLookup.await(5, TimeUnit.SECONDS)) {
                     "Timed out waiting for the test to release the lookup"
                 }
-                SelectionResult.Current("3.9.9")
+                SelectionResult.Current(installedVersion = "4.0.0", compatibleVersion = "3.9.9")
             }
         val environmentCalls = AtomicInteger()
         val environment =
@@ -250,7 +255,7 @@ internal class UpdatesModuleTest {
             assertEquals(1, platform.timers.size)
             configure(UpdateSettings(backgroundChecks = false))
             assertTrue(platform.timers.isEmpty())
-            assertNull(service.cached(INPUT))
+            assertNull(service.findCachedResult(INPUT))
 
             val manual = RecordingCommandContext(messages)
             command.execute(manual, listOf("check"))
@@ -369,14 +374,15 @@ internal class UpdatesModuleTest {
                 }
             }
         val logger = Logger.getAnonymousLogger()
-        val service =
-            UpdateCheckService(logger, executor, platform::enqueueDelivery) { SelectionResult.Current("4.0.0") }
+        val service = UpdateCheckService(logger, executor, platform::enqueueDelivery) { CURRENT }
         var input: SelectionInput? = null
         val injector = createInjector(UpdateEnvironment { input }, service, logger, platform = platform)
         val runtime = injector.getInstance(PluginRuntime::class.java)
         try {
             runtime.start()
             input = INPUT
+            // A join miss must leave the executor's one-shot rejection for the first scheduled check.
+            assertNull(checkNotNull(platform.join).invoke { true })
             val apply = checkNotNull(platform.configure)
             val thrown =
                 assertThrows(RejectedExecutionException::class.java) {
@@ -384,10 +390,10 @@ internal class UpdatesModuleTest {
                 }
 
             assertSame(refusal, thrown)
-            assertNull(service.cached(INPUT))
+            assertNull(service.findCachedResult(INPUT))
             platform.timers.single().invoke()
             checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
-            assertEquals(SelectionResult.Current("4.0.0"), service.cached(INPUT))
+            assertEquals(CURRENT, service.findCachedResult(INPUT))
         } finally {
             runtime.stop()
         }
@@ -448,7 +454,7 @@ internal class UpdatesModuleTest {
     @Test
     fun attachmentFailureClosesTheUpdateService() {
         val executor = Executors.newSingleThreadExecutor()
-        val service = UpdateCheckService(Logger.getAnonymousLogger(), executor) { SelectionResult.Current("4.0.0") }
+        val service = UpdateCheckService(Logger.getAnonymousLogger(), executor) { CURRENT }
         val error = IllegalStateException("environment unavailable")
         val platform = TestUpdatePlatform()
         val listenerFailure = IllegalStateException("join")
@@ -475,7 +481,7 @@ internal class UpdatesModuleTest {
         val platform = TestUpdatePlatform { queue.add(it) }
         val handler = RecordingHandler()
         val logger = testLogger(handler)
-        var selection: SelectionResult = SelectionResult.Current("4.0.0")
+        var selection: SelectionResult = CURRENT
         val service = UpdateCheckService(logger, delivery = platform::enqueueDelivery) { selection }
         val runtime =
             createInjector(UpdateEnvironment { INPUT }, service, logger, platform = platform)
@@ -484,7 +490,7 @@ internal class UpdatesModuleTest {
         try {
             runtime.start()
             val current = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
-            selection = SelectionResult.Unavailable("offline")
+            selection = Unavailable(Unavailable.Category.TRANSPORT, IOException("offline"))
             val configure = checkNotNull(platform.configure)
             configure(UpdateSettings(intervalMinutes = 1))
             val warning = checkNotNull(queue.poll(5, TimeUnit.SECONDS))
@@ -496,7 +502,7 @@ internal class UpdatesModuleTest {
             configure(UpdateSettings())
             checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
             checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run()
-            assertEquals(listOf("ShareControl update check failed: offline"), handler.records.map { it.message })
+            assertEquals(listOf("ShareControl update check failed: TRANSPORT"), handler.records.map { it.message })
         } finally {
             runtime.stop()
             logger.removeHandler(handler)
@@ -504,10 +510,53 @@ internal class UpdatesModuleTest {
     }
 
     @Test
+    fun sharedFailureLogsOneTransportCauseAndDeliversOnlyTheSafeOutcome() {
+        val handler = RecordingHandler()
+        val logger = testLogger(handler)
+        val platform = TestUpdatePlatform()
+        val entered = CountDownLatch(1)
+        val requests = AtomicInteger()
+        val response = CompletableFuture<HttpResponse<ByteArray>>()
+        val transport =
+            GitHubTransport { _, _ ->
+                requests.incrementAndGet()
+                entered.countDown()
+                response
+            }
+        val client = GitHubReleaseClient(transport::requestText)
+        val service = UpdateCheckService(logger, lookup = client::check)
+        val injector = createInjector(UpdateEnvironment { INPUT }, service, logger, platform = platform)
+        val runtime = injector.getInstance(PluginRuntime::class.java)
+        val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
+        val context = RecordingCommandContext(injector.getInstance(MessageService::class.java))
+        val failure = IOException("offline")
+        try {
+            runtime.start()
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            platform.timers.single().invoke()
+            command.execute(context, listOf("check"))
+            response.completeExceptionally(failure)
+            assertTrue(context.replyLatch.await(5, TimeUnit.SECONDS))
+            assertEquals(listOf("Could not check for ShareControl updates. Try again later."), context.replies)
+            assertSame(SelectionResult.SourceUnavailable, service.findCachedResult(INPUT))
+        } finally {
+            response.cancel(true)
+            runtime.stop()
+        }
+
+        assertEquals(1, requests.get())
+        val warning = handler.records.single()
+        assertEquals(Level.WARNING, warning.level)
+        assertEquals("ShareControl update check failed: TRANSPORT", warning.message)
+        assertSame(failure, warning.thrown.cause)
+    }
+
+    @Test
     fun manualCheckLogsTheUpdateSourceFailure() {
         val logHandler = RecordingHandler()
         val logger = testLogger(logHandler)
-        val service = UpdateCheckService(logger) { SelectionResult.Unavailable("metadata offline") }
+        val failure = IllegalStateException("metadata offline")
+        val service = UpdateCheckService(logger) { throw failure }
         val injector =
             createInjector(
                 service = service,
@@ -523,10 +572,11 @@ internal class UpdatesModuleTest {
 
             assertTrue(logHandler.logged.await(5, TimeUnit.SECONDS))
             assertEquals(
-                listOf("ShareControl update check failed: metadata offline"),
+                listOf("ShareControl update check failed: UNEXPECTED"),
                 logHandler.records.map { it.message },
             )
             assertEquals(Level.WARNING, logHandler.records.single().level)
+            assertSame(failure, logHandler.records.single().thrown)
         } finally {
             service.close()
             logger.removeHandler(logHandler)
@@ -626,6 +676,7 @@ internal class UpdatesModuleTest {
                 channel = "stable",
                 installedVersion = "4.0.0",
             )
+        val CURRENT = SelectionResult.Current(installedVersion = "4.0.0", compatibleVersion = "4.0.0")
         val COMMAND_BRANCHES_KEY: Key<Map<String, CommandBranch>> =
             Key.get(object : TypeLiteral<Map<String, CommandBranch>>() {})
     }

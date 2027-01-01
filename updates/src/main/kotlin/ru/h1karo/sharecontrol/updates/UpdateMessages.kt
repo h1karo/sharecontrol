@@ -5,7 +5,6 @@ package ru.h1karo.sharecontrol.updates
 
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
-import ru.h1karo.sharecontrol.updates.release.SelectionInput
 import ru.h1karo.sharecontrol.updates.release.SelectionResult
 
 internal object UpdateMessages {
@@ -39,24 +38,21 @@ internal object UpdateMessages {
         arguments: Map<String, String> = emptyMap(),
     ): Message = Message(domain = DOMAIN, key = key, arguments = arguments)
 
-    fun updateResultMessage(
-        input: SelectionInput,
-        result: SelectionResult,
-    ): Message =
+    fun updateResultMessage(result: SelectionResult.Completed): Message =
         when (result) {
             is SelectionResult.Update -> {
                 updateMessage(UPDATE_AVAILABLE, mapOf("version" to result.version, "file" to result.artifact.file))
             }
 
             is SelectionResult.Current -> {
-                updateMessage(CURRENT, mapOf("version" to input.installedVersion))
+                updateMessage(CURRENT, mapOf("version" to result.installedVersion))
             }
 
             SelectionResult.NoCompatibleBuild -> {
                 updateMessage(NO_COMPATIBLE_BUILD)
             }
 
-            is SelectionResult.Unavailable -> {
+            SelectionResult.SourceUnavailable -> {
                 updateMessage(SOURCE_UNAVAILABLE)
             }
         }

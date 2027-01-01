@@ -89,7 +89,7 @@ final class UpdateScenarios {
                 platform.apply(new UpdateSettings(true, 5, true));
                 throw new AssertionError("Expected schedule refusal");
             } catch (IllegalStateException failure) {
-                probe.need(failure == refusal && service.cached(input) == result && requests.get() == 1,
+                probe.need(failure == refusal && service.findCachedResult(input) == result && requests.get() == 1,
                     "refusal retains completed cache without a request");
             }
             new PaperDelivery(probe).run(notice);
@@ -342,8 +342,9 @@ final class UpdateScenarios {
                 requests.get() == 1, "overlap returns one compatible manual reply");
             probe.need(rendered.equals(List.of("Nueva 3.0.0: ShareControl-Paper26.3.jar")),
                 "pending manual reply uses reloaded translation");
-            var outcomes = List.<SelectionResult>of(new SelectionResult.Current("2.9.9"),
-                SelectionResult.NoCompatibleBuild.INSTANCE, new SelectionResult.Unavailable("fixture timeout"));
+            var outcomes = List.<SelectionResult>of(new SelectionResult.Current("2.9.9", "2.9.8"),
+                SelectionResult.NoCompatibleBuild.INSTANCE, new SelectionResult.Unavailable(
+                    SelectionResult.Unavailable.Category.TRANSPORT, new java.net.http.HttpTimeoutException("fixture timeout")));
             var keys = List.of("current", "no-compatible-build", "source-unavailable");
             var texts = List.of("Actual 2.9.9", "Sin compilación", "Sin conexión");
             for (int i = 0; i < outcomes.size(); i++) {

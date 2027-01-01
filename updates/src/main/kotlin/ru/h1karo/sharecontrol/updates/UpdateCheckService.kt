@@ -5,12 +5,15 @@ package ru.h1karo.sharecontrol.updates
 
 import ru.h1karo.sharecontrol.updates.release.SelectionInput
 import ru.h1karo.sharecontrol.updates.release.SelectionResult
+import ru.h1karo.sharecontrol.updates.release.SelectionResult.Completed
+import ru.h1karo.sharecontrol.updates.release.SelectionResult.Unavailable
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.logging.Level
 import java.util.logging.Logger
 
 /**
@@ -24,8 +27,8 @@ internal class UpdateCheckService(
     private val lookup: (SelectionInput) -> SelectionResult,
 ) : AutoCloseable {
     private val lock = Any()
-    private val inFlight = mutableMapOf<SelectionInput, CompletableFuture<SelectionResult>>()
-    private val completed = mutableMapOf<SelectionInput, SelectionResult>()
+    private val inFlight = mutableMapOf<SelectionInput, CompletableFuture<Completed>>()
+    private val completed = mutableMapOf<SelectionInput, Completed>()
 
     private var executor = executor
     private var closed = false
@@ -33,7 +36,7 @@ internal class UpdateCheckService(
     @Volatile
     private var generation = 0L
 
-    fun check(input: SelectionInput): CompletionStage<SelectionResult> {
+    fun check(input: SelectionInput): CompletionStage<Completed> {
         val result =
             synchronized(lock) {
                 if (closed) {
@@ -49,7 +52,7 @@ internal class UpdateCheckService(
     /** Check validity on the server thread, including replies queued just before a reload. */
     fun checkAndDeliver(
         input: SelectionInput,
-        reply: (SelectionResult) -> Unit,
+        reply: (Completed) -> Unit,
     ) {
         val requested = generation
         check(input).thenAccept { result -> deliver(requested) { reply(result) } }
@@ -66,14 +69,14 @@ internal class UpdateCheckService(
         }
     }
 
-    fun cached(input: SelectionInput): SelectionResult? = synchronized(lock) { completed[input] }
+    fun findCachedResult(input: SelectionInput): Completed? = synchronized(lock) { completed[input] }
 
     fun invalidate() {
         val pending = synchronized(lock) { discardResults() }
         pending.forEach { it.cancel(false) }
     }
 
-    private fun discardResults(): List<CompletableFuture<SelectionResult>> {
+    private fun discardResults(): List<CompletableFuture<Completed>> {
         generation++
         completed.clear()
         val requests = inFlight.values.toList()
@@ -101,13 +104,17 @@ internal class UpdateCheckService(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun startCheck(input: SelectionInput): CompletableFuture<SelectionResult> {
+    private fun startCheck(input: SelectionInput): CompletableFuture<Completed> {
         val worker = executor ?: newExecutor().also { executor = it }
-        val result = CompletableFuture<SelectionResult>()
+        val result = CompletableFuture<Completed>()
         inFlight[input] = result
         val requested = generation
         try {
-            worker.execute { runCheck(input, result, requested) }
+            worker.execute {
+                if (!result.isDone) {
+                    runCheck(input, result, requested)
+                }
+            }
         } catch (failure: Throwable) {
             // Submission failed under the request lock. A retry must not join an unstarted lookup.
             inFlight.remove(input, result)
@@ -120,62 +127,74 @@ internal class UpdateCheckService(
     @Suppress("TooGenericExceptionCaught")
     private fun runCheck(
         input: SelectionInput,
-        result: CompletableFuture<SelectionResult>,
+        result: CompletableFuture<Completed>,
         requested: Long,
     ) {
-        if (result.isDone) {
-            return
-        }
-
         val selection =
             try {
-                lookupResult(input)
+                lookup(input)
+            } catch (failure: InterruptedException) {
+                Thread.currentThread().interrupt()
+                abort(input, result, failure)
+                return
+            } catch (failure: CancellationException) {
+                abort(input, result, failure)
+                return
+            } catch (failure: Exception) {
+                Unavailable(Unavailable.Category.UNEXPECTED, failure)
             } catch (failure: Error) {
-                if (synchronized(lock) { inFlight.remove(input, result) }) {
-                    result.completeExceptionally(failure)
-                }
-
+                abort(input, result, failure)
                 throw failure
             }
 
-        if (publish(input, result, selection)) {
-            try {
-                if (selection is SelectionResult.Unavailable) {
-                    deliver(requested) { logger.warning("ShareControl update check failed: ${selection.reason}") }
-                }
-            } finally {
-                // Keep the request cancellable until its consumers can observe completion.
-                result.complete(selection)
-                synchronized(lock) { inFlight.remove(input, result) }
-            }
+        finish(input, result, requested, selection)
+    }
+
+    private fun abort(
+        input: SelectionInput,
+        result: CompletableFuture<Completed>,
+        failure: Throwable,
+    ) {
+        val owned = synchronized(lock) { inFlight.remove(input, result) }
+        if (owned) {
+            result.completeExceptionally(failure)
         }
     }
 
-    // Check identity and publish atomically so a replaced request cannot overwrite a newer result.
-    private fun publish(
+    private fun finish(
         input: SelectionInput,
-        result: CompletableFuture<SelectionResult>,
+        result: CompletableFuture<Completed>,
+        requested: Long,
         selection: SelectionResult,
-    ): Boolean =
-        synchronized(lock) {
-            val owned = inFlight[input] === result
-            if (owned) {
-                completed[input] = selection
+    ) {
+        val outcome =
+            when (selection) {
+                is Completed -> selection
+                is Unavailable -> SelectionResult.SourceUnavailable
             }
 
-            owned
+        // Check identity and publish atomically so a replaced request cannot overwrite a newer result.
+        synchronized(lock) {
+            if (inFlight[input] !== result) {
+                return
+            }
+
+            completed[input] = outcome
         }
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun lookupResult(input: SelectionInput): SelectionResult =
         try {
-            lookup(input)
-        } catch (failure: InterruptedException) {
-            Thread.currentThread().interrupt()
-            SelectionResult.Unavailable(failure.message ?: "Update check interrupted")
-        } catch (failure: Exception) {
-            SelectionResult.Unavailable(failure.message ?: "Update check failed")
+            if (selection is Unavailable) {
+                deliver(requested) {
+                    val message = "ShareControl update check failed: ${selection.category}"
+                    logger.log(Level.WARNING, message, selection.cause)
+                }
+            }
+        } finally {
+            // Keep the request cancellable until its consumers can observe completion.
+            result.complete(outcome)
+            synchronized(lock) { inFlight.remove(input, result) }
         }
+    }
 
     private companion object {
         fun newExecutor(): ExecutorService =

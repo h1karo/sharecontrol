@@ -53,23 +53,23 @@ internal class UpdatesLifecycle
             }
 
             val granted = checkPermission(UpdatePermissions.NOTIFY_UPDATE)
-            return if (granted) environment.selectionInput()?.let(::cachedNotice) else null
+            return if (granted) environment.findSelectionInput()?.let(::cachedNotice) else null
         }
 
         private fun cachedNotice(input: SelectionInput): Message? {
-            val result = service.cached(input) as? SelectionResult.Update ?: return null
-            return updateResultMessage(input, result).copy(cause = Message.Cause.STANDALONE_NOTICE)
+            val result = service.findCachedResult(input) as? SelectionResult.Update ?: return null
+            return updateResultMessage(result).copy(cause = Message.Cause.STANDALONE_NOTICE)
         }
 
         private fun startCheck() {
-            val input = environment.selectionInput()
+            val input = environment.findSelectionInput()
 
             if (input == null) {
                 logger.warning(renderLog(updateMessage(ENVIRONMENT_UNAVAILABLE)))
                 return
             }
 
-            service.checkAndDeliver(input) { result -> logResult(input, result) }
+            service.checkAndDeliver(input, ::logResult)
         }
 
         override fun stop() {
@@ -94,13 +94,10 @@ internal class UpdatesLifecycle
             cleanup.finish()
         }
 
-        private fun logResult(
-            input: SelectionInput,
-            result: SelectionResult,
-        ) {
+        private fun logResult(result: SelectionResult.Completed) {
             // The shared service records each source failure.
-            if (result !is SelectionResult.Unavailable) {
-                logger.info(renderLog(updateResultMessage(input, result)))
+            if (result != SelectionResult.SourceUnavailable) {
+                logger.info(renderLog(updateResultMessage(result)))
             }
         }
 

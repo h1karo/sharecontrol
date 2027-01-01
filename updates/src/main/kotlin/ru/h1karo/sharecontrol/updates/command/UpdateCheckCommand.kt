@@ -39,7 +39,7 @@ internal class UpdateCheckCommand
                 permission = PERMISSION,
                 denial = updateMessage(PERMISSION_DENIED, mapOf("permission" to PERMISSION)),
             ) {
-                handleAuthorized(context, environment.selectionInput())
+                handleAuthorized(context, environment.findSelectionInput())
             }
 
             return true
@@ -55,7 +55,7 @@ internal class UpdateCheckCommand
             }
 
             service.checkAndDeliver(input) { result ->
-                context.reply(updateResultMessage(input, result))
+                context.reply(updateResultMessage(result))
             }
         }
 

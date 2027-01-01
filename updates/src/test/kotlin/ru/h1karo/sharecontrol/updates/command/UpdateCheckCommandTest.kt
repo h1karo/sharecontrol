@@ -19,6 +19,7 @@ import ru.h1karo.sharecontrol.updates.release.PlatformVersion
 import ru.h1karo.sharecontrol.updates.release.SelectionInput
 import ru.h1karo.sharecontrol.updates.release.SelectionResult
 import ru.h1karo.sharecontrol.updates.release.TestedEnvironment
+import java.io.IOException
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.AbstractExecutorService
@@ -50,7 +51,7 @@ internal class UpdateCheckCommandTest {
         val service =
             UpdateCheckService(Logger.getAnonymousLogger(), executor) {
                 lookupCalls.incrementAndGet()
-                SelectionResult.Current("3.9.9")
+                SelectionResult.Current(installedVersion = "4.0.0", compatibleVersion = "3.9.9")
             }
 
         try {
@@ -86,7 +87,7 @@ internal class UpdateCheckCommandTest {
     }
 
     @Test
-    fun serviceCheckSubmitsWorkToTheRecordingExecutor() {
+    fun invalidationSkipsQueuedLookupAndAllowsAnotherCheck() {
         val lookupCalls = AtomicInteger()
         val executor = RecordingExecutor()
         val service =
@@ -96,9 +97,15 @@ internal class UpdateCheckCommandTest {
             }
 
         try {
-            val result = service.check(INPUT)
-
+            val obsolete = service.check(INPUT).toCompletableFuture()
             assertEquals(1, executor.submittedCount)
+            service.invalidate()
+            executor.runPending()
+            assertTrue(obsolete.isCompletedExceptionally)
+            assertEquals(0, lookupCalls.get())
+
+            val result = service.check(INPUT)
+            assertEquals(2, executor.submittedCount)
             assertEquals(0, lookupCalls.get())
             executor.runPending()
             assertEquals(SelectionResult.NoCompatibleBuild, result.toCompletableFuture().get())
@@ -111,7 +118,7 @@ internal class UpdateCheckCommandTest {
     @Test
     fun unavailableEnvironmentReturnsLocalizedReplyWithoutStartingAServiceCheck() {
         val executor = RecordingExecutor()
-        val service = UpdateCheckService(Logger.getAnonymousLogger(), executor) { SelectionResult.Current("3.9.9") }
+        val service = UpdateCheckService(Logger.getAnonymousLogger(), executor) { error("Unexpected lookup") }
 
         try {
             val command = createCommand(UpdateEnvironment { null }, service)
@@ -159,7 +166,7 @@ internal class UpdateCheckCommandTest {
     @Test
     fun reportsCurrentVersionInEnglishAndRussian() {
         assertReplies(
-            SelectionResult.Current("3.9.9"),
+            SelectionResult.Current(installedVersion = "4.0.0", compatibleVersion = "3.9.9"),
             "Installed ShareControl 4.0.0 is current for this server.",
             "Установленная версия ShareControl 4.0.0 актуальна для этого сервера.",
         )
@@ -177,7 +184,7 @@ internal class UpdateCheckCommandTest {
     @Test
     fun reportsUnavailableSourceInEnglishAndRussian() {
         assertReplies(
-            SelectionResult.Unavailable("source offline"),
+            SelectionResult.Unavailable(SelectionResult.Unavailable.Category.TRANSPORT, IOException("offline")),
             "Could not check for ShareControl updates. Try again later.",
             "Не удалось проверить обновления ShareControl. Повторите попытку позже.",
         )

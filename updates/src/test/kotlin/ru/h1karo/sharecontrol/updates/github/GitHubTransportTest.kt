@@ -3,62 +3,110 @@
 
 package ru.h1karo.sharecontrol.updates.github
 
+import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.ProtocolException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.CharacterCodingException
 import java.time.Duration
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 internal class GitHubTransportTest {
-    @Test
-    fun redirectsRetainTheOriginalAcceptHeaderAndByteLimit() {
-        val listing = URI.create("https://example.invalid/releases")
-        val manifest = URI.create("https://example.invalid/releases/assets/1")
+    @ParameterizedTest
+    @CsvSource(
+        "/releases, listing, application/vnd.github+json, 4194304",
+        "/releases/assets/1, manifest, application/octet-stream, 262144",
+    )
+    fun redirectsRetainTheOriginalAcceptHeaderAndByteLimit(
+        path: String,
+        target: String,
+        accept: String,
+        limit: Int,
+    ) {
+        val uri = URI.create("https://example.invalid$path")
         val requests = mutableListOf<HttpRequest>()
         withServer(requests) { transport ->
-            assertEquals(4 * 1024 * 1024, transport.requestText(listing).length)
-            assertEquals(256 * 1024, transport.requestText(manifest).length)
-            assertEquals(2, requests.size)
-            assertThrows(IOException::class.java) { transport.requestText(URI.create("$listing/large")) }
-            assertThrows(IOException::class.java) { transport.requestText(URI.create("$manifest/large")) }
+            assertEquals(limit, transport.requestText(uri).length)
+            assertEquals(limit, transport.requestText(URI.create("$uri/exact")).length)
+            val failure = assertThrows(IOException::class.java) { transport.requestText(URI.create("$uri/large")) }
+            assertInstanceOf(IOException::class.java, failure.cause)
             assertEquals(
-                listOf("application/vnd.github+json", "application/octet-stream"),
-                requests.filter { it.uri().path == "/download" }.map { it.headers().firstValue("Accept").get() },
+                listOf(path, "$path/exact", "/$target/exact", "$path/large", "/$target/large"),
+                requests.map { it.uri().path },
             )
-            assertTrue(requests.all { it.timeout().get() == Duration.ofSeconds(15) })
+            for (request in requests) {
+                assertEquals(accept, request.headers().firstValue("Accept").get(), request.uri().toString())
+                assertEquals(Duration.ofSeconds(15), request.timeout().get())
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "plain, unsafe redirect",
+        "credentials, unsafe redirect",
+        "missing, without a location",
+        "status, HTTP 503",
+    )
+    fun rejectsInvalidResponseBeforeAnotherRequest(
+        path: String,
+        reason: String,
+    ) {
+        val requests = mutableListOf<HttpRequest>()
+        withServer(requests) { transport ->
+            val failure =
+                assertThrows(IOException::class.java) {
+                    transport.requestText(URI.create("https://example.invalid/$path"))
+                }
+            assertTrue(failure.message.orEmpty().contains(reason))
+            assertEquals("/$path", requests.single().uri().path)
         }
     }
 
     @Test
-    fun rejectsUnsafeRedirectsAndStopsAfterFiveHops() {
+    fun stopsAfterFiveRedirects() {
         val requests = mutableListOf<HttpRequest>()
         withServer(requests) { transport ->
-            for (path in listOf("plain", "credentials", "missing", "status")) {
-                assertThrows(IllegalArgumentException::class.java) {
-                    transport.requestText(URI.create("https://example.invalid/$path"))
-                }
-            }
-
-            assertEquals(4, requests.size)
-            assertThrows(IllegalArgumentException::class.java) {
+            assertThrows(ProtocolException::class.java) {
                 transport.requestText(URI.create("https://example.invalid/loop"))
             }
             assertEquals(6, requests.count { it.uri().path == "/loop" })
+        }
+    }
+
+    @Test
+    fun rejectsMalformedUtf8() {
+        withServer(mutableListOf()) { transport ->
             assertThrows(CharacterCodingException::class.java) {
                 transport.requestText(URI.create("https://example.invalid/invalid"))
             }
+        }
+    }
+
+    @Test
+    fun failedExchangePropagatesCancellationAndInterruption() {
+        val uri = URI.create("https://example.invalid")
+        for (cause in listOf(CancellationException(), InterruptedException())) {
+            val transport = GitHubTransport { _, _ -> CompletableFuture.failedFuture(CompletionException(cause)) }
+            val failure = assertThrows(cause.javaClass) { transport.requestText(uri) }
+            assertSame(cause, failure)
         }
     }
 
@@ -117,16 +165,9 @@ internal class GitHubTransportTest {
         }
     }
 
-    private fun respond(exchange: com.sun.net.httpserver.HttpExchange) {
+    private fun respond(exchange: HttpExchange) {
         val path = exchange.requestURI.path
-        val location =
-            when (path) {
-                "/plain" -> "http://example.invalid/"
-                "/credentials" -> "https://user@example.invalid/"
-                "/loop" -> "/loop"
-                "/releases/large", "/releases/assets/1/large" -> "/download"
-                else -> null
-            }
+        val location = findRedirect(path)
         if (location != null) {
             exchange.responseHeaders.add("Location", location)
         }
@@ -136,14 +177,29 @@ internal class GitHubTransportTest {
             return
         }
 
-        val limit = if (exchange.requestHeaders.getFirst("Accept") == "application/octet-stream") 262144 else 4194304
-        val body =
-            when (path) {
-                "/invalid" -> byteArrayOf(-1)
-                "/download" -> ByteArray(limit + 1)
-                else -> ByteArray(limit)
-            }
+        val body = responseBody(path)
         exchange.sendResponseHeaders(if (path == "/status") 503 else 200, body.size.toLong())
         exchange.responseBody.write(body)
     }
+
+    private fun findRedirect(path: String): String? =
+        when (path) {
+            "/plain" -> "http://example.invalid/"
+            "/credentials" -> "https://user@example.invalid/"
+            "/loop" -> "/loop"
+            "/releases/large", "/releases/exact" -> "/listing/${path.substringAfterLast('/')}"
+            "/releases/assets/1/large", "/releases/assets/1/exact" -> "/manifest/${path.substringAfterLast('/')}"
+            else -> null
+        }
+
+    private fun responseBody(path: String): ByteArray =
+        when (path) {
+            "/invalid" -> byteArrayOf(-1)
+            "/status" -> byteArrayOf()
+            "/releases", "/listing/exact" -> ByteArray(4194304)
+            "/listing/large" -> ByteArray(4194305)
+            "/releases/assets/1", "/manifest/exact" -> ByteArray(262144)
+            "/manifest/large" -> ByteArray(262145)
+            else -> error("Unexpected request $path")
+        }
 }

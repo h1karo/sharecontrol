@@ -26,7 +26,7 @@ internal fun selectRelease(
         return if (version > installed) {
             SelectionResult.Update(release.version, artifact)
         } else {
-            SelectionResult.Current(release.version)
+            SelectionResult.Current(installedVersion = input.installedVersion, compatibleVersion = release.version)
         }
     }
 
