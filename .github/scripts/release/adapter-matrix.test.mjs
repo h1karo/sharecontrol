@@ -163,6 +163,7 @@ test('adapter-owned verification helpers select their registered adapter', () =>
         ['scripts/release/paper-server.mjs', paper],
         ['scripts/release/paper-process.mjs', paper],
         ['scripts/release/paper-tests/process.mjs', paper],
+        ['.github/scripts/release/paper-evidence.test.mjs', paper],
         ['scripts/release/check-velocity.mjs', velocity],
         ['scripts/release/check-velocity.test.mjs', velocity],
         ['scripts/release/velocity-server.mjs', velocity],
