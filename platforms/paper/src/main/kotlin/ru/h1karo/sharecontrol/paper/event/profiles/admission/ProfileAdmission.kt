@@ -29,9 +29,9 @@ internal class ProfileAdmission(
     private val logger: Logger,
     private val inventoryUses: ProfileInventoryUses,
     private val continuations: AdmissionContinuations,
+    private val requests: ModeRequests,
 ) {
     private val admission = LoginAdmission(profiles, access, messages)
-    private val requests = ModeRequests(profiles, settings, access, inventoryUses)
     private val awaitingAdmission = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
     private val deferredLoginModes = mutableListOf<Assignment>()
 
@@ -106,12 +106,6 @@ internal class ProfileAdmission(
             enforceWorld(player)
         }
     }
-
-    fun prepareModeChange(
-        player: Player,
-        mode: GameMode,
-        pluginRequest: Boolean,
-    ): ModeRequests.Decision = requests.prepareModeChange(player, mode, pluginRequest)
 
     fun reportDenial(
         player: Player,

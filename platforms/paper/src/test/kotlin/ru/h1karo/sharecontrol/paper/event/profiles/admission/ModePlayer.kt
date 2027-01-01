@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
+import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerChangedWorldEvent
@@ -17,10 +18,11 @@ import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
-import org.bukkit.persistence.PersistentDataContainer
+import org.bukkit.persistence.PersistentDataType
 import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
 import ru.h1karo.sharecontrol.paper.event.profiles.proxy
+import ru.h1karo.sharecontrol.paper.testing.TestPersistentData
 import java.lang.reflect.Proxy
 import java.util.UUID
 
@@ -52,19 +54,9 @@ internal class ModePlayer(
         private set
     var activeItem = false
     var dead = false
-    var protectedDeath = false
-    var protectedExperience = intArrayOf(INITIAL_LEVEL, 0.375f.toRawBits(), INITIAL_EXPERIENCE)
-
-    private val data by lazy {
-        proxy(PersistentDataContainer::class.java) { method, _ ->
-            when (method) {
-                "has" -> protectedDeath
-                "get" -> protectedExperience
-                "remove" -> protectedDeath = false
-                else -> error("Unexpected PDC call: $method")
-            }
-        }
-    }
+    private val data by lazy { TestPersistentData().container() }
+    val protectedDeath: Boolean
+        get() = data.has(deathKey)
 
     var onEffectRead: () -> Unit = {}
     var reportEffectsAfterRemoval = false
@@ -164,9 +156,8 @@ internal class ModePlayer(
         events.dispatch(PlayerChangedWorldEvent(player, from))
     }
 
-    fun protectExperience() {
-        protectedExperience = intArrayOf(level, progress.toRawBits(), experience)
-        protectedDeath = true
+    fun protectExperience(value: IntArray = intArrayOf(level, progress.toRawBits(), experience)) {
+        data.set(deathKey, PersistentDataType.INTEGER_ARRAY, value.copyOf())
     }
 
     fun resetOnRespawn() {
@@ -220,6 +211,8 @@ internal class ModePlayer(
         const val INITIAL_SLOT = 3
         const val INITIAL_EXPERIENCE = 91
         const val INVENTORY_SIZE = 41
+
+        val deathKey = requireNotNull(NamespacedKey.fromString("sharecontrol:profiles_protected_death"))
 
         fun emptySnapshot(): InventorySnapshot = InventorySnapshot.empty(INVENTORY_SIZE)
     }

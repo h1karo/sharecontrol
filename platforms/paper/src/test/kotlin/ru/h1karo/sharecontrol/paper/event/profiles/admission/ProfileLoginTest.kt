@@ -210,6 +210,192 @@ internal class ProfileLoginTest {
     }
 
     @Test
+    fun vetoedWorldFallbackLeavesNestedAdventurePendingUntilItsOwnTick() {
+        verifyNestedMode(GameMode.ADVENTURE)
+    }
+
+    @Test
+    fun vetoedWorldFallbackLeavesNestedSurvivalPendingUntilItsOwnTick() {
+        verifyNestedMode(GameMode.SURVIVAL)
+    }
+
+    private fun verifyNestedMode(nested: GameMode) {
+        ModeFixture(GameMode.CREATIVE, initialWorld = "restricted", joinImmediately = false).runCase { fixture ->
+            val requests = mutableListOf<GameMode>()
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.HIGH)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        requests += event.newGameMode
+                        if (requests.size == 1 && event.newGameMode == GameMode.SURVIVAL) {
+                            event.isCancelled = true
+                            event.player.gameMode = nested
+                        }
+                    }
+                },
+            )
+            fixture.actor.rejoin()
+
+            assertEquals(listOf(GameMode.SURVIVAL, nested), requests)
+            assertEquals(nested, fixture.actor.mode)
+            assertEquals(0, fixture.actor.inventoryWrites)
+            assertTrue(fixture.hasScheduledTransition())
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertTrue(fixture.state().pendingOrQuarantined)
+            val pending = checkNotNull(fixture.records.saved?.transition)
+            assertEquals(ProfileTransition.Phase.PREPARED, pending.phase)
+            assertEquals(nested.playerMode(), pending.target)
+
+            fixture.runNextTick()
+
+            assertEquals(ProfileState.admitted(nested.playerMode()), fixture.state())
+            assertEquals(1, fixture.actor.inventoryWrites)
+            assertEquals(0, fixture.actor.experience)
+            val saved = checkNotNull(fixture.records.saved)
+            assertNull(saved.transition)
+            assertEquals(pending.generation, saved.generation)
+            assertEquals(INITIAL_EXPERIENCE, saved.inactive.getValue(PlayerMode.CREATIVE).totalExperience)
+            assertEquals(listOf(nested), fixture.recoveries)
+            assertFalse(fixture.hasScheduledTransition())
+            assertTrue(fixture.actor.kicks.isEmpty())
+        }
+    }
+
+    @Test
+    fun reopenedWorldFallbackKeepsItsSurvivalExceptionAwayFromTheNestedRequest() {
+        ModeFixture(
+            GameMode.CREATIVE,
+            deniedMode = PlayerMode.SURVIVAL,
+            initialWorld = "restricted",
+            joinImmediately = false,
+        ).runCase { fixture ->
+            var outer: PlayerGameModeChangeEvent? = null
+            var nestedMode: GameMode? = null
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.HIGH)
+                    fun veto(event: PlayerGameModeChangeEvent) {
+                        if (outer == null && event.newGameMode == GameMode.SURVIVAL) {
+                            outer = event
+                            event.isCancelled = true
+                            event.player.gameMode = GameMode.SURVIVAL
+                            nestedMode = event.player.gameMode
+                        }
+                    }
+
+                    @EventHandler(priority = EventPriority.HIGHEST)
+                    fun reopen(event: PlayerGameModeChangeEvent) {
+                        if (event === outer) {
+                            event.isCancelled = false
+                        }
+                    }
+                },
+            )
+            fixture.actor.rejoin()
+
+            assertEquals(GameMode.CREATIVE, nestedMode)
+            assertEquals(GameMode.SURVIVAL, fixture.actor.mode)
+            assertEquals(ProfileState.admitted(PlayerMode.SURVIVAL), fixture.state())
+            assertEquals(1, fixture.actor.inventoryWrites)
+            assertFalse(fixture.hasScheduledTransition())
+        }
+    }
+
+    @Test
+    fun firstObservedNestedSurvivalConsumesTheExceptionEvenWhenAlreadyCancelled() {
+        checkSingleException(nestAtLowest = true, cancelAt = EventPriority.LOWEST)
+    }
+
+    @Test
+    fun firstObservedNestedSurvivalConsumesTheExceptionEvenWhenVetoedAtHigh() {
+        checkSingleException(nestAtLowest = true, cancelAt = EventPriority.HIGH)
+    }
+
+    @Test
+    fun alreadyCancelledWorldFallbackCannotLendItsExceptionToALaterMonitor() {
+        checkSingleException(nestAtLowest = false, cancelAt = EventPriority.LOWEST)
+    }
+
+    @Test
+    fun vetoedWorldFallbackCannotLendItsExceptionToALaterMonitor() {
+        checkSingleException(nestAtLowest = false, cancelAt = EventPriority.HIGH)
+    }
+
+    private fun checkSingleException(
+        nestAtLowest: Boolean,
+        cancelAt: EventPriority,
+    ) {
+        val login =
+            ModeFixture(
+                GameMode.CREATIVE,
+                deniedMode = PlayerMode.SURVIVAL,
+                initialWorld = "restricted",
+                joinImmediately = false,
+            )
+        val veto = FirstObservedVeto(nestAtLowest, cancelAt)
+        login.events.register(veto)
+        login.runCase { fixture ->
+            if (!nestAtLowest) {
+                fixture.events.register(veto.lateRetry)
+            }
+
+            fixture.actor.rejoin()
+
+            assertEquals(listOf(GameMode.SURVIVAL, GameMode.SURVIVAL), veto.requests.map { it.newGameMode })
+            assertTrue(veto.requests.all { it.isCancelled })
+            assertEquals(GameMode.CREATIVE, fixture.actor.mode)
+            assertEquals(ProfileState.admitted(PlayerMode.CREATIVE), fixture.state())
+            val saved = checkNotNull(fixture.records.saved)
+            assertEquals(PlayerMode.CREATIVE, saved.activeMode)
+            assertNull(saved.transition)
+            assertEquals(INITIAL_SLOT, fixture.actor.slot)
+            assertEquals(INITIAL_LEVEL, fixture.actor.level)
+            assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertEquals(0, fixture.actor.inventoryWrites)
+            assertFalse(fixture.hasScheduledTransition())
+            assertTrue(fixture.actor.kicks.isEmpty())
+        }
+    }
+
+    private class FirstObservedVeto(
+        private val nestAtLowest: Boolean,
+        private val cancelAt: EventPriority,
+    ) : Listener {
+        val requests = mutableListOf<PlayerGameModeChangeEvent>()
+        private var firstObserved: PlayerGameModeChangeEvent? = null
+
+        @EventHandler(priority = EventPriority.LOWEST)
+        fun beforeShareControl(event: PlayerGameModeChangeEvent) {
+            requests += event
+            if (nestAtLowest && requests.size == 1) {
+                event.player.gameMode = GameMode.SURVIVAL
+            } else if (firstObserved == null) {
+                firstObserved = event
+                if (cancelAt == EventPriority.LOWEST) {
+                    event.isCancelled = true
+                }
+            }
+        }
+
+        @EventHandler(priority = EventPriority.HIGH)
+        fun veto(event: PlayerGameModeChangeEvent) {
+            if (cancelAt == EventPriority.HIGH && event === firstObserved) {
+                event.isCancelled = true
+            }
+        }
+
+        val lateRetry =
+            object : Listener {
+                @EventHandler(priority = EventPriority.MONITOR)
+                fun retry(event: PlayerGameModeChangeEvent) {
+                    if (event === requests.first()) {
+                        event.player.gameMode = GameMode.SURVIVAL
+                    }
+                }
+            }
+    }
+
+    @Test
     fun restrictedFirstJoinKeepsTheWorldSurvivalException() {
         ModeFixture(
             GameMode.CREATIVE,
@@ -249,13 +435,16 @@ internal class ProfileLoginTest {
     }
 
     @Test
-    fun vetoedLiveFallbackStillRefusesEntryWhenJournalCleanupForcesSpectator() {
-        ModeFixture(GameMode.CREATIVE, deniedMode = PlayerMode.CREATIVE, joinImmediately = false).runCase { fixture ->
+    fun vetoedSpectatorFallbackStillRefusesEntryWhenJournalCleanupForcesSpectator() {
+        val denied = mutableSetOf(PlayerMode.CREATIVE, PlayerMode.SURVIVAL, PlayerMode.ADVENTURE)
+        ModeFixture(GameMode.CREATIVE, denied = denied, joinImmediately = false).runCase { fixture ->
+            val requests = mutableListOf<GameMode>()
             fixture.events.register(
                 object : Listener {
                     @EventHandler(priority = EventPriority.MONITOR)
                     fun veto(event: PlayerGameModeChangeEvent) {
-                        if (event.newGameMode == GameMode.SURVIVAL) {
+                        requests += event.newGameMode
+                        if (requests.size == 1) {
                             event.isCancelled = true
                             fixture.records.failWrites = true
                         }
@@ -264,6 +453,7 @@ internal class ProfileLoginTest {
             )
             fixture.actor.rejoin()
 
+            assertEquals(listOf(GameMode.SPECTATOR, GameMode.SPECTATOR), requests)
             assertEquals(GameMode.SPECTATOR, fixture.actor.mode)
             assertTrue(fixture.records.quarantined)
             val journal = checkNotNull(fixture.records.saved?.transition)

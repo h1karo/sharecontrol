@@ -31,6 +31,14 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
     private JavaPlugin share;
     private boolean cancelledKick, changedDuringAdmission;
     private World admissionWorld;
+    private final GameMode nestedMode = switch (phase) {
+        case "nested" -> GameMode.ADVENTURE;
+        case "same", "once" -> GameMode.SURVIVAL;
+        default -> null;
+    };
+    private final List<GameMode> nestedRequests = new ArrayList<>();
+    private ProfileTransition nestedTransition;
+    private PlayerGameModeChangeEvent vetoedFallback;
 
     public void onEnable() {
         share = (JavaPlugin) Bukkit.getPluginManager().getPlugin("ShareControl");
@@ -53,7 +61,7 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         Player p = event.getPlayer();
         check(p.getName().equals("PlanEight"), "expected player");
         if (phase.equals("first") || phase.equals("dual") || phase.equals("none") ||
-            phase.equals("worldonly") || phase.equals("cancelkick") || phase.equals("spectator")) {
+            phase.equals("worldonly") || nestedMode != null || phase.equals("cancelkick") || phase.equals("spectator")) {
             check(!p.hasPlayedBefore() && p.getGameMode() == GameMode.CREATIVE, "fresh Creative");
             p.getInventory().setItem(2, ItemStack.of(Material.DIAMOND, 7));
             p.getInventory().setHeldItemSlot(2);
@@ -66,8 +74,10 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
             if (phase.equals("first")) {
                 p.addAttachment(this, "sharecontrol.mode.creative", false);
             } else {
-                p.addAttachment(this, "sharecontrol.mode.survival", false);
-                if (!phase.equals("worldonly")) p.addAttachment(this, "sharecontrol.mode.creative", false);
+                if (!phase.equals("same")) p.addAttachment(this, "sharecontrol.mode.survival", false);
+                if (!phase.equals("worldonly") && nestedMode == null) {
+                    p.addAttachment(this, "sharecontrol.mode.creative", false);
+                }
                 if (phase.equals("spectator")) p.addAttachment(this, "sharecontrol.mode.adventure", false);
                 if (phase.equals("none") || phase.equals("cancelkick")) {
                     p.addAttachment(this, "sharecontrol.mode.adventure", false);
@@ -78,6 +88,51 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
         if (phase.equals("source") || phase.equals("target")) p.addAttachment(this, "sharecontrol.mode.creative", true);
         if (phase.equals("rejoin")) p.addAttachment(this, "sharecontrol.mode.creative", true);
         if (!phase.equals("none")) later(5, () -> verify(p));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void replaceWorldFallback(PlayerGameModeChangeEvent event) {
+        if (nestedMode == null || !event.getPlayer().isOnline()) return;
+        nestedRequests.add(event.getNewGameMode());
+        if (nestedRequests.size() != 1 || event.getNewGameMode() != GameMode.SURVIVAL) return;
+
+        Player p = event.getPlayer();
+        check(!event.isCancelled() && p.getGameMode() == GameMode.CREATIVE &&
+            p.hasPermission("sharecontrol.mode.creative") &&
+            p.hasPermission("sharecontrol.mode.survival") == phase.equals("same") &&
+            p.hasPermission("sharecontrol.mode.adventure"), "world-only Survival before HIGHEST");
+        event.setCancelled(true);
+        if (phase.equals("once")) {
+            vetoedFallback = event;
+        } else {
+            p.setGameMode(nestedMode);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void retryVetoedSurvival(PlayerGameModeChangeEvent event) {
+        if (event != vetoedFallback) return;
+        check(event.isCancelled(), "outer Survival veto still in force at MONITOR");
+        event.getPlayer().setGameMode(GameMode.SURVIVAL);
+    }
+
+    // Registered after ShareControl's join listener, before the next scheduler tick.
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void observeNestedLogin(PlayerJoinEvent event) {
+        if (nestedMode == null || phase.equals("once")) return;
+        Player p = event.getPlayer();
+        check(nestedRequests.equals(List.of(GameMode.SURVIVAL, nestedMode)) &&
+            p.getGameMode() == nestedMode, "nested " + nestedMode + " committed during veto");
+        original(p);
+        var transition = record(p).getTransition();
+        check(transition != null && transition.getPhase() == ProfileTransition.Phase.PREPARED &&
+            transition.getSource() == PlayerMode.CREATIVE && transition.getTarget() == PlayerMode.valueOf(nestedMode.name()),
+            nestedMode + " still pending after login dispatch");
+        check(Arrays.stream(EnchantItemEvent.getHandlerList().getRegisteredListeners())
+            .anyMatch(r -> r.getPlugin() == share && r.getListener() instanceof ProfileItemGuard &&
+                r.getPriority() == EventPriority.MONITOR), "profile enchant guard registered at MONITOR");
+        checkEnchant(p, true, Bukkit.getPluginManager()::callEvent, "pending " + nestedMode);
+        nestedTransition = transition;
     }
 
     // ShareControl has prepared the login transition at HIGHEST. Paper has not
@@ -160,6 +215,30 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
             case "spectator" -> {
                 check(p.getGameMode() == GameMode.SPECTATOR, "Spectator follows denied Adventure");
                 empty(p);
+                finish(p);
+            }
+            case "nested", "same" -> {
+                var saved = record(p);
+                check(nestedTransition != null && saved.getTransition() == null &&
+                    saved.getGeneration() == nestedTransition.getGeneration() &&
+                    saved.getActiveMode() == nestedTransition.getTarget() && p.getGameMode() == nestedMode,
+                    "nested " + nestedMode + " settled after tick");
+                check(saved.getInactive().get(PlayerMode.CREATIVE).equals(nestedTransition.getSourceSnapshot()),
+                    "Creative snapshot preserved");
+                empty(p);
+                checkEnchant(p, false, Bukkit.getPluginManager()::callEvent, "ready " + nestedMode);
+                finish(p);
+            }
+            case "once" -> {
+                check(nestedRequests.equals(List.of(GameMode.SURVIVAL, GameMode.SURVIVAL)) &&
+                    p.getGameMode() == GameMode.CREATIVE, "late Survival retry requires personal permission");
+                var saved = record(p);
+                check(saved.getActiveMode() == PlayerMode.CREATIVE && saved.getTransition() == null &&
+                    !saved.getInactive().containsKey(PlayerMode.CREATIVE), "Creative profile retained without journal");
+                original(p);
+                checkEnchant(p, true, Bukkit.getPluginManager()::callEvent, "world-restricted Creative");
+                deniedBreak(p);
+                original(p);
                 finish(p);
             }
             case "worldonly" -> {

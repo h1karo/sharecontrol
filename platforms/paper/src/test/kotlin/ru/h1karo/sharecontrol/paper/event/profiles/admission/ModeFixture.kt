@@ -55,8 +55,12 @@ internal class ModeFixture(
     }
 
     private val settings by lazy { createSettings() }
-    private val admission by lazy { createAdmission(settings) }
-    private val modes by lazy { ProfileModeListener(admission, settings) }
+    private val access by lazy { createAccess() }
+    private val requests by lazy { ModeRequests(profiles, settings, access, inventoryUses) }
+    private val admission by lazy {
+        ProfileAdmission(profiles, settings, access, modeMessages(), logger, inventoryUses, continuations, requests)
+    }
+    private val modes by lazy { ProfileModeListener(admission, settings, requests) }
 
     fun runCase(scenario: (ModeFixture) -> Unit) {
         events.use {
@@ -105,15 +109,12 @@ internal class ModeFixture(
                 )
         }
 
-    private fun createAdmission(settings: PluginSettings): ProfileAdmission {
+    private fun createAccess(): PaperAccess {
         val permissions = PlayerMode.entries.map(ProfilePermissions::forMode).associateBy { it.node }
-        val access =
-            PaperAccess(
-                PermissionProvider { _, node -> denied.none { ProfilePermissions.forMode(it).node == node } },
-                permissions::get,
-            )
-
-        return ProfileAdmission(profiles, settings, access, modeMessages(), logger, inventoryUses, continuations)
+        return PaperAccess(
+            PermissionProvider { _, node -> denied.none { ProfilePermissions.forMode(it).node == node } },
+            permissions::get,
+        )
     }
 
     fun runNextTick() {
