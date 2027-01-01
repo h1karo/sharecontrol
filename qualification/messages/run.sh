@@ -30,7 +30,8 @@ EOF
 classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar:$(paper_libraries /paper-dist)"
 javac -encoding UTF-8 -proc:none -classpath "$classpath" -d "$work/classes" \
     "$here/MessagesProbe.java" "$here/MessageFixture.java" "$here/CatalogUpgrade.java" "$here/PaperDelivery.java" \
-    "$here/UpdateScenarios.java" "$here/ControlledUpdatePlatform.java"
+    "$here/UpdateScenarios.java" "$here/ControlledUpdatePlatform.java" "$here/CachedUpdateNotices.java" \
+    "$here/ScheduleRecovery.java" "$here/UpdateCommandReplies.java"
 cp "$here/plugin.yml" "$work/classes/plugin.yml"
 jar --create --file "$server/plugins/QualificationMessages.jar" -C "$work/classes" .
 cd "$server"
