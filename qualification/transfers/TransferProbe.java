@@ -40,9 +40,12 @@ public final class TransferProbe extends JavaPlugin implements Listener {
         TransferScenario.later(this, 5, () -> {
             TransferScenario.check(phase, builder.getGameMode() == GameMode.CREATIVE, "builder Creative");
             TransferScenario scenario = switch (phase) {
+                case "direct" -> new DirectItemUse(this, builder, observer, world, location, phase);
+                case "pickup" -> new PendingPickup(this, builder, observer, world, location, phase);
                 case "machines" -> new MachineProduction(this, builder, observer, world, location, phase);
                 case "menus" -> new MenuAuthorization(this, builder, observer, world, location, phase);
-                case "nestedclose", "nestedfail", "nestedcancel", "nested" ->
+                case "nestedclose", "nestedfail", "nestedcancel", "nested",
+                     "death", "keepdeath", "keepcancel", "keepnested" ->
                     new MenuLifecycle(this, builder, observer, world, location, phase);
                 default -> throw new AssertionError(phase);
             };

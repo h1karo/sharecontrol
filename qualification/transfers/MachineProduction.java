@@ -54,10 +54,6 @@ final class MachineProduction extends TransferScenario {
     }
 
     @Override void start() {
-        new DirectItemUse(this).start(this::startMachines);
-    }
-
-    private void startMachines() {
         // Negative Creative default, positive Survival explicit false, Creative explicit grant.
         for (int x : List.of(-5, -2, 1, 25, 19, 22, 7, 10)) {
             prepareLane(x);

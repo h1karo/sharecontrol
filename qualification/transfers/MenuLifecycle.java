@@ -5,7 +5,9 @@ package qualification;
 import org.bukkit.*;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
+import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.inventory.*;
 import org.bukkit.inventory.*;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -19,7 +21,10 @@ final class MenuLifecycle extends TransferScenario {
     }
 
     private InventoryView work;
-    private boolean armed, callback;
+    private boolean armed, callback, closing, closedDuringPrepare;
+    private boolean keep, cancel, nested;
+    private PlayerDeathEvent death;
+    private int respawns, drops, orbs;
 
     private void fill() {
         builder.getInventory().clear();
@@ -38,20 +43,35 @@ final class MenuLifecycle extends TransferScenario {
     }
 
     private void noDelivery() {
-        for (var material : List.of(Material.DIAMOND, Material.APPLE, Material.BRICK, Material.LAPIS_LAZULI)) {
-            check(!observer.getInventory().contains(material), "observer unchanged");
-            check(world.getEntitiesByClass(Item.class).stream().noneMatch(i -> i.getItemStack().getType() == material),
-                "no world item");
-        }
+        check(observer.getGameMode() == GameMode.SURVIVAL && observer.getInventory().isEmpty()
+            && observer.getItemOnCursor().isEmpty() && observer.calculateTotalExperiencePoints() == 0,
+            "Survival observer unchanged");
+        check(drops == 0 && orbs == 0 && world.getEntitiesByClass(Item.class).isEmpty()
+            && world.getEntitiesByClass(ExperienceOrb.class).isEmpty(), "no item or XP release");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void spawn(EntitySpawnEvent event) {
+        if (event.getLocation().getWorld() != world) return;
+        if (event.getEntity() instanceof Item) drops++;
+        if (event.getEntity() instanceof ExperienceOrb) orbs++;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void respawn(PlayerRespawnEvent event) {
+        if (event.getPlayer() == builder) respawns++;
     }
 
     @Override void start() {
         fill();
         builder.addAttachment(plugin, "sharecontrol.creative.drop", !phase.equals("nestedclose"));
-        if (!world.setGameRule(GameRules.KEEP_INVENTORY, false)
-            || !Boolean.FALSE.equals(world.getGameRuleValue(GameRules.KEEP_INVENTORY))) {
-            throw new IllegalStateException("Could not disable inventory retention");
-        }
+        keep = phase.startsWith("keep");
+        cancel = phase.equals("nestedcancel") || phase.equals("keepcancel");
+        nested = phase.equals("nested") || phase.equals("keepnested");
+        check(world.setGameRule(GameRules.KEEP_INVENTORY, keep)
+            && Boolean.valueOf(keep).equals(world.getGameRuleValue(GameRules.KEEP_INVENTORY)), "inventory rule");
+        builder.setLevel(12);
+        noDelivery();
 
         work = MenuType.CRAFTING.builder().location(location).checkReachable(false).build(builder);
         work.open();
@@ -59,43 +79,98 @@ final class MenuLifecycle extends TransferScenario {
         work.getTopInventory().setItem(1, ItemStack.of(Material.LAPIS_LAZULI, 11));
         work.getTopInventory().setItem(2, ItemStack.of(Material.LAPIS_LAZULI, 5));
         builder.setItemOnCursor(ItemStack.of(Material.APPLE, 3));
-        if (phase.equals("nestedcancel")) {
-            builder.setHealth(0);
-            later(5, this::checkCancellation);
-            return;
-        }
-
-        armed = true;
+        checkInputs();
+        armed = nested || phase.equals("nestedclose") || phase.equals("nestedfail");
         if (phase.equals("nestedclose")) builder.closeInventory();
         else builder.setHealth(0);
-        later(5, this::checkNestedResult);
+        later(5, this::checkResult);
     }
 
-    private void checkCancellation() {
-        check(!callback && !builder.isDead() && queued().length == 0, "cancelled death untouched");
-        check(work.getTopInventory().contains(Material.LAPIS_LAZULI, 16) &&
-            builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3)) &&
-            total(Material.DIAMOND) == 2304, "cancelled balances");
-        noDelivery();
-        finish();
+    private void checkInputs() {
+        check(builder.getOpenInventory() == work && work.getTopInventory().getItem(1).equals(ItemStack.of(Material.LAPIS_LAZULI, 11))
+            && work.getTopInventory().getItem(2).equals(ItemStack.of(Material.LAPIS_LAZULI, 5))
+            && builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3))
+            && builder.getLevel() == 12, "intact inputs and experience");
+        checkBalance("open", 2304, false, false);
     }
 
-    private void checkNestedResult() {
-        check(callback, "nested callback");
+    private void checkResult() {
+        plugin.getLogger().info("TRANSFER DEATH " + phase + " keep=" + keep + " callback=" + callback
+            + " nestedClose=" + closedDuringPrepare + " dead=" + builder.isDead() + " cancelled=" + (death == null ? "none" : death.isCancelled())
+            + " drops=" + drops + " orbs=" + orbs + " observerXP=" + observer.calculateTotalExperiencePoints());
         if (phase.equals("nestedclose") || phase.equals("nestedfail")) {
+            check(callback, "nested callback");
             checkInterference();
             return;
         }
 
-        check(builder.isDead() && queued().length == 0, "accepted death");
+        check(death != null && death.getKeepInventory() == keep && death.isCancelled() == cancel
+            && callback == nested && closedDuringPrepare == nested && respawns == 0, "death outcome");
         noDelivery();
-        builder.spigot().respawn();
-        later(6, () -> {
-            check(!builder.isDead() && total(Material.DIAMOND) == 0 && total(Material.APPLE) == 0 &&
-                total(Material.LAPIS_LAZULI) == 0, "no-keep clears once");
-            noDelivery();
+        if (cancel) {
+            check(!builder.isDead(), "cancelled death");
+            checkInputs();
             finish();
+            return;
+        }
+
+        check(builder.isDead() && death.getDroppedExp() == 0 && death.getDrops().isEmpty(), "accepted death");
+        check(work.getTopInventory().isEmpty() && builder.getItemOnCursor().isEmpty(), "menu drained");
+        checkBalance("dead", keep ? 2304 : 0, keep, false);
+        builder.spigot().respawn();
+        later(6, this::afterRespawn);
+    }
+
+    private void afterRespawn() {
+        check(respawns == 1 && !builder.isDead() && builder.getGameMode() == GameMode.CREATIVE, "Creative respawn");
+        checkBalance("respawn", keep ? 2304 : 0, keep, false);
+        if (keep) {
+            for (int i = 0; i < 3; i++) builder.getInventory().setItem(i, null);
+        }
+        later(7, this::checkRecovery);
+    }
+
+    private void checkRecovery() {
+        checkBalance("settled", keep ? 2112 : 0, false, keep);
+        // A real slot change gives any remaining queue another chance to pay out.
+        var previous = builder.getInventory().getItem(8);
+        builder.getInventory().setItem(8, ItemStack.of(Material.STONE));
+        later(2, () -> {
+            check(ItemStack.of(Material.STONE).equals(builder.getInventory().getItem(8)), "control slot");
+            builder.getInventory().setItem(8, previous);
+            later(7, () -> {
+                checkBalance("rechecked", keep ? 2112 : 0, false, keep);
+                finish();
+            });
         });
+    }
+
+    private void checkBalance(String stage, int diamonds, boolean pending, boolean returned) {
+        var queue = queued();
+        var live = new EnumMap<Material, Integer>(Material.class);
+        for (var item : builder.getInventory().getContents()) {
+            if (item != null && !item.isEmpty()) live.merge(item.getType(), item.getAmount(), Integer::sum);
+        }
+        var keys = builder.getPersistentDataContainer().getKeys().stream()
+            .filter(key -> key.toString().startsWith("sharecontrol:profiles_death_items_")).toList();
+        plugin.getLogger().info("TRANSFER BALANCE " + stage + " live=" + live + " queue=" + Arrays.toString(queue)
+            + " keys=" + keys + " level=" + builder.getLevel() + " respawns=" + respawns
+            + " drops=" + drops + " orbs=" + orbs + " observerEmpty=" + observer.getInventory().isEmpty());
+        var expected = new EnumMap<Material, Integer>(Material.class);
+        if (diamonds > 0) expected.put(Material.DIAMOND, diamonds);
+        if (returned) {
+            expected.put(Material.APPLE, 3);
+            expected.put(Material.LAPIS_LAZULI, 16);
+        }
+        check(live.equals(expected), stage + " inventory");
+        check(pending ? keys.size() == 1 && queue.length == 3 && Arrays.asList(queue).containsAll(List.of(
+            ItemStack.of(Material.APPLE, 3), ItemStack.of(Material.LAPIS_LAZULI, 11), ItemStack.of(Material.LAPIS_LAZULI, 5)))
+            : keys.isEmpty(), stage + " recovery entries");
+        if (death != null && !cancel) {
+            check(builder.getItemOnCursor().isEmpty() && builder.getOpenInventory().getTopInventory().isEmpty(),
+                stage + " no temporary copies");
+        }
+        noDelivery();
     }
 
     private void checkInterference() {
@@ -108,11 +183,18 @@ final class MenuLifecycle extends TransferScenario {
         check(archived.length == 1 && archived[0].equals(ItemStack.of(Material.LAPIS_LAZULI, 11)),
             "failed input preserved exactly");
         if (phase.equals("nestedfail")) {
-            check(work.getTopInventory().getItem(2).equals(ItemStack.of(Material.LAPIS_LAZULI, 5)) &&
-                work.getTopInventory().contains(Material.BRICK, 2) &&
-                builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3)), "other inputs unchanged");
-            check(total(Material.APPLE) == 0 && total(Material.LAPIS_LAZULI) == 0 &&
-                total(Material.DIAMOND) == 2304, "no added copies");
+            var grid = Arrays.stream(work.getTopInventory().getContents())
+                .filter(item -> item != null && !item.isEmpty()).toList();
+            plugin.getLogger().info("TRANSFER FAILED CLEAR grid=" + grid + " cursor=" + builder.getItemOnCursor()
+                + " archive=" + Arrays.toString(archived) + " queue=" + Arrays.toString(queued())
+                + " liveBricks=" + total(Material.BRICK));
+            check(death != null && death.isCancelled() && respawns == 0, "failed clear cancelled death");
+            check(builder.getOpenInventory() == work && grid.size() == 2
+                && ItemStack.of(Material.BRICK, 2).equals(work.getTopInventory().getItem(1))
+                && ItemStack.of(Material.LAPIS_LAZULI, 5).equals(work.getTopInventory().getItem(2))
+                && builder.getItemOnCursor().equals(ItemStack.of(Material.APPLE, 3)), "other inputs unchanged");
+            check(total(Material.APPLE) == 0 && total(Material.LAPIS_LAZULI) == 0 && total(Material.BRICK) == 0
+                && total(Material.DIAMOND) == 2304 && queued().length == 0, "no added copies");
             noDelivery();
             finish();
             return;
@@ -127,7 +209,14 @@ final class MenuLifecycle extends TransferScenario {
     }
 
     private void checkSurvival(PersistentDataContainer data, NamespacedKey key, byte[] originalArchive) {
-        check(builder.getGameMode() == GameMode.SURVIVAL && queued().length == 3, "Survival cannot claim");
+        var queue = Arrays.asList(queued());
+        boolean preserved = Arrays.equals(data.get(key, PersistentDataType.BYTE_ARRAY), originalArchive);
+        plugin.getLogger().info("TRANSFER SURVIVAL empty=" + builder.getInventory().isEmpty()
+            + " cursor=" + builder.getItemOnCursor() + " queue=" + queue + " archiveUnchanged=" + preserved);
+        check(builder.getGameMode() == GameMode.SURVIVAL && builder.getInventory().isEmpty()
+            && builder.getItemOnCursor().isEmpty(), "Survival cannot claim");
+        check(preserved && queue.size() == 3 && queue.containsAll(List.of(ItemStack.of(Material.APPLE, 3),
+            ItemStack.of(Material.LAPIS_LAZULI, 5), ItemStack.of(Material.BRICK, 2))), "Creative inputs preserved");
         noDelivery();
         builder.setGameMode(GameMode.CREATIVE);
         later(5, () -> freeSlots(data, key, originalArchive));
@@ -156,12 +245,21 @@ final class MenuLifecycle extends TransferScenario {
         if (phase.equals("nestedfail") || phase.equals("nestedclose")) {
             event.getView().getTopInventory().setItem(1, ItemStack.of(Material.BRICK, 2));
         } else {
+            closing = true;
             builder.closeInventory();
+            closing = false;
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void close(InventoryCloseEvent event) {
+        if (closing && event.getView() == work) closedDuringPrepare = true;
     }
 
     @EventHandler(priority = EventPriority.HIGH)
     public void death(PlayerDeathEvent event) {
-        if (phase.equals("nestedcancel") && event.getEntity() == builder) event.setCancelled(true);
+        if (event.getEntity() != builder) return;
+        death = event;
+        if (cancel) event.setCancelled(true);
     }
 }

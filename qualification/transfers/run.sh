@@ -1,5 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
+phases=(menus direct pickup machines nestedclose nestedcancel nested nestedfail death keepdeath keepcancel keepnested)
+if (( $# > 1 )); then
+    echo "Usage: $0 [phase]" >&2
+    exit 2
+fi
+if (( $# == 1 )); then
+    selected=()
+    for phase in "${phases[@]}"; do
+        if [[ "$phase" == "$1" ]]; then selected+=("$phase"); fi
+    done
+    if (( ${#selected[@]} != 1 )); then
+        printf 'Unknown transfer phase: %s\n' "$1" >&2
+        exit 2
+    fi
+    phases=("${selected[@]}")
+fi
+
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p /work/transfers
 cd /work/transfers
@@ -11,7 +28,8 @@ mkdir classes server
 prepare_server server
 classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar:$(paper_libraries /paper-dist)"
 javac -proc:none -cp "$classpath" -d classes "$src/TransferProbe.java" \
-    "$src/TransferScenario.java" "$src/MachineProduction.java" "$src/DirectItemUse.java" "$src/MenuLifecycle.java" "$src/MenuAuthorization.java"
+    "$src/TransferScenario.java" "$src/MachineProduction.java" "$src/DirectItemUse.java" "$src/PendingPickup.java" \
+    "$src/MenuLifecycle.java" "$src/MenuAuthorization.java"
 printf 'name: TransferProbe\nversion: 1.0\nmain: qualification.TransferProbe\napi-version: "26.3"\ndepend: [ShareControl]\n' > classes/plugin.yml
 jar cf server/plugins/probe.jar -C classes .
 printf '[{"name":"PlanEight","uuid":"d105274c-29f4-344a-9970-45ef2f328e26"},{"name":"ObserverNine","uuid":"478d58a7-9b92-3480-b3f8-07834513fc06"}]\n' > server/whitelist.json
@@ -35,7 +53,7 @@ pause-when-empty-seconds=-1
 difficulty=peaceful
 EOF
 cd server
-for phase in menus machines nestedclose nestedcancel nested nestedfail; do
+for phase in "${phases[@]}"; do
     sed -i '/^level-name=/d' server.properties
     printf 'level-name=transfer-%s\n' "$phase" >> server.properties
     cmp plugins/ShareControl.jar "$CANDIDATE"
