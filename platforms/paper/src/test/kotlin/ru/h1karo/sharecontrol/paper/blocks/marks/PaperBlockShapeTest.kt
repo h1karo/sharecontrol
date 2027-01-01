@@ -9,7 +9,7 @@ import org.bukkit.block.data.type.Piston
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.lang.reflect.Proxy
+import ru.h1karo.sharecontrol.paper.testing.proxy
 
 internal class PaperBlockShapeTest {
     @Test
@@ -30,8 +30,8 @@ internal class PaperBlockShapeTest {
         property: String,
         value: Any,
     ): BlockData =
-        Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
-            check(method.name == property) { "Unexpected block data call ${method.name}" }
+        proxy(type) { method ->
+            check(method == property) { "Unexpected block data call $method" }
             value
-        } as BlockData
+        }
 }

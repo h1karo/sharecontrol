@@ -5,13 +5,9 @@ package ru.h1karo.sharecontrol.paper.command
 
 import org.bukkit.command.CommandSender
 import ru.h1karo.sharecontrol.command.CommandContext
-import java.lang.reflect.Proxy
+import ru.h1karo.sharecontrol.paper.testing.proxy
 
 internal fun CommandContext.invocation(): PaperBranch.Invocation {
-    val type = CommandSender::class.java
-    val sender =
-        Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
-            error("Unexpected sender access: ${method.name}")
-        }
-    return PaperBranch.Invocation(this, type.cast(sender))
+    val sender = proxy(CommandSender::class.java) { error("Unexpected sender access: $it") }
+    return PaperBranch.Invocation(this, sender)
 }
