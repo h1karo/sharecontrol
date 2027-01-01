@@ -7,6 +7,7 @@ import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchRejection
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteException
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
@@ -26,8 +27,10 @@ internal class SettleBlockMovement(
     /**
      * PENDING leaves an ambiguous world or unreadable snapshot for a later tick.
      * Cancellation and replay of an applied batch both settle without writing.
+     * @throws BlockMarkBatchWriteException if storage cannot confirm the transfer. Keep the intent.
      * @throws WriteRejected if a required conditional mark transfer was refused.
      */
+    @Throws(WriteRejected::class, BlockMarkBatchWriteException::class)
     fun reconcile(
         intent: MovementIntent,
         live: Map<BlockPosition, String>,

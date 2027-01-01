@@ -4,7 +4,6 @@
 import qualification.BlockMarkFixture;
 import com.google.inject.Injector;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,8 +43,7 @@ final class BlockStorageProbe {
         byte[] damaged = {0, 3, 5};
         require(!data.has(key) && left.isEmpty() && right.isEmpty(), "unused probe positions");
         exerciseMarks(first, left, right);
-        batchFailure(plugin, reference, false);
-        batchFailure(plugin, reference, true);
+        new BatchStorageProbe(plugin).run(left);
         exerciseJournal(plugin, left);
         failedConfirmation(plugin, left, false);
         failedConfirmation(plugin, left, true);
@@ -60,45 +58,6 @@ final class BlockStorageProbe {
         }
 
         plugin.getLogger().info("BLOCK PASS Guice mark ports, tickets, failed attach, failed stop and re-enable");
-    }
-
-    private static void batchFailure(JavaPlugin fixture, Block target, boolean repeated) {
-        var data = target.getChunk().getPersistentDataContainer().getAdapterContext().newPersistentDataContainer();
-        var key = new org.bukkit.NamespacedKey(fixture, "rollback");
-        byte[] original = {3, 5, 8};
-        data.set(key, PersistentDataType.BYTE_ARRAY, original);
-        var primary = new IllegalStateException("write");
-        var recovery = repeated ? primary : new IllegalArgumentException("recovery");
-        var type = org.bukkit.persistence.PersistentDataContainer.class;
-        int[] attempts = {0};
-        var wrapper = (org.bukkit.persistence.PersistentDataContainer) java.lang.reflect.Proxy.newProxyInstance(
-            type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
-                var result = method.invoke(data, args);
-                if (method.getName().equals("readFromBytes")) {
-                    if (attempts[0]++ % 2 == 0) {
-                        require(!data.has(key), "batch mutation took effect before failure");
-                        throw primary;
-                    }
-                    if (attempts[0] == 2) throw recovery;
-                }
-                return result;
-            });
-        for (int attempt = 1; attempt <= 2; attempt++) {
-            try {
-                ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkBlockMarkBatchWriteKt.writeChunkMarkBatch(
-                    wrapper, Collections.singletonMap(key, null));
-                throw new AssertionError("batch did not propagate failure");
-            } catch (BlockMarkUnavailableException failure) {
-                require(attempts[0] == 2 * attempt && failure.getCause() == primary, "retained primary cause");
-                var suppressed = failure.getSuppressed();
-                require(attempt == 1 ? suppressed.length == 1 && suppressed[0] == recovery : suppressed.length == 0,
-                    "recovery evidence belongs to this attempt");
-                require(primary.getSuppressed().length == 0, "provider exception remained reusable");
-                require(Arrays.equals(original, data.get(key, PersistentDataType.BYTE_ARRAY)),
-                    "batch restored original bytes");
-            }
-        }
-        fixture.getLogger().info("BLOCK PASS batch rollback after mutation repeatedCause=" + repeated);
     }
 
     private static void exerciseMarks(Injector injector, Block left, Block right) throws Exception {

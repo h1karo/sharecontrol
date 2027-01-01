@@ -4,7 +4,9 @@
 package ru.h1karo.sharecontrol.core.blocks.marks.batch
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import ru.h1karo.sharecontrol.core.blocks.BlockPosition
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockAttribution
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
@@ -44,7 +46,23 @@ internal class CommitBlockMarkBatchTest {
         assertEquals(listOf(changes), batches.writes)
     }
 
+    @Test
+    fun eligibleCommitPropagatesTheUnconfirmedWriteAndItsRecoveryEvidence() {
+        val batches = RecordingBlockMarkBatches()
+        val commit = CommitBlockMarkBatch(batches)
+        val snapshot = BlockMarkBatchSnapshot(mapOf(position to null), canWrite = true)
+        val changes = mapOf(position to BlockMarkBatchChange("stone", BlockMark("stone", attribution)))
+        val cause = IllegalStateException("write")
+        val failure = BlockMarkBatchWriteException(BlockMarkBatchWriteException.Guarantee.UNCONFIRMED, cause)
+        failure.addSuppressed(IllegalStateException("rollback"))
+        batches.failure = failure
+
+        assertSame(failure, assertThrows<BlockMarkBatchWriteException> { commit(snapshot, changes, stoneOnlyRules) })
+        assertEquals(listOf(changes), batches.writes)
+    }
+
     private class RecordingBlockMarkBatches : BlockMarkBatches {
+        var failure: BlockMarkBatchWriteException? = null
         val writes = mutableListOf<Map<BlockPosition, BlockMarkBatchChange>>()
 
         override fun readBatch(positions: List<BlockPosition>) = error("Unexpected batch read")
@@ -54,6 +72,7 @@ internal class CommitBlockMarkBatchTest {
             changes: Map<BlockPosition, BlockMarkBatchChange>,
         ): BlockMarkBatchWriteResult {
             writes += changes
+            failure?.let { throw it }
             return BlockMarkBatchWriteResult.Applied
         }
     }

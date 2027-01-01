@@ -29,28 +29,47 @@ internal class BedBlockMining(
         private val structure: BedStructure,
         targets: List<BlockStateRestore>,
     ) {
+        private val publication = BedCleanupPublication()
+        private var deferOnly = false
         private val remaining = targets.toMutableList()
         val counterpart: Block get() = structure.counterpart
 
         /** Reserve the original pair or throw [ReservationException] without scheduling settlement. */
         fun reserve(finish: () -> Boolean) = pending.reserve(structure.parts, finish)
 
-        /** Keep the reservation until restoration, conditional cleanup or durable deferral completes. */
+        /** Keep the reservation until restoration, conditional cleanup or confirmed chunk deferral completes. */
         fun settle(
             checkedMark: BlockMark,
             removalConfirmed: Boolean,
         ): Boolean {
             val blocks = structure.parts
             val canRestore = remaining.all { it.matches() || it.previous.block.blockData == it.previous.blockData }
-            if (!removalConfirmed && canRestore) {
-                return restore.settle(remaining, "bed removal was not confirmed")
-            }
-
-            val cleared = cleanup.clear(blocks, checkedMark, retireCounterpart = !removalConfirmed)
             return when {
-                cleared -> true
-                blocks.all { it.type.isAir } -> restore.settle(remaining, "cannot clear bed marks")
-                else -> cleanup.defer(blocks, checkedMark, retireCounterpart = !removalConfirmed)
+                deferOnly -> cleanup.defer(publication, blocks, checkedMark, retireCounterpart = !removalConfirmed)
+                !removalConfirmed && canRestore -> restore.settle(remaining, "bed removal was not confirmed")
+                else -> clearOrDefer(checkedMark, removalConfirmed)
+            }
+        }
+
+        private fun clearOrDefer(
+            checkedMark: BlockMark,
+            removalConfirmed: Boolean,
+        ): Boolean {
+            val blocks = structure.parts
+            val outcome = cleanup.clear(blocks, checkedMark, retireCounterpart = !removalConfirmed)
+            return when {
+                outcome == BedMarkCleanup.Outcome.CLEARED -> {
+                    true
+                }
+
+                outcome == BedMarkCleanup.Outcome.INTACT && blocks.all { it.type.isAir } -> {
+                    restore.settle(remaining, "cannot clear bed marks")
+                }
+
+                else -> {
+                    deferOnly = true
+                    cleanup.defer(publication, blocks, checkedMark, retireCounterpart = !removalConfirmed)
+                }
             }
         }
     }

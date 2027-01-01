@@ -12,6 +12,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchRejection
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteException
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
@@ -24,6 +25,7 @@ import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.BlockStateRestore
 import ru.h1karo.sharecontrol.paper.blocks.changes.recovery.RestoreBlockStates
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.ReservationException
+import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.blocks.placement.items.BedPlacementRefund
 import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemUses
 import ru.h1karo.sharecontrol.paper.blocks.position.position
@@ -40,6 +42,7 @@ internal class MultipartBlockPlacement(
     private val messages: BlockEventMessages,
     private val logger: Logger,
 ) {
+    private val failures = MarkStorageDiagnostics()
     private val commit = CommitBlockMarkBatch(batches)
 
     /**
@@ -133,6 +136,8 @@ internal class MultipartBlockPlacement(
     ) {
         private val remaining = placed.toMutableList()
         private var rollbackReason: BlockMarkBatchRejection? = null
+        private var unconfirmed = false
+        private var recovery: BlockMarkBatchWriteException.Recovery? = null
         private var unresolvedTicks = 0
 
         fun settle(): Boolean {
@@ -140,7 +145,7 @@ internal class MultipartBlockPlacement(
                 return true
             }
 
-            val reason = rollbackReason ?: commitOrReject(placed, snapshot, rules, mark)
+            val reason = rollbackReason ?: commitOrBeginRollback()
             return if (reason == null) {
                 refund?.let(itemUses::committed)
                 true
@@ -149,18 +154,67 @@ internal class MultipartBlockPlacement(
             }
         }
 
+        private fun commitOrBeginRollback(): BlockMarkBatchRejection? =
+            try {
+                commitOrReject(placed, snapshot, rules, mark)
+            } catch (failure: BlockMarkBatchWriteException) {
+                failures.report(logger, "write bed marks at ${snapshot.marks.keys}", failure)
+                if (failure.guarantee == BlockMarkBatchWriteException.Guarantee.UNCONFIRMED) {
+                    unconfirmed = true
+                    recovery = failure.recovery
+                }
+
+                BlockMarkBatchRejection.UNAVAILABLE
+            }
+
         private fun rollback(reason: BlockMarkBatchRejection): Boolean {
             if (rollbackReason == null) {
                 beginRollback(reason)
             }
 
-            val identified = selectRollbackTargets(placed, remaining, snapshot)
+            if (unconfirmed) {
+                val recovered = recoverMarks()
+                if (!recovered) {
+                    return finishUnresolved()
+                }
+
+                unconfirmed = false
+                recovery = null
+            }
+
+            return restoreBlocks(reason)
+        }
+
+        private fun restoreBlocks(reason: BlockMarkBatchRejection): Boolean {
+            val identified = selectRollbackTargets(placed, remaining, snapshot, mark)
             if (!identified) {
                 return finishUnresolved()
             }
 
             val restored = restore.settle(remaining, reason.name)
             return if (!restored) false else refund?.let(itemUses::settleRollback) ?: true
+        }
+
+        private fun recoverMarks(): Boolean {
+            val owned = placed.mapNotNull { if (it.matches()) it.previous.block.position() else null }.toSet()
+            try {
+                recovery?.retry(owned)
+            } catch (retry: BlockMarkBatchWriteException) {
+                failures.report(logger, "restore bed marks at ${snapshot.marks.keys}", retry)
+            }
+
+            // A replacement may make complete compensation impossible. Never accept our own partial revision.
+            val read = batches.readBatch(snapshot.marks.keys.toList())
+            val current = (read as? BlockMarkBatchReadResult.Available)?.snapshot ?: return false
+            return snapshot.marks.all { (position, original) ->
+                val stored = current.marks.getValue(position)
+                when {
+                    stored == original -> true
+                    position !in owned -> stored == null || stored != mark
+                    stored == mark || stored == null -> false
+                    else -> stored.materialKey == Material.WHITE_BED.key.key
+                }
+            }
         }
 
         private fun finishUnresolved(): Boolean {
@@ -190,8 +244,9 @@ internal class MultipartBlockPlacement(
         placed: List<BlockStateRestore>,
         remaining: MutableList<BlockStateRestore>,
         snapshot: BlockMarkBatchSnapshot,
+        attempted: BlockMark?,
     ): Boolean {
-        val ownership = placed.associateWith { it.ownership(batches, snapshot) }
+        val ownership = placed.associateWith { it.ownership(batches, snapshot, attempted) }
         val intact = placed.all(BlockStateRestore::matches)
         // A white bed has no block entity identity on Paper 26.3. Wait for a readable record
         // before erasing an indistinguishable pair or issuing a refund.
@@ -256,15 +311,16 @@ internal class MultipartBlockPlacement(
     private fun BlockStateRestore.ownership(
         batches: BlockMarkBatches,
         snapshot: BlockMarkBatchSnapshot,
+        attempted: BlockMark?,
     ): Ownership {
         val position = previous.block.position()
         val read = batches.readBatch(listOf(position))
         val current = (read as? BlockMarkBatchReadResult.Available)?.snapshot ?: return Ownership.UNKNOWN
         val mark = current.marks[position]
-        return if (mark != null && mark != snapshot.marks[position] && mark.materialKey == applied.material.key.key) {
-            Ownership.REPLACED
-        } else {
-            Ownership.ORIGINAL
+        return when {
+            mark == null || mark == attempted || mark == snapshot.marks[position] -> Ownership.ORIGINAL
+            mark.materialKey == applied.material.key.key -> Ownership.REPLACED
+            else -> Ownership.ORIGINAL
         }
     }
 

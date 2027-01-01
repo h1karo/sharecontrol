@@ -20,7 +20,10 @@ public final class BedProbe extends JavaPlugin implements Listener {
         var player = event.getPlayer();
         switch (System.getProperty("bed.phase", "server")) {
             case "server" -> BedFixture.later(this, 5, () -> start(player));
-            case "credit" -> registerSettlement(player, player.getWorld()).resume(true);
+            case "credit" -> {
+                BedBatchRecovery.prepare(this, player, player.getWorld()).resume();
+                registerSettlement(player, player.getWorld()).resume(true);
+            }
             case "placed" -> registerSettlement(player, player.getWorld()).resume(false);
             default -> throw new AssertionError("unknown bed phase");
         }
@@ -29,6 +32,7 @@ public final class BedProbe extends JavaPlugin implements Listener {
     private void start(Player player) {
         BedFixture.check(player.getGameMode() == GameMode.SURVIVAL, "Survival player");
         var world = player.getWorld();
+        BedBatchRecovery.prepare(this, player, world).run();
         var offline = registerSettlement(player, world);
         var breaks = new BedBreaks(this, player, world, offline::scheduleRollback);
         var placement = new NativePlacement(this, player, world, breaks::start);

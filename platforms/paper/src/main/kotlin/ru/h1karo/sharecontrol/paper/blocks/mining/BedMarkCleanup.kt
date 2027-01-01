@@ -16,11 +16,13 @@ import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteException
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.paper.blocks.beds.BedStructure
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLookup
+import ru.h1karo.sharecontrol.paper.blocks.diagnostics.MarkStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.BlockMarkCodec
 import ru.h1karo.sharecontrol.paper.blocks.marks.chunk.ChunkMarkData
 import ru.h1karo.sharecontrol.paper.blocks.position.ChunkPosition
@@ -37,6 +39,7 @@ internal class BedMarkCleanup(
     private val pending: PendingBlockLookup,
 ) : Listener {
     private val plugin by lazy(pluginProvider)
+    private val failures = MarkStorageDiagnostics()
     private val records = ChunkMarkData()
     private val prefix by lazy { NamespacedKey(plugin, "bed_cleanup_") }
     private val active = mutableSetOf<ChunkPosition>()
@@ -50,13 +53,15 @@ internal class BedMarkCleanup(
         return (read as? BlockMarkBatchReadResult.Available)?.snapshot
     }
 
-    /** Return false while a matching conditional cleanup still needs restoration or deferral. */
+    enum class Outcome { CLEARED, INTACT, UNCONFIRMED }
+
+    /** Only an intact failed batch permits the caller to put both halves back. */
     fun clear(
         blocks: List<Block>,
         mark: BlockMark,
         retireCounterpart: Boolean,
-    ): Boolean {
-        val current = snapshot(blocks) ?: return false
+    ): Outcome {
+        val current = snapshot(blocks) ?: return Outcome.INTACT
         // Only a vetoed counterpart can survive the break. A confirmed removal makes any refill a new edit.
         val counterpart = blocks.last()
         if (retireCounterpart && current.marks[counterpart.position()] == mark && counterpart.isOrphanOf(blocks)) {
@@ -70,14 +75,24 @@ internal class BedMarkCleanup(
                 val replacement = current.marks[position]?.takeUnless { it == mark }
                 position to BlockMarkBatchChange(block.type.key.key, replacement)
             }
-        return when (batches.writeBatch(current, changes)) {
-            BlockMarkBatchWriteResult.Applied, BlockMarkBatchWriteResult.Unchanged -> true
-            is BlockMarkBatchWriteResult.Rejected -> false
+        return try {
+            when (batches.writeBatch(current, changes)) {
+                BlockMarkBatchWriteResult.Applied, BlockMarkBatchWriteResult.Unchanged -> Outcome.CLEARED
+                is BlockMarkBatchWriteResult.Rejected -> Outcome.INTACT
+            }
+        } catch (failure: BlockMarkBatchWriteException) {
+            failures.report(plugin.logger, "clear bed marks at ${current.marks.keys}", failure)
+            when (failure.guarantee) {
+                BlockMarkBatchWriteException.Guarantee.UNCONFIRMED -> Outcome.UNCONFIRMED
+                else -> Outcome.INTACT
+            }
         }
     }
 
-    /** Report whether this attempt published a new cleanup record and can release its reservation. */
+    /** Release the reservation only after this attempt confirms its own complete cleanup intent. */
+    @Suppress("TooGenericExceptionCaught")
     fun defer(
+        publication: BedCleanupPublication,
         blocks: List<Block>,
         mark: BlockMark,
         retireCounterpart: Boolean,
@@ -86,15 +101,25 @@ internal class BedMarkCleanup(
         val action = if (retireCounterpart) RETIRE_COUNTERPART else ""
         val suffix = "${first.x}_${first.y}_${first.z}_${second.x}_${second.z}$action"
         val key = NamespacedKey(plugin, "${prefix.key}${mark.revision}_$suffix")
-        val storage = first.chunk.persistentDataContainer
-        if (storage.has(key)) {
-            return false
+        val confirmed =
+            try {
+                publication.publish(first.chunk.persistentDataContainer, key, BlockMarkCodec.encode(mark))
+                true
+            } catch (failure: BedCleanupPublication.Failure) {
+                failures.report(plugin.logger, "publish bed cleanup $key", failure)
+                failure.confirmed
+            } catch (failure: RuntimeException) {
+                failures.report(plugin.logger, "prepare bed cleanup $key", failure)
+                false
+            }
+
+        if (confirmed) {
+            active += chunkPosition(first.position())
+            val notice = "Deferred cleanup of bed revision ${mark.revision} at ${first.position()}."
+            failures.warnRetry(plugin.logger, notice)
         }
 
-        storage.set(key, PersistentDataType.BYTE_ARRAY, BlockMarkCodec.encode(mark))
-        active += chunkPosition(first.position())
-        plugin.logger.warning("Deferred cleanup of bed revision ${mark.revision} at ${first.position()}.")
-        return true
+        return confirmed
     }
 
     @EventHandler
@@ -112,6 +137,7 @@ internal class BedMarkCleanup(
         }
 
     @EventHandler
+    @Suppress("TooGenericExceptionCaught")
     fun retry(event: ServerTickEndEvent) {
         if (event.tickNumber % RETRY_INTERVAL != 0) {
             return
@@ -126,39 +152,63 @@ internal class BedMarkCleanup(
                 continue
             }
 
-            val complete = retryLoaded(world.getChunkAt(position.x, position.z))
+            val complete =
+                try {
+                    retryLoaded(world.getChunkAt(position.x, position.z))
+                } catch (failure: RuntimeException) {
+                    failures.report(plugin.logger, "read bed cleanup entries in $position", failure)
+                    false
+                }
+
             if (complete) {
                 chunks.remove()
             }
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun retryLoaded(chunk: Chunk): Boolean {
-        val storage = chunk.persistentDataContainer
         var complete = true
-
         for (key in keys(chunk)) {
-            val record = records.read(storage, key) as? ChunkMarkData.StoredRecord.Available
-            val mark = record?.mark
-            val blocks = parts(chunk, key, mark)
+            val retired =
+                try {
+                    retryEntry(chunk, key)
+                } catch (failure: RuntimeException) {
+                    failures.report(plugin.logger, "retry bed cleanup $key", failure)
+                    false
+                }
 
-            if (blocks == null || mark?.revision == null || mark.materialKey != Material.WHITE_BED.key.key) {
-                complete = false
-                continue
-            }
-
-            val retireCounterpart = key.key.endsWith(RETIRE_COUNTERPART)
-            val reserved = blocks.any { pending.contains(it.position()) }
-            val cleared = if (reserved) false else clear(blocks, mark, retireCounterpart)
-
-            if (cleared) {
-                storage.remove(key)
-            } else {
+            if (!retired) {
                 complete = false
             }
         }
 
         return complete
+    }
+
+    private fun retryEntry(
+        chunk: Chunk,
+        key: NamespacedKey,
+    ): Boolean {
+        val storage = chunk.persistentDataContainer
+        val record = records.read(storage, key) as? ChunkMarkData.StoredRecord.Available
+        val mark = record?.mark
+        val blocks = parts(chunk, key, mark)
+        if (blocks == null || mark?.revision == null || mark.materialKey != Material.WHITE_BED.key.key) {
+            return false
+        }
+
+        val retireCounterpart = key.key.endsWith(RETIRE_COUNTERPART)
+        val reserved = blocks.any { pending.contains(it.position()) }
+        val outcome = if (reserved) null else clear(blocks, mark, retireCounterpart)
+        if (outcome == Outcome.CLEARED) {
+            val current = storage.get(key, PersistentDataType.BYTE_ARRAY)
+            if (current.contentEquals(record.encoded)) {
+                storage.remove(key)
+            }
+        }
+
+        return !storage.has(key)
     }
 
     private fun parts(

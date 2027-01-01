@@ -15,6 +15,7 @@ import ru.h1karo.sharecontrol.core.blocks.marks.BlockMark
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchChange
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchRejection
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteException
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchWriteResult
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches
 import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
@@ -48,7 +49,7 @@ internal class MovementIntentTest {
         batches.fail = true
         repeat(2) {
             val failure = assertThrows<SettleBlockMovement.WriteRejected> { settlement.reconcile(intent, final) }
-            assertEquals(BlockMarkBatchRejection.UNAVAILABLE, failure.reason)
+            assertEquals(BlockMarkBatchRejection.CONFLICTING_MARK, failure.reason)
             assertEquals(original, batches.records)
         }
 
@@ -58,6 +59,20 @@ internal class MovementIntentTest {
 
         assertEquals(Outcome.SETTLED, settlement.reconcile(intent, final))
         assertEquals(3, batches.attempts)
+    }
+
+    @Test
+    fun partialWriteNeedsCompleteEvidenceBeforeRetryOrRetirement() {
+        batches.interrupt = true
+        val failure = assertThrows<BlockMarkBatchWriteException> { settlement.reconcile(intent, final) }
+        assertEquals(BlockMarkBatchWriteException.Guarantee.UNCONFIRMED, failure.guarantee)
+        assertEquals(Outcome.PENDING, settlement.reconcile(intent, final))
+        assertEquals(Outcome.PENDING, settlement.reconcile(intent, mapOf(source to stone.data, target to empty.data)))
+        assertEquals(1, batches.attempts)
+
+        batches.records = mapOf(source to null, target to mark)
+        assertEquals(Outcome.SETTLED, settlement.reconcile(intent, final))
+        assertEquals(1, batches.attempts)
     }
 
     @Test
@@ -162,6 +177,7 @@ internal class MovementIntentTest {
     private class MemoryBatch(
         var records: Map<BlockPosition, BlockMark?>,
     ) : BlockMarkBatches {
+        var interrupt = false
         var fail = false
         var attempts = 0
 
@@ -175,7 +191,13 @@ internal class MovementIntentTest {
             attempts++
             assertEquals(records, snapshot.marks)
             if (fail) {
-                return BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.UNAVAILABLE)
+                return BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.CONFLICTING_MARK)
+            }
+
+            if (interrupt) {
+                records = records + (changes.keys.first() to null)
+                val cause = IllegalStateException("interrupted transfer")
+                throw BlockMarkBatchWriteException(BlockMarkBatchWriteException.Guarantee.UNCONFIRMED, cause)
             }
 
             records = changes.mapValues { it.value.mark }

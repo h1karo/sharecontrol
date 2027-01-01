@@ -23,6 +23,12 @@ interface BlockMarkBatches {
 
     fun readBatch(positions: List<BlockPosition>): BlockMarkBatchReadResult
 
+    /**
+     * Rejected means no mutation. Unchanged verifies the complete request without writing.
+     * Applied confirms all requested records in memory, without promising a disk flush.
+     * @throws BlockMarkBatchWriteException on storage failure, including unconfirmed compensation.
+     */
+    @Throws(BlockMarkBatchWriteException::class)
     fun writeBatch(
         snapshot: BlockMarkBatchSnapshot,
         changes: Map<BlockPosition, BlockMarkBatchChange>,
