@@ -3,10 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { findReleaseId, githubRepository, publishById } from './publish.mjs';
-import { prepareManifest } from './manifest.mjs';
 import {
-    version, tag, commit, paper, fabric, paper273, paper280, schemaMarker, tagApi, manifest, fabricFiles,
-    fabricArtifact, paper273Download, paper280Download, bothAdapters, bothDownloads, jarAsset,
+    tag, commit, paper, fabric, paper273, paper280, schemaMarker, tagApi, manifest, fabricFiles,
+    combinedManifest, paperFloorsManifest, paper273Download, paper280Download, bothAdapters, bothDownloads, jarAsset,
     checksumAsset, manifestAsset, standardAssets, standardUploads, fakeRepository, publishRelease,
     publishDownloadedRelease, downloadDirectory, jar, digest, checksum,
 } from './fixtures/publication.mjs';
@@ -204,13 +203,12 @@ test('withholds publication when the remote tag moves during asset upload', asyn
 test('publishes every downloaded adapter with its checksum and a combined manifest', async context => {
     const { github, writes } = fakeRepository();
     const directory = await downloadDirectory(context, bothDownloads);
-    const combined = prepareManifest(version, [...JSON.parse(manifest).artifacts, fabricArtifact]);
 
     await publishDownloadedRelease(github, bothAdapters, directory, { requireManifest: true });
     const expectedAssets = [
         [paper.jar, jar], [checksumAsset.name, checksum],
         [fabric.jar, fabricFiles.jar], [`${fabric.jar}.sha256`, fabricFiles.checksum],
-        [manifestAsset.name, combined],
+        [manifestAsset.name, combinedManifest],
     ];
     const expectedWrites = ['create draft', ...expectedAssets.map(([name]) => `upload ${name}`), 'publish'];
     assert.deepEqual(writes, expectedWrites);
@@ -228,17 +226,16 @@ test('prepares and publishes two Paper JARs with distinct build floors', async c
     const { github, writes } = fakeRepository();
     const downloaded = [...paper273Download.downloads, ...paper280Download.downloads];
     const directory = await downloadDirectory(context, downloaded);
-    const expectedManifest = prepareManifest(version, [paper273Download.artifact, paper280Download.artifact]);
 
     await publishDownloadedRelease(github, [paper273, paper280], directory, { requireManifest: true });
 
     const releaseManifest = await readFile(join(directory, manifestAsset.name));
-    assert.deepEqual(releaseManifest, expectedManifest);
+    assert.deepEqual(releaseManifest, paperFloorsManifest);
     assert.deepEqual(JSON.parse(releaseManifest).artifacts.map(artifact => [
         artifact.file, artifact.sha256, artifact.testedEnvironments[0].platform.version,
     ]), [
-        [paper273.jar, paper273Download.artifact.sha256, '273'],
-        [paper280.jar, paper280Download.artifact.sha256, '280'],
+        [paper273.jar, paper273Download.files.digest, '273'],
+        [paper280.jar, paper280Download.files.digest, '280'],
     ]);
     assert.deepEqual(writes, [
         'create draft', `upload ${paper273.jar}`, `upload ${paper273.jar}.sha256`,
@@ -253,7 +250,7 @@ test('prepares and publishes two Paper JARs with distinct build floors', async c
         [`${paper273.jar}.sha256`, paper273Download.files.checksum],
         [paper280.jar, paper280Download.files.jar],
         [`${paper280.jar}.sha256`, paper280Download.files.checksum],
-        [manifestAsset.name, expectedManifest],
+        [manifestAsset.name, paperFloorsManifest],
     ]);
 });
 
