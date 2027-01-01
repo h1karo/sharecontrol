@@ -110,9 +110,9 @@ Check `updates/build/test-results/test/TEST-ru.h1karo.sharecontrol.updates.Relea
 
 ```bash
 node qualification/report.mjs "$DOWNLOADS" "$COMMIT" "$VERSION" "${SOURCE[@]}" "$REPORT"
-node --test .github/scripts/release/qualification.test.mjs
+node --test .github/scripts/release/qualification.test.mjs .github/scripts/release/promotion.test.mjs
 ```
 
-Only a source-bound report can be promoted. For an offline rehearsal, use the reviewed dispatcher checkout on `release`. Put copies of the three original downloads, the original `source.json`, the [RC timestamp](../docs/development/build-and-release.md#retrieve-a-candidate) in `tagger-date.txt` and the completed `qualification.json` together in a separate directory. Run `REHEARSE_DIRECTORY=/path/to/rehearsal node --test .github/scripts/release/qualification.test.mjs` from the checkout root. The test copies the downloads again, simulates GitHub in memory and checks tag creation, draft recovery, uploaded bytes and repeat publication. Without this variable it uses synthetic 3.0.0 bytes.
+Only a source-bound report can be promoted. For an offline rehearsal, use the reviewed dispatcher checkout on `release`. Put copies of the three original downloads, the original `source.json`, the [RC timestamp](../docs/development/build-and-release.md#retrieve-a-candidate) in `tagger-date.txt` and the completed `qualification.json` together in a separate directory. Run `REHEARSE_DIRECTORY=/path/to/rehearsal node --test .github/scripts/release/promotion.test.mjs` from the checkout root. The test copies the downloads again, simulates GitHub in memory and checks tag creation, draft recovery, uploaded bytes and repeat publication. Without this variable it uses synthetic 3.0.0 bytes.
 
 Follow the [environment and secret setup](../docs/development/build-and-release.md#require-matching-gameplay-results) for each reviewed candidate. Keep the raw report below 36 KiB for the encoded secret. Use [Promote RC](../docs/development/build-and-release.md#promote-a-candidate) to select a numbered tag from the current protected branch. Check the inventory before approval. A missing gate or different source, digest, build or Java runtime stops the job before stable tag creation. Follow the [recovery procedure](../docs/development/build-and-release.md#recover-an-interrupted-promotion) after an interruption.

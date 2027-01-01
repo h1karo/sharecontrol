@@ -97,10 +97,10 @@ async function recheck(github, context, selection) {
 
 async function checkFiles(directory, source, version) {
     await verifyDownloads(directory, source, source.commit, version);
-    const { assets, artifacts, missing } = await prepareDownloadedArtifacts(await readAdapters(), directory, version, { requireManifest: true });
-    for (const [name, bytes] of missing) {
-        await writeFile(join(directory, name), bytes, { flag: 'wx' });
-    }
+    const { assets, artifacts, writeMissingCompanions } = await prepareDownloadedArtifacts(
+        await readAdapters(), directory, version, { requireManifest: true },
+    );
+    await writeMissingCompanions();
     return { assets, artifacts };
 }
 
@@ -130,7 +130,7 @@ function acceptedReport(input, selection, version) {
         !isDeepStrictEqual(report.source, selection.source)) {
         throw new Error('Qualification does not match the selected candidate');
     }
-    return { text, message: `ShareControl ${version}\n\n${configuration}\n${qualificationLine(report)}\n` };
+    return { bytes, report, message: `ShareControl ${version}\n\n${configuration}\n${qualificationLine(report)}\n` };
 }
 
 // The RC timestamp is immutable across attempts and dispatches, including a lost createRef response.
@@ -174,15 +174,15 @@ async function verifiedPromotion(github, context, selection, directory) {
     const { version, tag } = dispatch(context);
     const { source } = selection;
     const { commit } = source;
-    const { text, message } = acceptedReport(process.env.SHARECONTROL_QUALIFICATION_B64, selection, version);
+    const { bytes, report, message } = acceptedReport(process.env.SHARECONTROL_QUALIFICATION_B64, selection, version);
     const { assets: expected, artifacts } = await checkFiles(directory, source, version);
-    verifyQualification(text, commit, version, artifacts);
+    verifyQualification(report, commit, version, artifacts);
     await recheck(github, context, selection);
     const existing = await checkTarget(github, context, selection, message, selection.stableObject, true);
     const target = stableTag(selection, tag, message);
     // Keep the historical parsed qualification digest in Git. For retries also bind the exact UTF-8 bytes.
     const receipt = createHash('sha256')
-        .update(`${context.runId}\n${context.sha}\n${target.sha}\n`).update(text).digest('hex') + '\n';
+        .update(`${context.runId}\n${context.sha}\n${target.sha}\n`).update(bytes).digest('hex') + '\n';
     return { tag, message, expected, existing, target, receipt };
 }
 
