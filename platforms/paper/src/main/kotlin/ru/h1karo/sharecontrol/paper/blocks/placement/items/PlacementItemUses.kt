@@ -27,7 +27,7 @@ internal class PlacementItemUses(
     private val captures = mutableMapOf<BlockMultiPlaceEvent, Capture>()
     private val interactions = mutableMapOf<UUID, BedInteraction>()
     private val itemUses = mutableMapOf<UUID, BedPlacementRefund>()
-    private val cancelled = mutableMapOf<BedPlacementRefund, () -> Boolean>()
+    private val pendingVetoes = mutableMapOf<BedPlacementRefund, () -> Boolean>()
 
     private class Capture(
         val mode: GameMode,
@@ -139,19 +139,17 @@ internal class PlacementItemUses(
         }
 
         val placement = event as? BlockMultiPlaceEvent ?: return
-        val capture = captures.remove(placement) ?: return
-        val refund = capture.refund
-        if (event.isCancelled || !event.canBuild()) {
-            // A veto rolls back the receiver, but cannot undo consumption from a detached context stack.
-            if (refund != null && refund.consumed) {
-                cancelled[refund] = refund.cancelledRollback(placement, logger)
-            }
-        } else {
+        val refund = captures.remove(placement)?.refund ?: return
+        val vetoed = event.isCancelled || !event.canBuild()
+        val confirmation = refund.takeVetoCheck(placement, logger, vetoed)
+        if (confirmation != null) {
+            pendingVetoes[refund] = confirmation
+        }
+
+        if (!vetoed && refund.expectsDebit(placement)) {
             val player = event.player
-            if (refund != null && refund.expectsDebit(placement)) {
-                refund.bindStagedProfile(actions.findReadyMode(player))
-                itemUses[player.uniqueId] = refund
-            }
+            refund.bindStagedProfile(actions.findReadyMode(player))
+            itemUses[player.uniqueId] = refund
         }
     }
 
@@ -163,18 +161,15 @@ internal class PlacementItemUses(
         interactions.clear()
         itemUses.clear()
 
-        for ((refund, confirmRollback) in cancelled.toMap()) {
+        for (refund in pendingVetoes.keys.toList()) {
+            val confirmRollback = pendingVetoes.remove(refund) ?: continue
             val restored = confirmRollback()
-            if (!restored) {
-                cancelled.keys.remove(refund)
-                continue
-            }
-
-            // Once confirmed, only publication remains. A later placement can reuse the position.
-            cancelled[refund] = { true }
-            val settled = settleRollback(refund)
-            if (settled) {
-                cancelled.keys.remove(refund)
+            if (restored) {
+                val settled = settleRollback(refund)
+                if (!settled) {
+                    // Once confirmed, only publication remains. A later placement can reuse the position.
+                    pendingVetoes[refund] = { true }
+                }
             }
         }
     }

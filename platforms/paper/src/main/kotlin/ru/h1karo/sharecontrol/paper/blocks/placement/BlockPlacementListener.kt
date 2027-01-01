@@ -83,7 +83,7 @@ internal class BlockPlacementListener(
     @EventHandler(priority = EventPriority.LOWEST)
     fun capturePlacementItem(event: BlockPlaceEvent) {
         if (event is BlockMultiPlaceEvent) {
-            itemUses.captureItem(event)
+            multipart.captureItem(event)
         }
     }
 

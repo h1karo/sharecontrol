@@ -46,6 +46,14 @@ keeps the replacement and saves the pending cleanup in that chunk. Once both rec
 are readable, it removes only records matching the dismantled bed. Cleanup resumes
 when the chunk loads, including after a saved restart.
 
+A white bed placement can be cancelled or denied building permission even after
+ShareControl handles the event. Paper normally keeps the original bed in the hand.
+If Paper already consumed a substituted item, return one matching item to the
+debited profile only after confirming the saved debit and restoration of both
+positions and their marks. This also applies if cancellation precedes the
+placement checks. Preserve newer edits and withhold credit if restoration is uncertain.
+This does not guarantee compatibility with arbitrary changes by other plugins.
+
 If a bed placement fails after Paper accepts it, restore the previous blocks at positions
 that still contain the expected bed parts. Preserve any newer world edit. If Paper consumed
 an item from a Survival player for that placement, return one matching item to the debited

@@ -45,6 +45,28 @@ internal class MultipartBlockPlacement(
     private val failures = MarkStorageDiagnostics()
     private val commit = CommitBlockMarkBatch(batches)
 
+    /** A cancellation before HIGHEST skips preparation. Capture veto evidence with the detached debit. */
+    fun captureItem(event: BlockMultiPlaceEvent) {
+        itemUses.captureItem(event)
+        val refund = itemUses.findRefund(event)
+        if (refund?.consumed != true) {
+            return
+        }
+
+        val blocks = event.replacedBlockStates.map { it.block }
+        val positions = blocks.map(Block::position)
+        val complete = blocks.size == 2 && isCompleteBed(event, blocks) && blocks.none(pending::contains)
+        val before = if (complete) batches.readBatch(positions) else null
+        refund.watchBedMarks {
+            if (before is BlockMarkBatchReadResult.Available) {
+                val current = batches.readBatch(positions)
+                current is BlockMarkBatchReadResult.Available && current.snapshot.marks == before.snapshot.marks
+            } else {
+                false
+            }
+        }
+    }
+
     /**
      * Authorize the replacement and reserve a complete bed for settlement.
      * @throws BlockActionDeniedException on a refused placement, with a notice for unreadable marks.
@@ -65,7 +87,12 @@ internal class MultipartBlockPlacement(
         val ordinary = !creative && snapshot.marks.values.all { it == null }
         validateReplacement(ordinary, snapshot)
         if (isCompleteBed(event, blocks)) {
-            val mark = if (creative) newMark(event) else null
+            val mark =
+                if (creative) {
+                    BlockMark(Material.WHITE_BED.key.key, BlockAttribution(event.player.uniqueId), UUID.randomUUID())
+                } else {
+                    null
+                }
             queue(event, rules, snapshot, previous, mark)
         } else if (!ordinary) {
             throw BlockActionDeniedException()
@@ -109,9 +136,6 @@ internal class MultipartBlockPlacement(
         val structure = BedStructure.find(event.blockPlaced) ?: return false
         return structure.parts.toSet() == blocks.toSet() && structure.isComplete()
     }
-
-    private fun newMark(event: BlockMultiPlaceEvent): BlockMark =
-        BlockMark(Material.WHITE_BED.key.key, BlockAttribution(event.player.uniqueId), UUID.randomUUID())
 
     private fun queue(
         event: BlockMultiPlaceEvent,
