@@ -101,6 +101,52 @@ tasks.register("checkShared") {
     dependsOn(tasks.check, sharedProjects.map { "${it.path}:check" })
 }
 
+fun Test.useRelativeKoverSettingsOnWindows() {
+    if (File.separatorChar != '\\' || temporaryDir.path.all { it.code <= 127 }) {
+        return
+    }
+
+    // Windows can lose non-ASCII characters in agent options. See docs/development/testing.md for the removal check.
+    doFirst {
+        val diagnostic = "$path: review the Windows Kover workaround in build.gradle.kts"
+        val provider =
+            jvmArgumentProviders.singleOrNull { it is Named && it.name == "koverArgumentsProvider" }
+                ?: throw GradleException("$diagnostic. Expected exactly one koverArgumentsProvider.")
+
+        val arguments = provider.asArguments().toList()
+        if (arguments.isEmpty()) {
+            // Kover returns no arguments when instrumentation is disabled.
+            return@doFirst
+        }
+
+        val expected = "$diagnostic. Expected one -javaagent:<absolute jar>=file:<absolute settings> argument."
+        val argument = arguments.singleOrNull() ?: throw GradleException(expected)
+        val parts = argument.split("=file:")
+        if (parts.size != 2 || !argument.startsWith("-javaagent:")) {
+            throw GradleException(expected)
+        }
+
+        val (agent, settings) = parts
+        val jar = File(agent.removePrefix("-javaagent:"))
+        val settingsFile = File(settings)
+        if (!jar.isAbsolute || !settingsFile.isAbsolute) {
+            throw GradleException(expected)
+        }
+
+        val directory = workingDir
+        val relative = settingsFile.relativeToOrNull(directory)
+        if (relative == null || relative.path.isEmpty()) {
+            throw GradleException(
+                "$path: cannot express Kover settings '$settingsFile' relative to working directory '$directory'. " +
+                    "Use a settings file and a working directory on the same drive.",
+            )
+        }
+
+        jvmArgumentProviders.remove(provider)
+        jvmArgs("$agent=file:$relative")
+    }
+}
+
 subprojects {
     pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
         apply(plugin = "dev.detekt")
@@ -118,19 +164,7 @@ subprojects {
 
         tasks.withType<Test>().configureEach {
             useJUnitPlatform()
-            if (File.separatorChar == '\\' && temporaryDir.path.any { it.code > 127 }) {
-                // Windows can lose non-ASCII characters in absolute paths passed as Java agent options.
-                doFirst {
-                    val provider = jvmArgumentProviders.single { it is Named && it.name == "koverArgumentsProvider" }
-                    val arguments =
-                        provider.asArguments().map { argument ->
-                            val settings = File(argument.substringAfter("=file:")).relativeTo(workingDir)
-                            "${argument.substringBefore("=file:")}=file:$settings"
-                        }
-                    jvmArgumentProviders.remove(provider)
-                    jvmArgs(arguments)
-                }
-            }
+            useRelativeKoverSettingsOnWindows()
         }
     }
 }

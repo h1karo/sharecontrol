@@ -6,6 +6,12 @@ CI runs each selected adapter's `check` and verifies its JAR on the supported se
 
 For a stage-readiness claim, compare evidence with every acceptance criterion in that stage. For an isolated change, cover the affected caller-visible contracts.
 
+## Kover on Windows
+
+Windows can lose non-ASCII characters in Java agent options. For a Windows test task with a non-ASCII temporary path, [the root build](../../build.gradle.kts) uses `useRelativeKoverSettingsOnWindows` to make the settings path relative to the test working directory. Kover 0.9.11 provides one `koverArgumentsProvider` with `-javaagent:<absolute jar>=file:<absolute settings>` when active and no arguments when disabled. Keep the settings file and the test working directory on the same drive so the relative path exists. If the build reports an unexpected provider or argument, check the plugin's current output before adapting the workaround.
+
+Remove the workaround once a clean Windows checkout under a non-ASCII path passes without it. Run `.\gradlew.bat :core:koverXmlReport :core:koverHtmlReport :koverXmlReport :koverHtmlReport` there and in an ASCII checkout. Confirm that both module and combined reports show executed lines in `BlockRules.kt` after `WorldPolicyTest` runs. Compare with the same tasks on Linux using `./gradlew`.
+
 ## Choose evidence
 
 Identify the caller-visible contract, a plausible consequential defect, and existing protection before adding a test. Add a case when it supplies a distinct signal. A new file, class, or production edit does not automatically need a test. Test mapping, validation, configured wiring, and lifecycle behavior when they express a project contract. Types and static checks establish only the guarantees they cover.
