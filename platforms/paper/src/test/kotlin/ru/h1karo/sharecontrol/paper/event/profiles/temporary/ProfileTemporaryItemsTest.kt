@@ -6,7 +6,9 @@ package ru.h1karo.sharecontrol.paper.event.profiles.temporary
 import org.bukkit.GameMode
 import org.bukkit.NamespacedKey
 import org.bukkit.Server
+import org.bukkit.World
 import org.bukkit.entity.Player
+import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.assertThrows
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import ru.h1karo.sharecontrol.paper.config.PluginConfigurationReader
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore
@@ -36,12 +39,12 @@ import java.util.logging.Logger
 internal class ProfileTemporaryItemsTest {
     @Test
     fun onlyTheCurrentSessionCanRecoverItsQueue() {
-        val fixture = Recovery()
+        val fixture = Fixture()
         val previous = fixture.player
-        fixture.items.schedule(previous)
+        fixture.recovery.schedule(previous)
         fixture.player = fixture.newSession()
-        fixture.items.schedule(fixture.player)
-        fixture.items.schedule(fixture.player)
+        fixture.recovery.schedule(fixture.player)
+        fixture.recovery.schedule(fixture.player)
 
         fixture.tick()
         assertNull(fixture.slot)
@@ -55,7 +58,7 @@ internal class ProfileTemporaryItemsTest {
 
     @Test
     fun failedQueueRemovalRestoresStorageAndAllowsOneRetry() {
-        val fixture = Recovery()
+        val fixture = Fixture()
         fixture.failWrite = true
         fixture.recover()
 
@@ -65,7 +68,7 @@ internal class ProfileTemporaryItemsTest {
 
         fixture.failWrite = false
         fixture.recover()
-        fixture.items.schedule(fixture.player)
+        fixture.recovery.schedule(fixture.player)
         assertTrue(fixture.tasks.isEmpty())
         assertSame(fixture.stack, fixture.slot)
         assertFalse(fixture.queued)
@@ -73,7 +76,7 @@ internal class ProfileTemporaryItemsTest {
 
     @Test
     fun rollbackFailureKeepsTheOriginalFailureAndRecoveryEvidence() {
-        val fixture = Recovery()
+        val fixture = Fixture()
         fixture.failWrite = true
         fixture.recover()
         assertNull(fixture.slot)
@@ -92,18 +95,18 @@ internal class ProfileTemporaryItemsTest {
 
     @Test
     fun nestedClearAndFailedArchiveKeepConflictingEvidence() {
-        val fixture = Recovery()
+        val fixture = Fixture()
         verifyFailedArchive(fixture)
     }
 
     @Test
     fun repeatedProviderExceptionStillIdentifiesTheFailedArchive() {
-        val fixture = Recovery()
+        val fixture = Fixture()
         fixture.archiveFailure = fixture.writeFailure
         verifyFailedArchive(fixture)
     }
 
-    private fun verifyFailedArchive(fixture: Recovery) {
+    private fun verifyFailedArchive(fixture: Fixture) {
         fixture.failWrite = true
         fixture.cursor = fixture.stack
         assertThrows<ProfileTemporaryItems.SettlementFailure> {
@@ -134,13 +137,13 @@ internal class ProfileTemporaryItemsTest {
 
     @Test
     fun rejectedSchedulingAllowsRetryWithoutRunningTheStaleTask() {
-        val fixture = Recovery()
+        val fixture = Fixture()
         fixture.rejectTask = true
-        fixture.items.schedule(fixture.player)
+        fixture.recovery.schedule(fixture.player)
         assertSame(fixture.rejection, fixture.failures.single())
 
         fixture.rejectTask = false
-        fixture.items.schedule(fixture.player)
+        fixture.recovery.schedule(fixture.player)
         fixture.tick()
         assertTrue(fixture.queued)
         assertNull(fixture.slot)
@@ -151,10 +154,30 @@ internal class ProfileTemporaryItemsTest {
     }
 
     @Test
+    fun detachedRecoveryRejectsNewWorkAndRetiresTasksAcrossReattachment() {
+        val fixture = Fixture()
+        fixture.recovery.schedule(fixture.player)
+        fixture.recovery.detach()
+        fixture.recovery.schedule(fixture.player)
+        assertEquals(1, fixture.tasks.size)
+
+        fixture.recovery.attach()
+        fixture.recovery.schedule(fixture.player)
+        fixture.tick()
+        assertTrue(fixture.queued)
+        assertNull(fixture.slot)
+
+        fixture.tick()
+        assertSame(fixture.stack, fixture.slot)
+        assertFalse(fixture.queued)
+        assertTrue(fixture.tasks.isEmpty())
+    }
+
+    @Test
     fun cancellationInvalidatesAnAlreadyScheduledRestore() {
-        val fixture = Recovery()
-        fixture.items.schedule(fixture.player)
-        fixture.items.cancelScheduledRecovery()
+        val fixture = Fixture()
+        fixture.recovery.schedule(fixture.player)
+        fixture.recovery.detach()
         fixture.tick()
 
         assertNull(fixture.slot)
@@ -163,8 +186,8 @@ internal class ProfileTemporaryItemsTest {
 
     @Test
     fun creativeDeathDiscardsTheCursorWithoutArchivingOrSchedulingRecovery() {
-        val fixture = Recovery()
-        fixture.queued = false
+        val fixture = Fixture()
+        fixture.bytes = null
         fixture.cursor = fixture.stack
 
         fixture.items.discard(fixture.player)
@@ -178,7 +201,7 @@ internal class ProfileTemporaryItemsTest {
 
     @Test
     fun brokenWarningHandlerCannotRestoreCommittedManualItems() {
-        val fixture = Recovery()
+        val fixture = Fixture()
         fixture.cursor = fixture.stack
         fixture.failWarning = true
 
@@ -188,18 +211,136 @@ internal class ProfileTemporaryItemsTest {
         assertTrue(fixture.queued)
     }
 
-    private class Recovery {
-        val stack: ItemStack =
+    @Test
+    fun nestedCloseCannotScheduleAnOldQueueWhenBothNewWritesFail() {
+        val fixture = Fixture(ProfileMode.CREATIVE)
+        fixture.failWrite = true
+        fixture.cursor = fixture.extra
+        fixture.onClear = fixture::nestedClose
+
+        fixture.closeOverflow()
+
+        assertEquals(2, fixture.writes)
+        assertSame(fixture.extra, fixture.cursor)
+        assertSame(fixture.extra, fixture.slot)
+        assertEquals(listOf(1.toByte()), fixture.bytes?.toList())
+        assertTrue(fixture.tasks.isEmpty())
+        assertFalse(fixture.archived)
+    }
+
+    @Test
+    fun secondBatchRefusalLeavesOnlyTheFirstBatchPayable() {
+        val fixture = Fixture(ProfileMode.CREATIVE)
+        fixture.bytes = null
+        fixture.cursor = fixture.stack
+        fixture.onClear = fixture::nestedClose
+        fixture.afterWrite = {
+            fixture.cursor = fixture.extra
+            fixture.failWrite = true
+        }
+
+        fixture.closeOverflow()
+
+        assertEquals(2, fixture.writes)
+        assertEquals(1, fixture.tasks.size)
+        assertSame(fixture.extra, fixture.cursor)
+        fixture.failWrite = false
+        fixture.slot = null
+        fixture.tick()
+        assertSame(fixture.stack, fixture.slot)
+        assertSame(fixture.extra, fixture.cursor)
+        assertFalse(fixture.queued)
+        assertTrue(fixture.tasks.isEmpty())
+    }
+
+    @Test
+    fun replacingTheViewDuringAuthorizationStopsTheRetry() {
+        val fixture = Fixture(ProfileMode.CREATIVE)
+        fixture.bytes = null
+        fixture.cursor = fixture.stack
+        fixture.afterWrite = { fixture.cursor = fixture.extra }
+
+        fixture.closeOverflow {
+            fixture.viewOpen = false
+            true
+        }
+
+        assertSame(fixture.extra, fixture.cursor)
+        assertSame(fixture.replacement, fixture.player.openInventory)
+        assertSame(fixture.replacementStack, fixture.replacement.cursor)
+        assertEquals(1, fixture.writes)
+        assertEquals(listOf(1.toByte()), fixture.bytes?.toList())
+        assertEquals(1, fixture.tasks.size)
+    }
+
+    @Test
+    fun deliveryRequiresAnEnabledPluginAndALivingPlayerAtExecution() {
+        val fixture = Fixture()
+        fixture.recovery.schedule(fixture.player)
+        fixture.enabled = false
+        fixture.tick()
+        assertTrue(fixture.queued)
+        assertNull(fixture.slot)
+
+        fixture.enabled = true
+        fixture.recovery.schedule(fixture.player)
+        fixture.dead = true
+        fixture.tick()
+        assertTrue(fixture.queued)
+        assertNull(fixture.slot)
+
+        fixture.dead = false
+        fixture.recover()
+        assertSame(fixture.stack, fixture.slot)
+        assertFalse(fixture.queued)
+    }
+
+    @Test
+    fun partialDeliveryReplacesTheQueueWithOnlyTheRemainder() {
+        val fixture = Fixture()
+        fixture.bytes = byteArrayOf(2, 1)
+        fixture.recover()
+
+        assertSame(fixture.extra, fixture.slot)
+        assertEquals(listOf(1.toByte()), fixture.bytes?.toList())
+        fixture.slot = null
+        fixture.recover()
+        assertSame(fixture.stack, fixture.slot)
+        assertFalse(fixture.queued)
+    }
+
+    private class Fixture(
+        mode: ProfileMode = ProfileMode.SURVIVAL,
+    ) {
+        private val gameMode = GameMode.valueOf(mode.name)
+        val stack = input()
+        val extra = input()
+
+        private fun input(): ItemStack =
             object : ItemStack() {
                 override fun clone(): ItemStack = this
 
                 override fun isEmpty(): Boolean = false
+
+                override fun getMaxStackSize(): Int = 64
+
+                override fun getAmount(): Int = 1
+
+                override fun equals(other: Any?): Boolean = this === other
+
+                override fun hashCode(): Int = System.identityHashCode(this)
             }
+
         var slot: ItemStack? = null
         var cursor: ItemStack? = null
+        var enabled = true
+        var dead = false
         var viewOpen = true
         var onClear: () -> Unit = {}
-        var queued = true
+        var bytes: ByteArray? = byteArrayOf(1)
+        val queued: Boolean get() = bytes != null
+        var writes = 0
+        var afterWrite: () -> Unit = {}
         var archived = false
         var rejectTask = false
         var failWarning = false
@@ -212,7 +353,7 @@ internal class ProfileTemporaryItemsTest {
         val failures = mutableListOf<Throwable>()
         val tasks = ArrayDeque<Runnable>()
         private val id = UUID.randomUUID()
-        private val queue = NamespacedKey.fromString("sharecontrol:profiles_death_items_survival")
+        private val queue = NamespacedKey.fromString("sharecontrol:profiles_death_items_${mode.name.lowercase()}")
         private val logger =
             object : Logger("recovery", null) {
                 override fun log(record: LogRecord) {
@@ -224,22 +365,31 @@ internal class ProfileTemporaryItemsTest {
             proxy<PersistentDataContainer> { method, args ->
                 when (method) {
                     "has" -> queued && args.first() == queue
-                    "get" -> byteArrayOf(1)
-                    "set", "remove" -> write(args.first())
+                    "get" -> bytes
+                    "set" -> write(args.first(), args.last() as ByteArray)
+                    "remove" -> write(args.first(), null)
                     else -> error(method)
                 }
             }
         private val inventory =
             proxy<PlayerInventory> { method, args ->
                 when (method) {
+                    "getMaxStackSize" -> {
+                        64
+                    }
+
                     "getStorageContents" -> {
                         arrayOf(slot)
                     }
 
                     "addItem" -> {
-                        check(slot == null)
-                        slot = (args.single() as Array<*>).single() as ItemStack
-                        hashMapOf<Int, ItemStack>()
+                        val incoming = (args.single() as Array<*>).single() as ItemStack
+                        if (slot == null) {
+                            slot = incoming
+                            hashMapOf<Int, ItemStack>()
+                        } else {
+                            hashMapOf(0 to incoming)
+                        }
                     }
 
                     "setStorageContents" -> {
@@ -260,6 +410,10 @@ internal class ProfileTemporaryItemsTest {
         private val view =
             proxy<InventoryView> { method, args ->
                 when (method) {
+                    "getPlayer" -> {
+                        player
+                    }
+
                     "getTopInventory" -> {
                         top
                     }
@@ -270,7 +424,9 @@ internal class ProfileTemporaryItemsTest {
 
                     "setCursor" -> {
                         cursor = args.single() as ItemStack?
-                        onClear()
+                        if (cursor == null) {
+                            onClear()
+                        }
                     }
 
                     else -> {
@@ -278,7 +434,15 @@ internal class ProfileTemporaryItemsTest {
                     }
                 }
             }
-        var player = newSession()
+        val replacementStack = input()
+        val replacement =
+            proxy<InventoryView> { method, _ ->
+                when (method) {
+                    "getCursor" -> replacementStack
+                    else -> error("Unexpected operation on the replacement view: $method")
+                }
+            }
+        var player: Player = newSession()
         private val scheduler =
             proxy<BukkitScheduler> { method, args ->
                 check(method == "runTask")
@@ -301,33 +465,55 @@ internal class ProfileTemporaryItemsTest {
         private val plugin =
             proxy<Plugin> { method, _ ->
                 when (method) {
-                    "isEnabled" -> true
+                    "isEnabled" -> enabled
                     "getServer" -> server
                     "getLogger" -> logger
                     else -> error(method)
                 }
             }
         private val profiles =
-            ProfileAccess { ProfileState.admitted(ProfileMode.SURVIVAL) }
-        private val actions = ProfileActionGuard(profiles, proxy<PluginSettings> { name, _ -> error(name) })
+            ProfileAccess { ProfileState.admitted(mode) }
+        private val world = proxy<World> { method, _ -> if (method == "getName") "test" else error(method) }
+        private val settings =
+            object : PluginSettings {
+                override val current = PluginConfigurationReader().read("config-version: 1\ndefaults: {}\nworlds: {}")
+            }
+        private val actions = ProfileActionGuard(profiles, settings)
         private val store =
             TemporaryItemStore.create(
                 logger = { logger },
-                serialize = { byteArrayOf(it.size.toByte()) },
-                deserialize = { listOf(stack) },
+                serialize = { items -> items.map { if (it === stack) 1.toByte() else 2.toByte() }.toByteArray() },
+                deserialize = { bytes -> bytes.map { if (it.toInt() == 1) stack else extra } },
             )
-        val items = ProfileTemporaryItems(profiles, actions, plugin, store)
+        val recovery = TemporaryItemRecovery(profiles, actions, plugin, store)
+        val items = ProfileTemporaryItems(plugin, store, recovery)
+
+        init {
+            recovery.attach()
+        }
+
+        fun nestedClose() {
+            val listener = TemporaryItemListener(profiles, actions, plugin, items, recovery)
+            listener.onClose(InventoryCloseEvent(view, InventoryCloseEvent.Reason.PLAYER))
+            assertTrue(tasks.isEmpty())
+        }
+
+        fun closeOverflow(authorizeRetry: () -> Boolean = { true }) {
+            slot = extra
+            items.closeCreativeOverflow(player, view, scheduleRecovery = true, authorizeRetry = authorizeRetry)
+        }
 
         fun newSession(): Player =
             proxy { method, args ->
                 when (method) {
                     "getUniqueId" -> id
-                    "isDead" -> false
+                    "isDead" -> dead
                     "isOnline" -> true
-                    "getGameMode" -> GameMode.SURVIVAL
+                    "getGameMode" -> gameMode
+                    "getWorld" -> world
                     "getPersistentDataContainer" -> data
                     "getInventory" -> inventory
-                    "getOpenInventory" -> if (viewOpen) view else proxy<InventoryView> { name, _ -> error(name) }
+                    "getOpenInventory" -> if (viewOpen) view else replacement
                     "equals" -> (args.single() as? Player)?.uniqueId == id
                     "hashCode" -> id.hashCode()
                     else -> error(method)
@@ -335,13 +521,16 @@ internal class ProfileTemporaryItemsTest {
             }
 
         fun recover() {
-            items.schedule(player)
+            recovery.schedule(player)
             tick()
         }
 
         fun tick() = tasks.removeFirst().run()
 
-        private fun write(key: Any?) {
+        private fun write(
+            key: Any?,
+            value: ByteArray?,
+        ) {
             if (key != queue) {
                 if (failWrite) {
                     throw archiveFailure
@@ -351,11 +540,15 @@ internal class ProfileTemporaryItemsTest {
                 return
             }
 
+            writes++
             if (failWrite) {
                 throw writeFailure
             }
 
-            queued = false
+            bytes = value
+            if (value != null) {
+                afterWrite()
+            }
         }
 
         private inline fun <reified T> proxy(crossinline call: (String, Array<out Any?>) -> Any?): T =

@@ -3,37 +3,21 @@
 
 package ru.h1karo.sharecontrol.paper.event.profiles.temporary
 
-import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent
-import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
 import org.bukkit.entity.Player
-import org.bukkit.event.EventHandler
-import org.bukkit.event.EventPriority
-import org.bukkit.event.Listener
-import org.bukkit.event.inventory.InventoryCloseEvent
-import org.bukkit.event.inventory.InventoryType
-import org.bukkit.event.player.PlayerChangedWorldEvent
-import org.bukkit.event.player.PlayerJoinEvent
-import org.bukkit.event.player.PlayerQuitEvent
-import org.bukkit.event.server.PluginDisableEvent
-import org.bukkit.inventory.CraftingInventory
 import org.bukkit.inventory.InventoryView
-import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
-import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.paper.diagnostics.PlayerStorageDiagnostics
-import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore
+import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore.Destination
 import java.util.IdentityHashMap
 
-@Suppress("TooManyFunctions")
+/** Owns each live view until its inputs are committed or conditionally restored. */
 internal class ProfileTemporaryItems(
-    private val profiles: ProfileAccess,
-    private val actions: ProfileActionGuard,
-    private val plugin: Plugin,
+    plugin: Plugin,
     private val store: TemporaryItemStore,
-) : Listener {
-    private val scheduled = IdentityHashMap<Player, Any>()
+    private val recovery: TemporaryItemRecovery,
+) {
     private val retaining = IdentityHashMap<InventoryView, TemporaryProfileInventory>()
     private val diagnostics = PlayerStorageDiagnostics { plugin.logger }
 
@@ -41,255 +25,125 @@ internal class ProfileTemporaryItems(
         cause: RuntimeException? = null,
     ) : RuntimeException("Temporary profile inputs could not be settled", cause)
 
+    fun isRetaining(view: InventoryView): Boolean = view in retaining
+
+    /** A nested close can drain slots but cannot commit, retry or schedule the outer batch. */
+    fun close(
+        player: Player,
+        owner: ProfileMode?,
+        view: InventoryView,
+        scheduleRecovery: Boolean,
+    ) {
+        val destination = settleClosingBatch(player, owner, view)
+        if (scheduleRecovery && destination == Destination.QUEUE) {
+            recovery.schedule(player)
+        }
+    }
+
+    fun closeCreativeOverflow(
+        player: Player,
+        view: InventoryView,
+        scheduleRecovery: Boolean,
+        authorizeRetry: () -> Boolean,
+    ) {
+        if (isRetaining(view)) {
+            settleClosingBatch(player, ProfileMode.CREATIVE, view)
+            return
+        }
+
+        val inventory = player.inventory
+        val inputs = TemporaryProfileInventory.capture(view)
+        if (!inputs.overflows(inventory)) {
+            return
+        }
+
+        val first = settleClosingBatch(player, ProfileMode.CREATIVE, view)
+        var second: Destination? = null
+        if (player.openInventory === view && inputs.hasLiveInputs()) {
+            val authorized = authorizeRetry()
+            if (authorized && player.openInventory === view) {
+                second = settleClosingBatch(player, ProfileMode.CREATIVE, view)
+            }
+        }
+
+        val queued = first == Destination.QUEUE || second == Destination.QUEUE
+        if (queued && scheduleRecovery) {
+            recovery.schedule(player)
+        }
+    }
+
+    private fun settleClosingBatch(
+        player: Player,
+        owner: ProfileMode?,
+        view: InventoryView,
+    ): Destination? =
+        try {
+            retain(player, owner, view)
+        } catch (_: SettlementFailure) {
+            // Close cannot be cancelled. A prior committed batch still needs its restore.
+            null
+        }
+
     /**
-     * Queue the captured inputs or archive them for manual recovery when no owner is available.
-     * A nested close only drains the remaining slots. The outer operation owns persistence and rollback.
+     * Returns the committed destination, or null for empty inputs or a nested drain.
      * @throws SettlementFailure if the outer operation fails after capture.
      */
     fun retain(
         player: Player,
         owner: ProfileMode?,
         view: InventoryView = player.openInventory,
-    ) {
+    ): Destination? {
         val active = retaining[view]
         if (active != null) {
             active.clearRemaining()
-            return
+            return null
         }
 
-        val temporary = TemporaryProfileInventory.capture(view)
-        if (temporary.items.isNotEmpty()) {
-            retainNew(player, owner, view, temporary)
-        }
+        return settle(player, owner, view, discard = false)
     }
 
-    /**
-     * Consume personal inputs only on a confirmed Creative death without inventory retention.
-     * @throws SettlementFailure if a retention owns the view or clearing fails after capture.
-     */
+    /** @throws SettlementFailure if a retention owns the view or clearing fails after capture. */
     fun discard(player: Player) {
         val view = player.openInventory
-        if (view in retaining) {
+        if (isRetaining(view)) {
             throw SettlementFailure()
         }
 
-        val temporary = TemporaryProfileInventory.capture(view)
-        if (temporary.items.isNotEmpty()) {
-            retainNew(player, ProfileMode.CREATIVE, view, temporary, discard = true)
-        }
+        settle(player, ProfileMode.CREATIVE, view, discard = true)
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun retainNew(
+    private fun settle(
         player: Player,
         owner: ProfileMode?,
         view: InventoryView,
-        temporary: TemporaryProfileInventory,
-        discard: Boolean = false,
-    ) {
+        discard: Boolean,
+    ): Destination? {
+        val temporary = TemporaryProfileInventory.capture(view)
+        if (temporary.items.isEmpty()) {
+            return null
+        }
+
         retaining[view] = temporary
         try {
             val inputs = store.capture(temporary.items)
-            // Clearing the view can synchronously close it. Append after any nested retention.
-            temporary.clearAnd(
+            // Clearing can synchronously close a different view and append to the same queue.
+            return temporary.clearAnd(
                 canRestore = { player.openInventory === view },
                 preserve = { removed -> store.archive(player, owner, removed) },
             ) {
                 if (discard) {
-                    // A newly populated slot would otherwise survive death via the close queue.
                     check(!temporary.hasLiveInputs()) { "A temporary input was added during Creative death" }
-                    return@clearAnd
+                    null
+                } else {
+                    store.append(player, owner, temporary.items, inputs)
                 }
-
-                store.append(player, owner, temporary.items, inputs)
             }
         } catch (failure: RuntimeException) {
-            reportRecoveryFailure(player, failure)
+            diagnostics.report("preserve temporary profile items", player.uniqueId, failure)
             throw SettlementFailure(failure)
         } finally {
             retaining.remove(view)
         }
     }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    fun onClose(event: InventoryCloseEvent) {
-        val player = event.player as? Player ?: return
-        retainBlocked(player, event.view, scheduleRecovery = true)
-    }
-
-    private fun retainBlocked(
-        player: Player,
-        view: InventoryView,
-        scheduleRecovery: Boolean = false,
-    ) {
-        if (view !in retaining && !actions.blocks(player)) {
-            return
-        }
-
-        retainOwned(player, view, scheduleRecovery)
-    }
-
-    private fun retainOwned(
-        player: Player,
-        view: InventoryView,
-        scheduleRecovery: Boolean = false,
-    ) {
-        val state = profiles.state(player.uniqueId)
-        try {
-            retain(player, state.playableMode, view)
-        } catch (_: SettlementFailure) {
-            // Close and quit cannot be cancelled. Failed retention must not start a restore.
-            return
-        }
-
-        if (scheduleRecovery) {
-            schedule(player)
-        }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    fun onJoin(event: PlayerJoinEvent) {
-        schedule(event.player)
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    fun onQuit(event: PlayerQuitEvent) {
-        val player = event.player
-        scheduled.remove(player)
-
-        val view = player.openInventory
-        // Paper can return the default menu's cursor after quit without firing a close event.
-        if (view.isDefaultCraftingMenu()) {
-            retainOwned(player, view)
-        }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    fun onRespawn(event: PlayerPostRespawnEvent) {
-        schedule(event.player)
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    fun onWorldChange(event: PlayerChangedWorldEvent) {
-        schedule(event.player)
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    fun onPluginDisable(event: PluginDisableEvent) {
-        if (event.plugin !== plugin) {
-            return
-        }
-
-        cancelScheduledRecovery()
-        if (plugin.server.isStopping) {
-            // Paper returns open menu inputs after disabling the plugins.
-            for (player in plugin.server.onlinePlayers) {
-                val view = player.openInventory
-                if (view.isDefaultCraftingMenu()) {
-                    retainOwned(player, view)
-                } else {
-                    retainBlocked(player, view)
-                }
-            }
-        }
-    }
-
-    fun cancelScheduledRecovery() {
-        scheduled.clear()
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    fun onSlotChange(event: PlayerInventorySlotChangeEvent) {
-        schedule(event.player)
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    fun schedule(player: Player) {
-        if (!plugin.isEnabled || !player.isOnline) {
-            return
-        }
-
-        val hasQueue = store.hasQueue(player)
-        if (!hasQueue || player in scheduled) {
-            return
-        }
-
-        val token = Any()
-        scheduled[player] = token
-        try {
-            plugin.server.scheduler.runTask(plugin, Runnable { restoreScheduled(player, token) })
-        } catch (failure: RuntimeException) {
-            scheduled.remove(player, token)
-            diagnostics.report("schedule temporary profile recovery", player.uniqueId, failure)
-        }
-    }
-
-    private fun restoreScheduled(
-        player: Player,
-        token: Any,
-    ) {
-        val current = scheduled.remove(player, token)
-        if (!current || !plugin.isEnabled) {
-            return
-        }
-
-        if (plugin.server.getPlayer(player.uniqueId) === player && !player.isDead) {
-            restore(player)
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun restore(player: Player) {
-        if (actions.blocks(player)) {
-            return
-        }
-
-        val state = profiles.state(player.uniqueId)
-        val owner = state.playableMode ?: return
-        try {
-            val items = store.readQueue(player, owner)
-            if (items.isNotEmpty()) {
-                restoreInventory(player, owner, items)
-            }
-        } catch (failure: RuntimeException) {
-            reportRecoveryFailure(player, failure)
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun restoreInventory(
-        player: Player,
-        owner: ProfileMode,
-        items: List<ItemStack>,
-    ) {
-        val inventory = player.inventory
-        val before = inventory.storageContents.map { it?.clone() }.toTypedArray()
-        try {
-            val remaining = items.mapNotNull { item -> inventory.addItem(item.clone())[0] }
-            if (remaining != items) {
-                store.replaceQueue(player, owner, remaining)
-            }
-        } catch (failure: RuntimeException) {
-            try {
-                inventory.storageContents = before
-            } catch (rollback: RuntimeException) {
-                // Providers may reuse the write exception on a later attempt.
-                throw IllegalStateException("Temporary inventory rollback failed", failure).apply {
-                    addSuppressed(rollback)
-                }
-            }
-
-            throw failure
-        }
-    }
-
-    private fun reportRecoveryFailure(
-        player: Player,
-        failure: RuntimeException,
-    ) {
-        diagnostics.report("preserve temporary profile items", player.uniqueId, failure)
-    }
 }
-
-private fun InventoryView.isDefaultCraftingMenu(): Boolean =
-    topInventory is CraftingInventory && topInventory.type == InventoryType.CRAFTING

@@ -14,6 +14,7 @@ import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.LoomInventory
 import org.bukkit.inventory.MerchantInventory
+import org.bukkit.inventory.PlayerInventory
 import org.bukkit.inventory.SmithingInventory
 import org.bukkit.inventory.StonecutterInventory
 
@@ -26,6 +27,17 @@ internal class TemporaryProfileInventory private constructor(
     private var clearFailure: RuntimeException? = null
     val items: List<ItemStack> = inputs.map(Input::item)
 
+    // Count each stack independently. If a merge is necessary, let the profile queue do it safely.
+    fun overflows(inventory: PlayerInventory): Boolean {
+        val slots =
+            items.sumOf { item ->
+                val limit = minOf(inventory.maxStackSize, item.maxStackSize)
+                1 + (item.amount - 1) / limit
+            }
+        val space = inventory.storageContents.count { it == null || it.isEmpty }
+        return slots > space
+    }
+
     // A preparation callback can populate a slot that was empty in the original snapshot.
     fun hasLiveInputs(): Boolean {
         if (view.cursor.present() != null) {
@@ -36,15 +48,15 @@ internal class TemporaryProfileInventory private constructor(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    fun clearAnd(
+    fun <T> clearAnd(
         canRestore: () -> Boolean = { true },
         preserve: (List<ItemStack>) -> Unit = {},
-        store: () -> Unit,
-    ) {
+        store: () -> T,
+    ): T {
         try {
             clearRemaining()
             check(inputs.all { read(it.slot).present() == null }) { "A temporary slot was refilled during retention" }
-            store()
+            return store()
         } catch (failure: RuntimeException) {
             clearFailure = failure
             throw recover(canRestore, preserve, failure)

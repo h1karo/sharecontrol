@@ -13,6 +13,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.ProfileDeathListener
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.proxy
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryItemRecovery
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore
 import java.util.logging.Logger
@@ -27,7 +28,8 @@ internal class ModeRespawn(
         val actions = ProfileActionGuard(profiles, settings)
         val plugin = proxy(Plugin::class.java) { method, _ -> error("Unexpected plugin call: $method") }
         val store = TemporaryItemStore.create(logger = { logger })
-        val temporary = ProfileTemporaryItems(profiles, actions, plugin, store)
+        val recovery = TemporaryItemRecovery(profiles, actions, plugin, store)
+        val temporary = ProfileTemporaryItems(plugin, store, recovery)
         val listener = ProfileDeathListener(profiles, admission, actions, temporary)
         val spawn = Location(player.world, 0.0, 64.0, 0.0)
         val bedSpawn = false

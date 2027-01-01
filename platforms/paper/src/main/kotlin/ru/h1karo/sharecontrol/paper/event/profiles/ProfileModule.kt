@@ -26,6 +26,8 @@ import ru.h1karo.sharecontrol.paper.event.profiles.admission.AdmissionContinuati
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileAdmission
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileMessages
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryItemListener
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryItemRecovery
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.storage.profiles.PaperPlayerProfiles
 import ru.h1karo.sharecontrol.paper.storage.profiles.TemporaryItemStore
@@ -59,22 +61,41 @@ internal class ProfileModule : AbstractModule() {
 
     @Provides
     @Singleton
-    fun provideTemporaryItems(
+    fun provideStore(plugin: JavaPlugin): TemporaryItemStore = TemporaryItemStore.create(logger = { plugin.logger })
+
+    @Provides
+    @Singleton
+    fun provideRecovery(
         profiles: ProfileAccess,
         actions: ProfileActionGuard,
         plugin: JavaPlugin,
-    ): ProfileTemporaryItems {
-        val store = TemporaryItemStore.create(logger = { plugin.logger })
-        return ProfileTemporaryItems(profiles, actions, plugin, store)
-    }
+        store: TemporaryItemStore,
+    ): TemporaryItemRecovery = TemporaryItemRecovery(profiles, actions, plugin, store)
+
+    @Provides
+    @Singleton
+    fun provideTemporaryItems(
+        plugin: JavaPlugin,
+        store: TemporaryItemStore,
+        recovery: TemporaryItemRecovery,
+    ): ProfileTemporaryItems = ProfileTemporaryItems(plugin, store, recovery)
+
+    @Provides
+    fun provideTemporaryListener(
+        profiles: ProfileAccess,
+        actions: ProfileActionGuard,
+        plugin: JavaPlugin,
+        items: ProfileTemporaryItems,
+        recovery: TemporaryItemRecovery,
+    ): TemporaryItemListener = TemporaryItemListener(profiles, actions, plugin, items, recovery)
 
     @ProvidesIntoSet
     fun recoverTemporaryItemsOnReload(
         plugin: JavaPlugin,
-        temporaryItems: ProfileTemporaryItems,
+        recovery: TemporaryItemRecovery,
     ): ConfigurationReloadListener =
         ConfigurationReloadListener {
-            plugin.server.onlinePlayers.forEach(temporaryItems::schedule)
+            plugin.server.onlinePlayers.forEach(recovery::schedule)
         }
 
     @Provides
@@ -102,13 +123,13 @@ internal class ProfileModule : AbstractModule() {
     fun provideContinuations(
         plugin: JavaPlugin,
         profiles: ProfileCoordinator,
-        temporaryItems: ProfileTemporaryItems,
+        recovery: TemporaryItemRecovery,
     ): AdmissionContinuations =
         AdmissionContinuations(
             profiles,
             nextTick = { task -> plugin.server.scheduler.runTask(plugin, Runnable(task)) },
             registered = { plugin.server.getPlayer(it) },
             enabled = { plugin.isEnabled },
-            scheduleRecovery = temporaryItems::schedule,
+            scheduleRecovery = recovery::schedule,
         )
 }
