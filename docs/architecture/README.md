@@ -134,7 +134,7 @@ A second plugin Survival request inside a forced setter needs personal permissio
 
 If `ProfileLifecycle` stops during a login setter, the guarded continuation cannot start another admission action, kick the player or schedule item recovery when the setter returns. If the plugin remains loaded, the returning setter can still settle its bound attempt against the actual mode for the same session.
 
-Before removing listeners, `ProfileLifecycle` checks the plugin's enabled flag. On full disable, `ModeRequests` cancels the bound event of every active login setter, including outer calls hidden by nested requests. `ProfileCoordinator` detaches only the matching login membership. Disable during item cleanup after a checkpoint ends listener processing. Returning setters skip mode reads, journal settlement and notices. Any existing PREPARED journal remains for the next login.
+Before removing listeners, `ProfileLifecycle` checks the plugin's enabled flag. On full disable, `ModeRequests` cancels the bound event of every active login setter, including outer calls hidden by nested requests. `ProfileCoordinator` detaches only the matching login membership. During quarantine, `ProfileSession` rechecks attachment after logging the warning and after the marker operation. A detached session starts no further writes or item cleanup. A save already in progress keeps its confirmation and conditional rollback. Disable during item cleanup after a checkpoint ends listener processing. Returning setters skip mode reads, journal settlement and notices. Any existing PREPARED journal remains for the next login.
 
 ## Commands and permissions
 
