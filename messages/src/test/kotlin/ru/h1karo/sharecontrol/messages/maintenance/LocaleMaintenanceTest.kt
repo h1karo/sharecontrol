@@ -13,9 +13,11 @@ import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import ru.h1karo.sharecontrol.messages.argumentNames
 import ru.h1karo.sharecontrol.messages.files.publishLocaleFile
+import ru.h1karo.sharecontrol.messages.history.LocaleMetadataStore
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.logging.Logger
 
 internal class LocaleMaintenanceTest {
     @TempDir
@@ -115,11 +117,23 @@ internal class LocaleMaintenanceTest {
                 "base.two" to ReferenceTemplate("New two", emptySet()),
                 "base.added" to ReferenceTemplate("Added", emptySet()),
             )
-        val running = LocaleMaintenance(root, current)
+        val logger = Logger.getAnonymousLogger()
+        var available = false
+        val store =
+            LocaleMetadataStore(root, logger) { path, original, updated ->
+                if (!available) {
+                    throw IOException("Disk full")
+                }
+
+                publishLocaleFile(path, original, updated)
+            }
+        val running = LocaleMaintenance(root, current, store, logger)
 
         val history = root.resolve("locale-history.properties")
         val originalHistory = Files.readAllBytes(history)
         val originalCatalog = Files.readAllBytes(spanish)
+        assertThrows(IOException::class.java) { running.recordStartedReference() }
+        available = true
         val before = running.check("es")
         assertFalse(before.containsLine("history-gap"))
         val review = before.single { it.key == "review" && it.arguments["key"] == "base.one" }
@@ -374,7 +388,7 @@ internal class LocaleMaintenanceTest {
     fun startedReferenceRetainsTemplatesFromConstruction() {
         val original = ReferenceTemplate("Original", emptySet())
         val templates = mutableMapOf("base.key" to original)
-        val maintenance = LocaleMaintenance(root, templates)
+        val maintenance = LocaleMaintenance(root, templates, Logger.getAnonymousLogger())
         templates.clear()
         maintenance.recordStartedReference()
         install("es", "base.key=Hola")
@@ -385,7 +399,9 @@ internal class LocaleMaintenanceTest {
 
     private fun start(vararg references: Pair<String, String>): LocaleMaintenance {
         val templates = references.toMap().mapValues { (_, text) -> ReferenceTemplate(text, argumentNames(text)) }
-        return LocaleMaintenance(root, templates).also(LocaleMaintenance::recordStartedReference)
+        val maintenance = LocaleMaintenance(root, templates, Logger.getAnonymousLogger())
+        maintenance.recordStartedReference()
+        return maintenance
     }
 
     private fun install(

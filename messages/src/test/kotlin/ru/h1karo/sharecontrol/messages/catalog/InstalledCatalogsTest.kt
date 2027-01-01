@@ -20,6 +20,7 @@ import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import java.util.logging.Logger
 
 internal class InstalledCatalogsTest {
     @TempDir
@@ -195,7 +196,7 @@ internal class InstalledCatalogsTest {
         val store = store()
         val locales = Files.createDirectories(directory.resolve("locales"))
         val path = Files.writeString(locales.resolve("fr.PROPERTIES"), "installed.usage=Aide\n")
-        val service = LocaleMaintenance(directory, store.reference())
+        val service = LocaleMaintenance(directory, store.reference(), Logger.getAnonymousLogger())
         service.recordStartedReference()
         val settings = LocaleSettings(console = Locale.FRENCH, default = Locale.FRENCH)
         val usage = Message("installed", "usage")
@@ -247,7 +248,7 @@ internal class InstalledCatalogsTest {
         assertEquals("Packaged Alex", MessageService { snapshot }.resolve(coded, null).plainText())
         assertEquals("Uso", snapshot.template(Message("installed", "usage"), null))
 
-        val service = LocaleMaintenance(directory, store.reference())
+        val service = LocaleMaintenance(directory, store.reference(), Logger.getAnonymousLogger())
         service.recordStartedReference()
         val history = directory.resolve("locale-history.properties")
         val before = Files.readAllBytes(history)

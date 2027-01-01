@@ -10,9 +10,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import ru.h1karo.sharecontrol.messages.argumentNames
+import ru.h1karo.sharecontrol.messages.history.LocaleMetadataStore
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.logging.Logger
 
 internal class LocaleApprovalWriteFailureTest {
     @TempDir
@@ -68,9 +70,12 @@ internal class LocaleApprovalWriteFailureTest {
 
     private fun approveWithFailedHistoryWrite(scope: LocaleApprovalScope): List<LocaleReportLine> =
         approveWithHistory(scope) { root, currentReference ->
-            LocaleMaintenance(root, currentReference) { _, _ ->
-                throw IOException("Simulated metadata publication failure")
-            }
+            val logger = Logger.getAnonymousLogger()
+            val store =
+                LocaleMetadataStore(root, logger) { _, _, _ ->
+                    throw IOException("Simulated metadata publication failure")
+                }
+            LocaleMaintenance(root, currentReference, store, logger)
         }
 
     private fun approveWithUnreadableHistory(scope: LocaleApprovalScope): List<LocaleReportLine> =
@@ -78,7 +83,7 @@ internal class LocaleApprovalWriteFailureTest {
             val history = root.resolve("locale-history.properties")
             Files.delete(history)
             Files.createDirectory(history)
-            LocaleMaintenance(root, currentReference)
+            LocaleMaintenance(root, currentReference, Logger.getAnonymousLogger())
         }
 
     private fun approveWithHistory(
@@ -110,7 +115,7 @@ internal class LocaleApprovalWriteFailureTest {
                 "updates.invalid" to "Update expects {name}",
             )
         val oldReference = oldEnglish.toReferenceTemplates()
-        LocaleMaintenance(root, oldReference).recordStartedReference()
+        LocaleMaintenance(root, oldReference, Logger.getAnonymousLogger()).recordStartedReference()
 
         val locales = Files.createDirectories(root.resolve("locales"))
         Files.writeString(
@@ -134,7 +139,7 @@ internal class LocaleApprovalWriteFailureTest {
                     "updates.pending" to "Pending update",
                 )
         val currentReference = currentEnglish.toReferenceTemplates()
-        val current = LocaleMaintenance(root, currentReference)
+        val current = LocaleMaintenance(root, currentReference, Logger.getAnonymousLogger())
         current.recordStartedReference()
         current.sync("es")
         return currentReference

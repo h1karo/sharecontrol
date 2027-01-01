@@ -12,6 +12,7 @@ import ru.h1karo.sharecontrol.messages.files.publishLocaleFile
 import ru.h1karo.sharecontrol.messages.history.LocaleMetadata
 import ru.h1karo.sharecontrol.messages.history.LocaleMetadataStore
 import ru.h1karo.sharecontrol.messages.history.ReferenceSnapshot
+import ru.h1karo.sharecontrol.messages.history.warnHistory
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleCatalogSync.syncCatalog
 import ru.h1karo.sharecontrol.messages.parseLocaleTag
 import ru.h1karo.sharecontrol.messages.toLocaleKey
@@ -19,18 +20,20 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import java.util.logging.Logger
 
 /** Maintains physical translations separately from the active runtime snapshot. */
 class LocaleMaintenance internal constructor(
     dataDirectory: Path,
     english: Map<String, ReferenceTemplate>,
-    private val metadata: LocaleMetadataStore = LocaleMetadataStore(dataDirectory),
-    private val writeApprovalMetadata: (LocaleMetadataStore.Loaded, LocaleMetadata) -> Unit = metadata::write,
+    private val metadata: LocaleMetadataStore,
+    private val logger: Logger,
 ) {
     constructor(
         dataDirectory: Path,
         english: Map<String, ReferenceTemplate>,
-    ) : this(dataDirectory, english, LocaleMetadataStore(dataDirectory))
+        logger: Logger,
+    ) : this(dataDirectory, english, LocaleMetadataStore(dataDirectory, logger), logger)
 
     private val directory = dataDirectory.resolve("locales")
     private val reference = ReferenceSnapshot(english)
@@ -45,13 +48,11 @@ class LocaleMaintenance internal constructor(
     @Throws(IOException::class)
     fun recordStartedReference() {
         val loaded = metadata.read()
-        val previous = loaded.metadata
-        if (previous?.current == reference) {
-            return
+        val previous = loaded.findMetadata()
+        val next = previous?.alignedWith(reference) ?: LocaleMetadata(reference)
+        if (next != previous) {
+            metadata.write(loaded, next)
         }
-
-        val next = previous?.rotate(reference) ?: LocaleMetadata(reference)
-        metadata.write(loaded, next)
     }
 
     @Synchronized
@@ -111,11 +112,16 @@ class LocaleMaintenance internal constructor(
                     metadata.read()
                 } catch (failure: IOException) {
                     val assessment = assessCatalog(document, target.displayPath, english, history = null)
-                    val error = fileFailure(metadata.path, failure)
+                    val error = approvalFailure(failure)
                     return@withTarget approvalReport(target, scope, assessment, approved = 0, error = error)
                 }
             approveTranslations(target, scope, document, loaded)
         }
+
+    private fun approvalFailure(failure: IOException): LocaleReportLine {
+        logger.warnHistory("Cannot record translation approvals in ${metadata.path}.", failure)
+        return fileFailure(metadata.path, failure)
+    }
 
     private fun approveTranslations(
         target: LocaleTarget,
@@ -123,16 +129,16 @@ class LocaleMaintenance internal constructor(
         document: CatalogDocument,
         loaded: LocaleMetadataStore.Loaded,
     ): List<LocaleReportLine> {
-        val state = loaded.metadata?.aligned() ?: LocaleMetadata(reference)
+        val state = loaded.findMetadata()?.alignedWith(reference) ?: LocaleMetadata(reference)
         val assessment = assessCatalog(document, target.displayPath, english, state)
         val candidates =
             if (scope is LocaleApprovalScope.Key) setOf(scope.key) else state.reviewKeys(target.normalizedTag)
         val updated = newApprovals(target, scope, candidates, assessment, state)
         if (updated.isNotEmpty()) {
             try {
-                writeApprovalMetadata(loaded, state.copy(approvals = state.approvals + updated))
+                metadata.write(loaded, state.copy(approvals = state.approvals + updated))
             } catch (failure: IOException) {
-                val error = fileFailure(metadata.path, failure)
+                val error = approvalFailure(failure)
                 return approvalReport(target, scope, assessment, approved = 0, error = error)
             }
         }
@@ -193,7 +199,7 @@ class LocaleMaintenance internal constructor(
     private fun historyForCheck(): HistoryForCheck {
         val state =
             try {
-                metadata.read().metadata?.aligned()
+                metadata.read().findMetadata()?.alignedWith(reference)
             } catch (failure: IOException) {
                 val reason = failure.message ?: failure.javaClass.simpleName
                 return HistoryForCheck(
@@ -209,8 +215,6 @@ class LocaleMaintenance internal constructor(
             }
         return HistoryForCheck(state, diagnostic)
     }
-
-    private fun LocaleMetadata.aligned(): LocaleMetadata = if (current == reference) this else rotate(reference)
 
     private fun translationReviews(
         target: LocaleTarget,

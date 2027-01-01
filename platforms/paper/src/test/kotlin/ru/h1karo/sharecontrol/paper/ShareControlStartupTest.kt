@@ -14,6 +14,7 @@ import com.google.inject.multibindings.Multibinder
 import com.google.inject.multibindings.ProvidesIntoMap
 import com.google.inject.multibindings.StringMapKey
 import com.google.inject.util.Modules
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
@@ -76,6 +77,8 @@ internal class ShareControlStartupTest {
         assertSame(injector.getInstance(PaperCommands::class.java), probe.exposedCommand)
         assertEquals(setOf("instrumented"), probe.exposedCommand?.branchNames)
         assertTrue(Files.size(history) > 0)
+        assertTrue(probe.logs.isEmpty())
+        assertTrue(backups().isEmpty())
         runtime.stop()
         assertFalse(checkNotNull(probe.session).invoke())
         probe.commands()
@@ -118,6 +121,39 @@ internal class ShareControlStartupTest {
             ),
             probe.events,
         )
+    }
+
+    private fun backups(): List<Path> = Files.newDirectoryStream(directory, "locale-history.*.bak").use { it.toList() }
+
+    @Test
+    fun resetWarnsOnceWithoutPrintingKeysAndKeepsTheInstalledTranslationActive() {
+        val original = "private-key=one\nprivate-key=two".toByteArray()
+        Files.write(directory.resolve("locale-history.properties"), original)
+        val russian = Files.createDirectories(directory.resolve("locales")).resolve("ru.properties")
+        val installed = "base.help=Custom help\n"
+        Files.writeString(russian, installed)
+        val probe = StartupProbe()
+        val first = injector(probe, BaseMessages.domain)
+        first.enable()
+
+        val backup = backups().single()
+        assertArrayEquals(original, Files.readAllBytes(backup))
+        val warning = probe.logs.single()
+        assertEquals(Level.WARNING, warning.level)
+        assertTrue(warning.message.contains(backup.toString()))
+        assertTrue(warning.message.contains("duplicate"))
+        assertFalse(warning.message.contains("private-key"))
+        val messages = first.getInstance(MessageService::class.java)
+        assertEquals("Custom help", messages.resolve(BaseMessages.help(), null).plainText())
+        assertEquals(installed, Files.readString(russian))
+        first.getInstance(PluginRuntime::class.java).stop()
+
+        val next = StartupProbe()
+        val second = injector(next, BaseMessages.domain)
+        second.enable()
+        assertTrue(next.logs.isEmpty())
+        assertEquals(listOf(backup), backups())
+        second.getInstance(PluginRuntime::class.java).stop()
     }
 
     @Test
@@ -206,6 +242,7 @@ internal class ShareControlStartupTest {
 
         @Test
         fun deferredFailureRollsBackOnceAndKeepsTheOriginalFailure() {
+            val history = Files.writeString(directory.resolve("locale-history.properties"), "version=2")
             val failure = IllegalStateException("registrar failed")
             val cleanup = IllegalStateException("detach failed")
             val probe = StartupProbe(deferred = true)
@@ -221,7 +258,8 @@ internal class ShareControlStartupTest {
             probe.commands()
             injector.getInstance(PluginRuntime::class.java).stop()
             assertEquals(0, probe.resolutions)
-            assertFalse(Files.exists(directory.resolve("locale-history.properties")))
+            assertEquals("version=2", Files.readString(history))
+            assertTrue(backups().isEmpty())
             assertEquals(listOf("expose", "attach stopped", "unregister", "load stopped"), probe.events.takeLast(4))
         }
 
@@ -321,7 +359,8 @@ internal class ShareControlStartupTest {
             val logger = Logger.getAnonymousLogger()
             logger.useParentHandlers = false
             logger.addHandler(probe)
-            val completion = LocaleStartupCompletion(LocaleMaintenance(directory, catalogs.reference()), logger)
+            val maintenance = LocaleMaintenance(directory, catalogs.reference(), logger)
+            val completion = LocaleStartupCompletion(maintenance, logger)
             return StartupCompletion {
                 probe.events += "started"
                 completion.onStarted()

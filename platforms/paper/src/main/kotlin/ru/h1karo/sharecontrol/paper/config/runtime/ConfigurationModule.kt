@@ -49,5 +49,5 @@ internal class ConfigurationModule : AbstractModule() {
     fun provideLocaleMaintenance(
         plugin: JavaPlugin,
         catalogs: MessageCatalogStore,
-    ): LocaleMaintenance = LocaleMaintenance(plugin.dataFolder.toPath(), catalogs.reference())
+    ): LocaleMaintenance = LocaleMaintenance(plugin.dataFolder.toPath(), catalogs.reference(), plugin.logger)
 }

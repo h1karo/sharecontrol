@@ -17,6 +17,7 @@ import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
 import ru.h1karo.sharecontrol.paper.command.BaseMessages
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.logging.Logger
 
 internal class LocaleCommandsModuleTest {
     private val unexpectedTarget = { error("Unexpected target lookup") }
@@ -33,7 +34,7 @@ internal class LocaleCommandsModuleTest {
         val maintenance =
             Provider {
                 requests++
-                LocaleMaintenance(directory, mapOf("test.key" to reference))
+                LocaleMaintenance(directory, mapOf("test.key" to reference), Logger.getAnonymousLogger())
             }
         val branch = LocaleCommandsModule().locale(maintenance, CommandAuthorizer())
         val denied = Sender(granted = false)
@@ -61,7 +62,7 @@ internal class LocaleCommandsModuleTest {
         @TempDir directory: Path,
     ) {
         val sender = Sender(granted = true)
-        val provider = Provider { LocaleMaintenance(directory, emptyMap()) }
+        val provider = Provider { LocaleMaintenance(directory, emptyMap(), Logger.getAnonymousLogger()) }
         val branch = LocaleCommandsModule().locale(provider, CommandAuthorizer())
         val approve = listOf("APPROVE", "es")
         for (invalid in listOf(emptyList(), listOf("--domain"), listOf("--bad"), listOf("--all", "extra"))) {
