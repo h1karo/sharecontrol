@@ -31,7 +31,7 @@ classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar:$(paper_libraries
 javac -encoding UTF-8 -proc:none -classpath "$classpath" -d "$work/classes" \
     "$here/MessagesProbe.java" "$here/MessageFixture.java" "$here/CatalogUpgrade.java" "$here/PaperDelivery.java" \
     "$here/UpdateScenarios.java" "$here/ControlledUpdatePlatform.java" "$here/CachedUpdateNotices.java" \
-    "$here/ScheduleRecovery.java" "$here/UpdateCommandReplies.java"
+    "$here/PaperJoinNotices.java" "$here/ScheduleRecovery.java" "$here/UpdateCommandReplies.java"
 cp "$here/plugin.yml" "$work/classes/plugin.yml"
 jar --create --file "$server/plugins/QualificationMessages.jar" -C "$work/classes" .
 cd "$server"
@@ -52,6 +52,8 @@ grep -F 'PASS messages Paper drops reply after session invalidation' "$log"
 grep -F 'PASS messages Paper drops reply after disconnect' "$log"
 grep -F 'PASS messages Paper deferred reply uses current locale' "$log"
 grep -F 'PASS messages cached notice delivered through Paper with prefix and locale' "$log"
+test "$(grep -Fc 'PASS messages stop removed probe join handler' "$log")" = 2
+grep -F 'PASS messages Paper join after queued delivery' "$log"
 grep -F "Installed ShareControl version: $QUALIFICATION_VERSION" "$log"
 grep -F "Version de prueba $QUALIFICATION_VERSION" "$log"
 grep -F 'Ayuda de prueba' "$log"
