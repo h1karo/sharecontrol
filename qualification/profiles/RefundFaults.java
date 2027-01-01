@@ -20,6 +20,7 @@ import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundRecordCodec;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundQueue;
+import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
 
 final class RefundFaults extends ProfileActor {
@@ -28,6 +29,8 @@ final class RefundFaults extends ProfileActor {
     private enum Fault { BEFORE, AFTER, SILENT }
     private Fault saveFault;
     private Runnable beforeSave;
+    private AfterSave afterSave;
+    private interface AfterSave { void run() throws Exception; }
     private boolean duringCredit;
     private BedRefundQueue refunds;
     private PlayerFiles files;
@@ -52,6 +55,11 @@ final class RefundFaults extends ProfileActor {
             throw new IllegalStateException("interrupted save " + fault);
         }
         if (!failedSave) save();
+        if (afterSave != null) {
+            var callback = afterSave;
+            afterSave = null;
+            callback.run();
+        }
     }
 
     void run(Path directory) throws Exception {
@@ -64,8 +72,261 @@ final class RefundFaults extends ProfileActor {
         checkRecoveryBoundaries(world);
         checkWorldConfirmation();
         checkReplacedRollback();
+        checkPublicationReadFailure();
+        for (boolean variant : List.of(false, true)) {
+            checkConfirmedRollback(variant);
+            slots[7] = null;
+            save();
+            checkSplitEvidence(level, variant);
+            slots[7] = null;
+            save();
+        }
+        for (String marker : List.of("debit", "due", "legacy")) {
+            for (boolean live : List.of(false, true)) {
+                checkIncompleteConfirmation(live, marker);
+                slots[7] = null;
+                save();
+            }
+        }
         checkPublicationFaults();
         refunds.close();
+    }
+
+    private void checkConfirmedRollback(boolean dueFault) throws Exception {
+        var world = emptyContainer();
+        var rollback = key("rollback");
+        var queue = queue(interruptMarker(world, rollback, Fault.AFTER));
+        var refund = debt(7);
+        queue.record(player, refund);
+        save();
+        var level = Bukkit.getWorlds().getFirst();
+        var foot = level.getBlockAt(4, 95, 4);
+        var head = level.getBlockAt(5, 95, 4);
+        var chunk = foot.getChunk();
+        var original = data;
+        check(!chunk.getPluginChunkTickets().contains(sc), "unreserved rollback lane");
+        try (var pending = new PendingBlockChanges(sc, ignored -> false)) {
+            pending.reserve(List.of(foot, head), () -> {
+                try {
+                    queue.enqueue(refund);
+                    return true;
+                } catch (SaveBedRefund.PublicationFailure failure) {
+                    check(failure.getCause() instanceof IllegalStateException, "typed interrupted publication");
+                    return false;
+                }
+            });
+            online = false;
+            pending.settle();
+            var bytes = BedRefundRecordCodec.INSTANCE.encode(refund);
+            check(pending.contains(foot) && pending.contains(head) && chunk.getPluginChunkTickets().contains(sc)
+                && Arrays.equals(bytes, world.get(rollback, PersistentDataType.BYTE_ARRAY)),
+                "unconfirmed write retains both positions and ticket");
+            online = true;
+            if (dueFault) {
+                data = interruptMarker(original, key("due"), Fault.BEFORE);
+            } else {
+                beforeSave = () -> {
+                    queue.retry();
+                    queue.recover(player);
+                    check(count() == 0 && world.has(rollback), "no reentrant credit during publication");
+                    throw new IllegalStateException("checkpoint after matching rollback");
+                };
+            }
+            pending.settle();
+            log.info("Matching rollback dueFault=" + dueFault + " reserved=" + pending.contains(foot)
+                + " ticket=" + chunk.getPluginChunkTickets().contains(sc) + " credits=" + count());
+            check(!pending.contains(foot) && !pending.contains(head) && !chunk.getPluginChunkTickets().contains(sc)
+                && Arrays.equals(bytes, world.get(rollback, PersistentDataType.BYTE_ARRAY)) && count() == 0,
+                "confirmed rollback releases positions and ticket despite checkpoint failure");
+            data = original;
+            beforeSave = () -> { throw new IllegalStateException("retry checkpoint"); };
+            queue.retry();
+            check(beforeSave == null && count() == 0 && data.has(key("due")), "debt retries checkpoint once");
+            queue.enqueue(refund);
+            queue.retry();
+            queue.retry();
+            check(count() == 0 && world.has(rollback), "same debt stays suspended until login");
+            data = emptyContainer();
+            load();
+            check(data.has(key("debit")) && !data.has(key("due")), "login restores only saved debit");
+            queue.recover(player);
+            queue.retry();
+            check(paid(7) && count() == 1 && world.isEmpty() && data.isEmpty(), "one payment after resumed checkpoint");
+            verifySavedCredit(refund, "saved credit and receipt after checkpoint recovery");
+        } finally {
+            queue.close();
+            online = true;
+            beforeSave = null;
+        }
+    }
+
+    private void checkSplitEvidence(Path level, boolean liveReceipt) throws Exception {
+        var refund = debt(7);
+        var receipt = key("receipt");
+        var matching = new byte[]{1, 1, 7};
+        var alternate = Files.createTempDirectory(level, "alternate-");
+        var otherFile = Files.createDirectories(alternate.resolve("players/data")).resolve(file.getFileName());
+        // The second primary can satisfy the receipt check alone, but has no debit.
+        if (liveReceipt) data.set(receipt, PersistentDataType.BYTE_ARRAY, matching);
+        save();
+        Files.copy(file, otherFile);
+        data.remove(receipt);
+        var versions = new ArrayDeque<Path>();
+        var ineligible = new java.util.concurrent.atomic.AtomicBoolean();
+        files = new PlayerFiles(() -> {
+            if (ineligible.get()) throw new AssertionError("read before profile or capacity check");
+            return versions.isEmpty() ? level : versions.remove();
+        });
+        var world = emptyContainer();
+        var queue = queue(world);
+        queue.record(player, refund);
+        save();
+        online = false;
+        queue.enqueue(refund);
+        online = true;
+        data.set(receipt, PersistentDataType.BYTE_ARRAY, new byte[]{1, 1, 6});
+        save();
+        if (liveReceipt) {
+            data.set(receipt, PersistentDataType.BYTE_ARRAY, matching);
+            slots[7] = ItemStack.of(Material.WHITE_BED);
+        } else {
+            data.remove(receipt);
+        }
+        var original = Files.readAllBytes(file);
+        ineligible.set(true);
+        blocked = true;
+        queue.retry();
+        blocked = false;
+        if (!liveReceipt) {
+            slots[7] = ItemStack.of(Material.STONE, 64);
+            queue.retry();
+            slots[7] = null;
+        }
+        ineligible.set(false);
+        versions.addAll(List.of(level, alternate));
+        beforeSave = versions::clear;
+        queue.retry();
+        log.info("Split evidence liveReceipt=" + liveReceipt + " credits=" + count()
+            + " rollback=" + world.has(key("rollback")) + " debit=" + data.has(key("debit")));
+        check(count() == (liveReceipt ? 1 : 0) && data.has(key("debit")) && world.has(key("rollback"))
+            && data.has(receipt) == liveReceipt && Arrays.equals(original, Files.readAllBytes(file)),
+            "conflicting primary retains debt and inventory, live receipt " + liveReceipt);
+        versions.clear();
+        beforeSave = null;
+        save();
+        queue.retry();
+        queue.retry();
+        check(paid(7) && count() == 1 && world.isEmpty() && data.isEmpty(), "one coherent payment " + liveReceipt);
+        verifySavedCredit(refund, "saved credit and receipt after coherent evidence");
+        queue.close();
+    }
+
+    private void checkPublicationReadFailure() throws Exception {
+        var world = emptyContainer();
+        var refund = debt(7);
+        var queue = queue(world);
+        queue.record(player, refund);
+        var bytes = BedRefundRecordCodec.INSTANCE.encode(refund);
+        world.set(key("rollback"), PersistentDataType.BYTE_ARRAY, bytes);
+        data.set(key("due"), PersistentDataType.BYTE_ARRAY, new byte[]{9});
+        Files.write(file, new byte[]{1, 2, 3});
+        var warnings = new ArrayList<java.util.logging.LogRecord>();
+        var handler = new java.util.logging.Handler() {
+            public void publish(java.util.logging.LogRecord record) {
+                if (record.getMessage().contains(owner.toString()) && record.getThrown() instanceof java.io.IOException)
+                    warnings.add(record);
+            }
+            public void close() {}
+            public void flush() {}
+        };
+        sc.getLogger().addHandler(handler);
+        try {
+            queue.enqueue(refund);
+            check(!warnings.isEmpty(), "publication retains primary read failure");
+            queue.retry();
+            queue.retry();
+            queue.recover(player);
+            check(warnings.size() == 1 && count() == 0 && Arrays.equals(bytes,
+                world.get(key("rollback"), PersistentDataType.BYTE_ARRAY)),
+                "one primary IOException despite conflicting live due at publication");
+        } finally {
+            sc.getLogger().removeHandler(handler);
+            queue.close();
+            data = emptyContainer();
+            save();
+        }
+    }
+
+    private void checkIncompleteConfirmation(boolean liveReceipt, String marker) throws Exception {
+        var refund = debt(7);
+        var world = emptyContainer();
+        var queue = queue(world);
+        queue.record(player, refund);
+        save();
+        online = false;
+        queue.enqueue(refund);
+        online = true;
+        if (liveReceipt) {
+            data.set(key("receipt"), PersistentDataType.BYTE_ARRAY, new byte[]{1, 1, 7});
+            slots[7] = ItemStack.of(Material.WHITE_BED);
+        }
+        var context = marker + " liveReceipt=" + liveReceipt;
+        var complete = file.resolveSibling("complete-" + UUID.randomUUID() + ".dat");
+        afterSave = () -> interruptConfirmation(complete, marker, refund);
+        queue.retry();
+        verifySavedCredit(refund, "incomplete primary still contains item and receipt " + context);
+        var repeated = emptyContainer();
+        var other = queue(repeated, id -> null);
+        other.enqueue(refund);
+        other.close();
+        log.info("Confirmation " + context + " credits=" + count() + " rollback=" + world.has(key("rollback"))
+            + " debit=" + data.has(key("debit")) + " repeatRollback=" + repeated.has(key("rollback")));
+        check(world.has(key("rollback")) && data.has(key("debit")) && repeated.has(key("rollback"))
+            && count() == (liveReceipt ? 1 : 0) && data.has(key("receipt")) == liveReceipt,
+            "incomplete confirmation preserves rollback and prior slot " + context);
+        Files.move(complete, file, StandardCopyOption.REPLACE_EXISTING);
+        queue.retry();
+        queue.retry();
+        check(paid(7) && count() == 1 && world.isEmpty() && data.isEmpty(), "one payment after repair " + context);
+        verifySavedCredit(refund, "saved credit and receipt after primary repair " + context);
+        queue.close();
+        checkPaidExternalRepeat(refund, context);
+    }
+
+    private void checkPaidExternalRepeat(PendingBedRefund refund, String context) throws Exception {
+        var primary = Files.readAllBytes(file);
+        var saved = BinaryTagIO.reader().read(file, BinaryTagIO.Compression.GZIP).getCompound("BukkitValues");
+        var legacy = new NamespacedKey(sc, "bed_refund_" + refund.getId());
+        check(Arrays.equals(saved.getByteArray(key("debit").toString()), BedRefundRecordCodec.INSTANCE.encode(refund))
+            && Arrays.equals(saved.getByteArray(key("receipt").toString()), new byte[]{1, 1, 7})
+            && saved.get(key("due").toString()) == null && saved.get(legacy.toString()) == null,
+            "paid external primary has debit and receipt without due or legacy " + context);
+        var world = emptyContainer();
+        var offline = queue(world, id -> null);
+        offline.enqueue(refund);
+        check(world.isEmpty() && paid(7) && count() == 1 && data.isEmpty()
+            && Arrays.equals(primary, Files.readAllBytes(file)),
+            "offline repeat preserves one payment without recreating rollback " + context);
+        offline.close();
+    }
+
+    private void interruptConfirmation(Path complete, String marker, PendingBedRefund refund) throws Exception {
+        Files.copy(file, complete);
+        var original = data;
+        try {
+            data = emptyContainer();
+            load();
+            switch (marker) {
+                case "debit" -> data.remove(key("debit"));
+                case "due" -> data.set(key("due"), PersistentDataType.BYTE_ARRAY, new byte[]{9});
+                case "legacy" -> data.set(new NamespacedKey(sc, "bed_refund_" + refund.getId()),
+                    PersistentDataType.BYTE_ARRAY, new byte[]{9});
+                default -> throw new AssertionError(marker);
+            }
+            save();
+        } finally {
+            data = original;
+        }
     }
 
     private void checkWorldConfirmation() throws Exception {
@@ -481,16 +742,22 @@ final class RefundFaults extends ProfileActor {
     }
 
     private void verifyCreditCheckpoint(PendingBedRefund debt, Fault fault) throws Exception {
+        if (fault == Fault.AFTER) {
+            verifySavedCredit(debt, "saved credit and receipt before exception");
+            return;
+        }
         var tag = BinaryTagIO.reader().read(file, BinaryTagIO.Compression.GZIP);
         var key = new NamespacedKey(sc, "bed_refund_receipt_" + debt.getId());
         var values = tag.getCompound("BukkitValues");
-        if (fault == Fault.AFTER) {
-            check(ItemStack.deserializeBytes(tag.getByteArray("slot7")).equals(ItemStack.of(Material.WHITE_BED)) &&
-                Arrays.equals(values.getByteArray(key.toString()), new byte[]{1, 1, 7}),
-                "saved credit and receipt before exception");
-        } else {
-            check(tag.get("slot7") == null && values.get(key.toString()) == null, "missing credit and receipt " + fault);
-        }
+        check(tag.get("slot7") == null && values.get(key.toString()) == null, "missing credit and receipt " + fault);
+    }
+
+    private void verifySavedCredit(PendingBedRefund debt, String label) throws Exception {
+        var tag = BinaryTagIO.reader().read(file, BinaryTagIO.Compression.GZIP);
+        var key = new NamespacedKey(sc, "bed_refund_receipt_" + debt.getId());
+        var values = tag.getCompound("BukkitValues");
+        check(ItemStack.deserializeBytes(tag.getByteArray("slot7")).equals(ItemStack.of(Material.WHITE_BED)) &&
+            Arrays.equals(values.getByteArray(key.toString()), new byte[]{1, 1, 7}), label);
     }
 
     private void exerciseFault(PendingBedRefund debt, String step, Fault fault) {

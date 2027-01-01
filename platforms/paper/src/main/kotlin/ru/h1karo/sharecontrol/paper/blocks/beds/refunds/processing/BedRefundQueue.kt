@@ -75,17 +75,18 @@ internal class BedRefundQueue private constructor(
             evidence: BedRefundEvidence,
             reads: Reads,
             player: Player,
+            worldConfirmed: Boolean,
             finalSettlement: Boolean,
         ): Debit =
             try {
                 evidence.checkpoint(reads, player, refund)
             } catch (failure: RuntimeException) {
-                if (!finalSettlement) {
+                if (!worldConfirmed && !finalSettlement) {
                     throw failure
                 }
 
-                // Final settlement cannot leave another attempt with the reservation.
-                reads.recordFailure(refund.playerId, failure, operation = "checkpoint final bed rollback ${refund.id}")
+                val action = if (finalSettlement) "checkpoint final bed rollback" else "checkpoint bed rollback"
+                reads.recordFailure(refund.playerId, failure, operation = "$action ${refund.id}")
                 Debit.UNVERIFIED
             }
 
@@ -194,7 +195,8 @@ internal class BedRefundQueue private constructor(
         }
 
         if (player != null && player.isConnected) {
-            val debit = debt.checkpoint(evidence, reads, player, closed)
+            // Keep the ID in flight through saveData, even when the world already owns the rollback.
+            val debit = debt.checkpoint(evidence, reads, player, worldConfirmed = world, finalSettlement = closed)
             if (debit == Debit.VERIFIED) {
                 debt.publication = if (world) Debt.Publication.WORLD_ROLLBACK else Debt.Publication.PLAYER_DUE
                 return
@@ -297,8 +299,8 @@ internal class BedRefundQueue private constructor(
                 return
             }
 
-            val debit = evidence.inspectDebit(reads, player, refund, debt.external)
-            val ready = refund.mode != null && debit == Debit.VERIFIED
+            val debit = evidence.findVerifiedDebit(reads, player, refund, debt.external)
+            val ready = refund.mode != null && debit != null
             if (ready) {
                 run()
             } else {
