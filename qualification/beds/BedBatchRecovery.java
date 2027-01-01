@@ -66,6 +66,7 @@ final class BedBatchRecovery extends BedFixture {
         ambiguousPair();
         publicationRetry(true);
         publicationRetry(false);
+        BedCleanupCallbacks.run(owner, world);
         cleanup();
         plugin.getLogger().info("BED PASS partial mark, newer bed, withheld credit and deferred cleanup");
     }

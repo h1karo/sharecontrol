@@ -11,7 +11,7 @@ mkdir classes server
 prepare_server server
 classpath="$CANDIDATE:/paper-dist/versions/26.3/paper-26.3.jar:$(paper_libraries /paper-dist)"
 javac -proc:none -cp "$classpath" -d classes "$src/../BlockMarkFixture.java" "$src/BedProbe.java" \
-    "$src/../BatchFaults.java" "$src/BedBatchRecovery.java" \
+    "$src/../BatchFaults.java" "$src/BedBatchRecovery.java" "$src/BedCleanupCallbacks.java" \
     "$src/BedFixture.java" "$src/SyntheticPlacement.java" "$src/NativeBedUse.java" \
     "$src/NativePlacement.java" "$src/BedBreaks.java" "$src/PeriodicSettlement.java" "$src/OfflineSettlement.java"
 printf 'name: BedProbe\nversion: 1.0\nmain: qualification.BedProbe\napi-version: "26.3"\ndepend: [ShareControl]\n' > classes/plugin.yml
