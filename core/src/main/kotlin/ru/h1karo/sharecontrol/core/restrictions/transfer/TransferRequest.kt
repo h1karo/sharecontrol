@@ -6,8 +6,8 @@ package ru.h1karo.sharecontrol.core.restrictions.transfer
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Scope
 import java.util.Collections
 import java.util.Objects
 
@@ -52,7 +52,7 @@ class TransferRequest(
         when {
             transfer.operation == Operation.DEATH -> Decision.SUPPRESS_REWARDS
             transfer.operation == Operation.UNKNOWN -> Decision.DENY
-            transfer.source == Endpoint.UNKNOWN || transfer.destination == Endpoint.UNKNOWN -> Decision.DENY
+            transfer.scope == Scope.UNKNOWN -> Decision.DENY
             transfer.required.all { permissions[it] == ActionAccessResult.Allowed } -> Decision.ALLOW
             else -> Decision.DENY
         }

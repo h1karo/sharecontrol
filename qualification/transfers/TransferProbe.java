@@ -41,6 +41,7 @@ public final class TransferProbe extends JavaPlugin implements Listener {
             TransferScenario.check(phase, builder.getGameMode() == GameMode.CREATIVE, "builder Creative");
             TransferScenario scenario = switch (phase) {
                 case "machines" -> new MachineProduction(this, builder, observer, world, location, phase);
+                case "menus" -> new MenuAuthorization(this, builder, observer, world, location, phase);
                 case "nestedclose", "nestedfail", "nestedcancel", "nested" ->
                     new MenuLifecycle(this, builder, observer, world, location, phase);
                 default -> throw new AssertionError(phase);

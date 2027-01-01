@@ -21,8 +21,8 @@ import org.bukkit.inventory.InventoryView
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer
-import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
+import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Scope
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
 
@@ -35,7 +35,7 @@ internal class ItemListener
     ) : Listener {
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun onDrop(event: PlayerDropItemEvent) {
-            val drop = Transfer(source = Endpoint.PERSONAL, destination = Endpoint.GROUND, operation = Operation.DROP)
+            val drop = Transfer(Scope.PERSONAL, Operation.DROP)
             if (access.decideAndReportFailure(event.player, drop) != Decision.ALLOW) {
                 event.isCancelled = true
             }
@@ -60,8 +60,7 @@ internal class ItemListener
             player: Player,
             event: Cancellable,
         ) {
-            val pickup =
-                Transfer(source = Endpoint.GROUND, destination = Endpoint.PERSONAL, operation = Operation.PICKUP)
+            val pickup = Transfer(Scope.PERSONAL, Operation.PICKUP)
             if (access.decideAndReportFailure(player, pickup) != Decision.ALLOW) {
                 event.isCancelled = true
             }
@@ -87,8 +86,7 @@ internal class ItemListener
             view: InventoryView,
             schedule: Boolean,
         ) {
-            val personal =
-                Transfer(source = Endpoint.PERSONAL, destination = Endpoint.PERSONAL, operation = Operation.CLICK)
+            val personal = Transfer(Scope.PERSONAL, Operation.CLICK)
             val allowed = authorizeOverflow(player, personal)
             if (allowed) {
                 temporary.closeCreativeOverflow(player, view, schedule) { authorizeOverflow(player, personal) }
@@ -109,7 +107,7 @@ internal class ItemListener
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun onDeath(event: PlayerDeathEvent) {
             // ProfileDeathListener owns preservation and recovery while the profile is blocked.
-            val death = Transfer(source = Endpoint.PERSONAL, destination = Endpoint.GROUND, operation = Operation.DEATH)
+            val death = Transfer(Scope.PERSONAL, Operation.DEATH)
             if (access.decideAndReportFailure(event.entity, death) == Decision.SUPPRESS_REWARDS) {
                 event.drops.clear()
                 event.setShouldDropExperience(false)

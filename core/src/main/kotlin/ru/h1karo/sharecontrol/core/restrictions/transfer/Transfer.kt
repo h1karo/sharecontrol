@@ -3,19 +3,18 @@
 
 package ru.h1karo.sharecontrol.core.restrictions.transfer
 
+/** Authorization for one operation across the entire participating inventory, including bottom slots. */
 data class Transfer(
-    val source: Endpoint,
-    val destination: Endpoint,
+    val scope: Scope,
     val operation: Operation,
 ) {
     val isViewingStorage: Boolean
-        get() = operation == Operation.OPEN && destination == Endpoint.CONTAINER
+        get() = operation == Operation.OPEN && scope == Scope.CONTAINER
 
     val required: Set<TransferGrant>
         get() =
             setOfNotNull(
-                source.grant,
-                destination.grant,
+                scope.grant,
                 when (operation) {
                     Operation.DROP -> TransferGrant.DROP
                     Operation.PICKUP -> TransferGrant.PICKUP
@@ -23,7 +22,7 @@ data class Transfer(
                 },
             )
 
-    enum class Endpoint(
+    enum class Scope(
         val grant: TransferGrant? = null,
     ) {
         PERSONAL,
@@ -31,7 +30,6 @@ data class Transfer(
         MERCHANT(TransferGrant.TRADE),
         PLAYER(TransferGrant.TRANSFER),
         EQUIPMENT(TransferGrant.EQUIPMENT),
-        GROUND,
         UNKNOWN,
     }
 
