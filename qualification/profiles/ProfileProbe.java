@@ -165,7 +165,7 @@ public final class ProfileProbe extends JavaPlugin implements Listener {
             case "worldonly" -> {
                 check(p.getGameMode() == GameMode.SURVIVAL, "world-only denial forces Survival");
                 empty(p);
-                finish(p);
+                new TemporaryRecovery(share, p, action -> later(3, action), () -> finish(p)).verify();
             }
             case "cancelkick" -> verifyCancelledKick(p);
             default -> throw new AssertionError(phase);

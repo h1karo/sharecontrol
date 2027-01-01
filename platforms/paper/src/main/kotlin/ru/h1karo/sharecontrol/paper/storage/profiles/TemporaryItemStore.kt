@@ -37,13 +37,18 @@ internal class TemporaryItemStore private constructor(
         warnAfterCommit("Interrupted retention for ${player.uniqueId} from $key at $archive.")
     }
 
+    enum class Destination {
+        QUEUE,
+        MANUAL,
+    }
+
     /** Read after clearing, as a nested close can append to the same queue. */
     fun append(
         player: Player,
         owner: ProfileMode?,
         items: List<ItemStack>,
         inputs: ByteArray,
-    ) {
+    ): Destination {
         val key = profileKeys[owner] ?: unassignedKey
         val saved = buffer(player, key, items, inputs)
         player.persistentDataContainer.set(saved.key, PersistentDataType.BYTE_ARRAY, saved.bytes)
@@ -51,7 +56,10 @@ internal class TemporaryItemStore private constructor(
             warnAfterCommit(
                 "Temporary profile items for ${player.uniqueId}: requested $key, saved to ${saved.key}.",
             )
+            return Destination.MANUAL
         }
+
+        return Destination.QUEUE
     }
 
     // Once PDC accepts an archive, a logging failure must never trigger slot restoration.
@@ -108,14 +116,17 @@ internal class TemporaryItemStore private constructor(
         }
 
         val bytes = requireNotNull(data.get(key, PersistentDataType.BYTE_ARRAY))
-        require(bytes.size <= PlayerProfileCodec.MAX_RECORD_BYTES)
+        require(bytes.size <= MAX_QUEUE_BYTES)
         return deserialize(bytes).also { items ->
             require(items.isNotEmpty() && items.none(ItemStack::isEmpty))
         }
     }
 
-    private fun encode(items: List<ItemStack>): ByteArray =
-        serialize(items).also { require(it.size <= PlayerProfileCodec.MAX_RECORD_BYTES) }
+    private fun encode(items: List<ItemStack>): ByteArray {
+        val bytes = serialize(items)
+        require(bytes.size <= MAX_QUEUE_BYTES)
+        return bytes
+    }
 
     private class BufferedItems(
         val key: NamespacedKey,
@@ -123,6 +134,8 @@ internal class TemporaryItemStore private constructor(
     )
 
     companion object {
+        private const val MAX_QUEUE_BYTES = 1_048_576
+
         fun create(
             logger: () -> Logger,
             serialize: (List<ItemStack>) -> ByteArray = { ItemStack.serializeItemsAsBytes(it) },

@@ -10,7 +10,8 @@ import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileItemGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileWorldGuard
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.AdmissionContinuations
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ProfileModeListener
-import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryItemListener
+import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryItemRecovery
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.runtime.LifecycleComponent
 
@@ -22,18 +23,24 @@ internal class ProfileLifecycle
         private val continuations: AdmissionContinuations,
         mode: ProfileModeListener,
         death: ProfileDeathListener,
-        temporaryItems: ProfileTemporaryItems,
+        temporaryItems: TemporaryItemListener,
+        private val recovery: TemporaryItemRecovery,
         items: ProfileItemGuard,
         world: ProfileWorldGuard,
         inventoryUses: ProfileInventoryUses,
     ) : LifecycleComponent {
-        private val group =
-            ListenerGroup(plugin, beforeDetach = continuations::detach, afterDetach = inventoryUses::clear)
+        private val group = ListenerGroup(plugin, beforeDetach = ::detach, afterDetach = inventoryUses::clear)
         private val listeners = listOf(mode, death, temporaryItems, items, world, inventoryUses)
 
         override fun start() {
             continuations.attach()
+            recovery.attach()
             group.attach { listeners }
+        }
+
+        private fun detach() {
+            continuations.detach()
+            recovery.detach()
         }
 
         override fun stop() = group.close()

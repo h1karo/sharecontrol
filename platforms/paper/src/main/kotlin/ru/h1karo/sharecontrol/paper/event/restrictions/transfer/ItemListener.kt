@@ -25,7 +25,6 @@ import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Endpoint
 import ru.h1karo.sharecontrol.core.restrictions.transfer.Transfer.Operation
 import ru.h1karo.sharecontrol.core.restrictions.transfer.TransferRequest.Decision
 import ru.h1karo.sharecontrol.paper.event.profiles.temporary.ProfileTemporaryItems
-import ru.h1karo.sharecontrol.paper.event.profiles.temporary.TemporaryProfileInventory
 
 internal class ItemListener
     @Inject
@@ -90,58 +89,21 @@ internal class ItemListener
         ) {
             val personal =
                 Transfer(source = Endpoint.PERSONAL, destination = Endpoint.PERSONAL, operation = Operation.CLICK)
-            if (player.gameMode != GameMode.CREATIVE) {
-                return
-            }
-
-            if (access.decideAndReportFailure(player, personal) != Decision.ALLOW) {
-                return
-            }
-
-            // Count each stack independently. If a merge is necessary, let the profile queue do it safely.
-            val inventory = player.inventory
-            val inputs = TemporaryProfileInventory.capture(view)
-            val slots =
-                inputs.items.sumOf { item ->
-                    val limit = minOf(inventory.maxStackSize, item.maxStackSize)
-                    1 + (item.amount - 1) / limit
-                }
-            val space = inventory.storageContents.count { it == null || it.isEmpty }
-            if (slots > space) {
-                handleClosingInputs(player, view, inputs, personal, schedule)
+            val allowed = authorizeOverflow(player, personal)
+            if (allowed) {
+                temporary.closeCreativeOverflow(player, view, schedule) { authorizeOverflow(player, personal) }
             }
         }
 
-        private fun handleClosingInputs(
+        private fun authorizeOverflow(
             player: Player,
-            view: InventoryView,
-            inputs: TemporaryProfileInventory,
             personal: Transfer,
-            schedule: Boolean,
-        ) {
-            var retained = false
-
-            fun settleBatch() {
-                try {
-                    temporary.retain(player, ProfileMode.CREATIVE, view)
-                    retained = true
-                } catch (_: ProfileTemporaryItems.SettlementFailure) {
-                    // Close cannot be cancelled. A prior successful batch still needs its restore.
-                }
+        ): Boolean {
+            if (player.gameMode != GameMode.CREATIVE) {
+                return false
             }
 
-            settleBatch()
-            // Retry once from live slots after a crafting callback, excluding already archived inputs.
-            if (player.openInventory === view && inputs.hasLiveInputs() && player.gameMode == GameMode.CREATIVE) {
-                val decision = access.decideAndReportFailure(player, personal)
-                if (decision == Decision.ALLOW && player.openInventory === view) {
-                    settleBatch()
-                }
-            }
-
-            if (retained && schedule) {
-                temporary.schedule(player)
-            }
+            return access.decideAndReportFailure(player, personal) == Decision.ALLOW
         }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
