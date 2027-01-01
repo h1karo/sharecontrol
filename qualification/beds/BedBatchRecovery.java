@@ -64,6 +64,8 @@ final class BedBatchRecovery extends BedFixture {
         placement(false, true);
         cancelledRollbacks();
         ambiguousPair();
+        publicationRetry(true);
+        publicationRetry(false);
         cleanup();
         plugin.getLogger().info("BED PASS partial mark, newer bed, withheld credit and deferred cleanup");
     }
@@ -267,6 +269,72 @@ final class BedBatchRecovery extends BedFixture {
         return new BlockEventMessages(plugin.getLogger(), new MessageService(() -> snapshot));
     }
 
+    private int liveReads;
+
+    private Block observedFoot() {
+        return (Block) java.lang.reflect.Proxy.newProxyInstance(Block.class.getClassLoader(),
+            new Class<?>[]{Block.class}, (proxy, method, args) -> {
+                if (method.getName().equals("getBlockData")) liveReads++;
+                var value = method.invoke(foot, args);
+                if (!(value instanceof BlockState state)) return value;
+                return java.lang.reflect.Proxy.newProxyInstance(BlockState.class.getClassLoader(),
+                    new Class<?>[]{BlockState.class}, (ignored, query, parameters) ->
+                        query.getName().equals("getBlock") ? proxy : query.invoke(state, parameters));
+            });
+    }
+
+    private void publicationRetry(boolean confirmed) {
+        clear();
+        placePair();
+        var data = foot.getChunk().getPersistentDataContainer();
+        for (var part : List.of(foot, head)) data.set(BlockMarkFixture.key(part), BYTE_ARRAY, newer);
+        interrupted = true;
+        var batches = BatchFaults.intercept(owner, foot.getChunk(), (op, key, after) -> {
+            if (interrupted && op.equals("remove") && !after) throw new IllegalStateException("before cleanup");
+        });
+        try (var pending = new PendingBlockChanges(plugin, ignored -> false)) {
+            var cleanup = new BedMarkCleanup(() -> owner, batches, pending);
+            var mining = new BedBlockMining(pending, new RestoreBlockStates(plugin.getLogger()), cleanup);
+            liveReads = 0;
+            var marked = (BedOriginReader.Result.Marked) new BedOriginReader(batches, pending).inspect(observedFoot());
+            var attempt = mining.prepare(marked);
+            var suffix = confirmed ? "_10_95_7_11_7" : "_10_95_7_11_7_orphan";
+            var key = new NamespacedKey(owner, "bed_cleanup_" + marked.getMark().getRevision() + suffix);
+            check(!data.has(key) && liveReads > 0, "empty slot and observed initial pair");
+            var headData = head.getBlockData();
+            attempt.reserve(() -> attempt.settle(marked.getMark(), confirmed));
+            foot.setType(Material.AIR, false);
+            var current = confirmed ? Material.AIR : Material.STONE;
+            head.setType(current, false);
+            data.set(key, BYTE_ARRAY, new byte[]{19});
+            pending.settle();
+            check(foot.isEmpty() && head.getType() == current && pending.contains(foot) && pending.contains(head)
+                && Arrays.equals(mark(foot), newer) && Arrays.equals(mark(head), newer),
+                "no restoration after confirmed removal or a replacement");
+
+            var replacement = BlockMarkFixture.v2("white_bed", new UUID(3, 5), new UUID(7, 12));
+            head.setBlockData(headData, false);
+            data.set(BlockMarkFixture.key(head), BYTE_ARRAY, replacement);
+            var neighbor = foot.getRelative(BlockFace.NORTH);
+            int[] finished = {0};
+            pending.reserve(List.of(neighbor), () -> { finished[0]++; return true; });
+            liveReads = 0;
+            pending.settle();
+            check(liveReads == 0 && finished[0] == 1 && !pending.contains(neighbor)
+                && pending.contains(foot) && pending.contains(head), "conflict leaves unrelated settlement free");
+            data.remove(key);
+            pending.settle();
+            check(liveReads == 0 && finished[0] == 1 && !pending.contains(foot) && !pending.contains(head)
+                && Arrays.equals(newer, data.get(key, BYTE_ARRAY)), "only confirmed publication releases pair");
+            interrupted = false;
+            cleanup.retry(new ServerTickEndEvent(20, 1, 1));
+            check(!data.has(key) && foot.isEmpty() && mark(foot) == null
+                && head.getType() == Material.WHITE_BED && Arrays.equals(mark(head), replacement),
+                "conditional cleanup keeps the newer half");
+            plugin.getLogger().info("BED PASS publication retries skip live reads, preserve replacement and neighbor confirmed=" + confirmed);
+        }
+    }
+
     private void cleanup() {
         clear();
         placePair();
@@ -282,7 +350,7 @@ final class BedBatchRecovery extends BedFixture {
         var pending = new PendingBlockChanges(plugin, ignored -> false);
         var cleanup = new BedMarkCleanup(() -> owner, batches, pending);
         var mining = new BedBlockMining(pending, new RestoreBlockStates(plugin.getLogger()), cleanup);
-        var marked = (BedOriginReader.Result.Marked) new BedOriginReader(batches, pending).inspect(foot);
+        var marked = (BedOriginReader.Result.Marked) new BedOriginReader(batches, pending).inspect(observedFoot());
         var attempt = mining.prepare(marked);
         var key = new NamespacedKey(owner, "bed_cleanup_" + marked.getMark().getRevision() + "_10_95_7_11_7");
         check(!data.has(key), "empty cleanup slot");
@@ -296,7 +364,9 @@ final class BedBatchRecovery extends BedFixture {
             check(pending.contains(foot) && pending.contains(head) && Arrays.equals(conflict, data.get(key, BYTE_ARRAY))
                 && mark(foot) == null && Arrays.equals(newer, mark(head)), "conflicting intent retains both reservations");
             data.remove(key);
+            liveReads = 0;
             pending.settle();
+            check(liveReads == 0, "publication retry skips live bed data");
             check(!pending.contains(foot) && !pending.contains(head) && Arrays.equals(newer, data.get(key, BYTE_ARRAY))
                 && foot.isEmpty() && head.isEmpty() && mark(foot) == null && Arrays.equals(newer, mark(head)),
                 "confirmed deferral releases both reservations");

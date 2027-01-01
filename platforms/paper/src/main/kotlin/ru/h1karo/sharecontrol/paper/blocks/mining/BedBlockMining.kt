@@ -42,14 +42,22 @@ internal class BedBlockMining(
             checkedMark: BlockMark,
             removalConfirmed: Boolean,
         ): Boolean {
-            val blocks = structure.parts
-            val canRestore = remaining.all { it.matches() || it.previous.block.blockData == it.previous.blockData }
-            return when {
-                deferOnly -> cleanup.defer(publication, blocks, checkedMark, retireCounterpart = !removalConfirmed)
-                !removalConfirmed && canRestore -> restore.settle(remaining, "bed removal was not confirmed")
-                else -> clearOrDefer(checkedMark, removalConfirmed)
+            if (deferOnly) {
+                return cleanup.defer(publication, structure.parts, checkedMark, retireCounterpart = !removalConfirmed)
+            }
+
+            return if (!removalConfirmed && canRestore()) {
+                restore.settle(remaining, "bed removal was not confirmed")
+            } else {
+                clearOrDefer(checkedMark, removalConfirmed)
             }
         }
+
+        private fun canRestore(): Boolean =
+            remaining.all { target ->
+                val previous = target.previous
+                target.matches() || previous.block.blockData == previous.blockData
+            }
 
         private fun clearOrDefer(
             checkedMark: BlockMark,
@@ -62,7 +70,7 @@ internal class BedBlockMining(
                     true
                 }
 
-                outcome == BedMarkCleanup.Outcome.INTACT && blocks.all { it.type.isAir } -> {
+                !removalConfirmed && outcome == BedMarkCleanup.Outcome.INTACT && blocks.all { it.type.isAir } -> {
                     restore.settle(remaining, "cannot clear bed marks")
                 }
 

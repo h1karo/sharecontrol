@@ -61,8 +61,36 @@ final class BatchStorageProbe {
         if (!passed) throw new AssertionError(label);
     }
 
+    private void verifyRouting() {
+        var chunk = source.getChunk();
+        var id = chunk.getWorld().getUID();
+        var server = BatchFaults.server(plugin, chunk, (op, key, after) -> {
+            throw new AssertionError("lookup touched storage");
+        });
+        expectWrongAddress(() -> server.getWorld(new UUID(id.getMostSignificantBits() ^ 1, id.getLeastSignificantBits())));
+        expectWrongAddress(() -> server.getWorld(chunk.getWorld().getName()));
+        var world = server.getWorld(id);
+        expectWrongAddress(() -> world.getChunkAt(chunk.getX() + 1, chunk.getZ()));
+        expectWrongAddress(() -> world.getChunkAt(chunk.getX(), chunk.getZ() - 1));
+        expectWrongAddress(() -> world.getChunkAt(chunk.getX(), chunk.getZ(), false));
+        var routed = world.getChunkAt(chunk.getX(), chunk.getZ());
+        require(routed.getWorld().getUID().equals(id) && routed.getX() == chunk.getX()
+            && routed.getZ() == chunk.getZ(), "matching chunk");
+        plugin.getLogger().info("BLOCK PASS batch fixture rejects wrong UUID, X, Z and overloads");
+    }
+
+    private static void expectWrongAddress(Runnable lookup) {
+        try {
+            lookup.run();
+            throw new AssertionError("unexpected address routed to batch chunk");
+        } catch (BatchFaults.UnexpectedLookup expected) {
+            // No block, chunk data or mark is written at the rejected address.
+        }
+    }
+
     void run(Block corner) throws Exception {
         prepare(corner);
+        verifyRouting();
         var keys = List.of(from, to, neighbor, journal, foreign);
         require(Bukkit.isPrimaryThread() && source.isEmpty() && target.isEmpty(), "unused server-thread pair");
         for (var key : keys) require(!data.has(key), "free fixture key " + key);
