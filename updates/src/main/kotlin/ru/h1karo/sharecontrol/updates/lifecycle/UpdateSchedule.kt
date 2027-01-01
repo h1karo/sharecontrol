@@ -18,15 +18,15 @@ internal class UpdateSchedule(
     private var active: Timer? = null
     private var pending: Change? = null
     private var stopped = false
-    private var settings: UpdateSettings? = null
+    private var scheduleSettings: UpdateSettings? = null
 
-    val notifyOnJoin: Boolean
-        get() = settings?.notifyOnJoin == true
+    var notifyOnJoin = false
+        private set
 
     @Suppress("TooGenericExceptionCaught")
     fun prepare(candidate: UpdateSettings): PreparedUpdateChange {
         check(!stopped && pending == null)
-        val previous = settings
+        val previous = scheduleSettings
         val sameInterval = previous?.intervalMinutes == candidate.intervalMinutes
         val replace = !sameInterval || previous.backgroundChecks != candidate.backgroundChecks
         val change = Change(candidate, replace)
@@ -80,11 +80,12 @@ internal class UpdateSchedule(
         override fun activate() {
             check(!stopped && pending === this && !attempted)
             attempted = true
+            notifyOnJoin = candidate.notifyOnJoin
 
             if (replace) {
                 val previous = active
                 active = null
-                settings = null
+                scheduleSettings = null
                 service.invalidate()
                 previous?.retire()
                 check(pending === this)
@@ -92,7 +93,7 @@ internal class UpdateSchedule(
                 next = null
             }
 
-            settings = candidate
+            scheduleSettings = candidate
             if (replace) {
                 active?.tick()
             }
@@ -108,7 +109,8 @@ internal class UpdateSchedule(
 
     fun deactivate() {
         stopped = true
-        settings = null
+        notifyOnJoin = false
+        scheduleSettings = null
     }
 
     fun detach(cleanup: UpdateCleanup) {

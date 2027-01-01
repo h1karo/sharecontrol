@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import ru.h1karo.sharecontrol.command.CommandBranch
 import ru.h1karo.sharecontrol.command.CommandsModule
 import ru.h1karo.sharecontrol.messages.LocaleSettings
@@ -179,7 +181,7 @@ internal class UpdatesModuleTest {
                 if (calls.incrementAndGet() == 2) {
                     started.countDown()
                     assertTrue(finish.await(5, TimeUnit.SECONDS))
-                    SelectionResult.Update("5.0.0", Artifact("ShareControl-Paper.jar", "a".repeat(64), 25, emptyList()))
+                    UPDATE
                 } else {
                     SelectionResult.NoCompatibleBuild
                 }
@@ -272,6 +274,71 @@ internal class UpdatesModuleTest {
         assertNull(platform.join)
         assertNull(platform.configure)
         assertTrue(platform.timers.isEmpty())
+    }
+
+    @Test
+    fun rejectedTimerPreparationPreservesThePreviousNoticeAndCache() {
+        val platform = TestUpdatePlatform()
+        val service = UpdateCheckService(Logger.getAnonymousLogger()) { UPDATE }
+        val handler = RecordingHandler()
+        val injector = createInjector(UpdateEnvironment { INPUT }, service, testLogger(handler), platform = platform)
+        val runtime = injector.getInstance(PluginRuntime::class.java)
+        try {
+            runtime.start()
+            assertTrue(handler.logged.await(5, TimeUnit.SECONDS))
+            val original = platform.timers.single()
+            val apply = checkNotNull(platform.configure)
+            platform.onRegister = { error("registration rejected") }
+            assertThrows(IllegalStateException::class.java) {
+                apply(UpdateSettings(intervalMinutes = 5, notifyOnJoin = false))
+            }
+
+            assertSame(original, platform.timers.single())
+            assertSame(UPDATE, service.findCachedResult(INPUT))
+            val join = checkNotNull(platform.join)
+            assertEquals(Message.Cause.STANDALONE_NOTICE, join { true }?.cause)
+        } finally {
+            runtime.stop()
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun manualResultUsesPublishedJoinSettingAfterFailedRetirement(notify: Boolean) {
+        val platform = TestUpdatePlatform()
+        val handler = RecordingHandler()
+        val service = UpdateCheckService(Logger.getAnonymousLogger()) { UPDATE }
+        val injector = createInjector(UpdateEnvironment { INPUT }, service, testLogger(handler), platform = platform)
+        val runtime = injector.getInstance(PluginRuntime::class.java)
+        val messages = injector.getInstance(MessageService::class.java)
+        val command = injector.getInstance(COMMAND_BRANCHES_KEY).getValue("update")
+        val join: ((String) -> Boolean) -> Message?
+        try {
+            runtime.start()
+            assertTrue(handler.logged.await(5, TimeUnit.SECONDS))
+            join = checkNotNull(platform.join)
+            val apply = checkNotNull(platform.configure)
+            apply(UpdateSettings(notifyOnJoin = !notify))
+            assertSame(UPDATE, service.findCachedResult(INPUT))
+            val failure = IllegalStateException("old timer")
+            platform.onTimerClose = failOnClose(failure)
+            val candidate = UpdateSettings(intervalMinutes = 5, notifyOnJoin = notify)
+            assertSame(failure, assertThrows(IllegalStateException::class.java) { apply(candidate) })
+            assertNull(service.findCachedResult(INPUT))
+
+            val manual = RecordingCommandContext(messages)
+            command.execute(manual, listOf("check"))
+            assertTrue(manual.replyLatch.await(5, TimeUnit.SECONDS))
+            assertSame(UPDATE, service.findCachedResult(INPUT))
+            assertNull(join { false })
+            val notice = join { it == "sharecontrol.notify.update" }
+            val expected = if (notify) "[ShareControl] " + manual.replies.single() else null
+            assertEquals(expected, notice?.let { messages.resolve(it, Locale.ENGLISH).plainText() })
+        } finally {
+            runtime.stop()
+        }
+
+        assertNull(join { error("Stopped notices should skip permission lookup") })
     }
 
     @Test
@@ -696,6 +763,8 @@ internal class UpdatesModuleTest {
                 installedVersion = "4.0.0",
             )
         val CURRENT = SelectionResult.Current(installedVersion = "4.0.0", compatibleVersion = "4.0.0")
+        val UPDATE =
+            SelectionResult.Update("5.0.0", Artifact("ShareControl-Paper.jar", "a".repeat(64), 25, emptyList()))
         val COMMAND_BRANCHES_KEY: Key<Map<String, CommandBranch>> =
             Key.get(object : TypeLiteral<Map<String, CommandBranch>>() {})
     }
