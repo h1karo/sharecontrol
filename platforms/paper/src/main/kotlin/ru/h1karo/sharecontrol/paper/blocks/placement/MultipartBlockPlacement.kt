@@ -136,15 +136,19 @@ internal class MultipartBlockPlacement(
     ) {
         private val remaining = placed.toMutableList()
         private var rollbackReason: BlockMarkBatchRejection? = null
+        private var restored = false
         private var unconfirmed = false
         private var recovery: BlockMarkBatchWriteException.Recovery? = null
         private var unresolvedTicks = 0
 
-        fun settle(): Boolean {
-            if (event.isCancelled || !event.canBuild()) {
-                return true
+        fun settle(): Boolean =
+            when {
+                restored -> refund?.let(itemUses::settleRollback) ?: true
+                event.isCancelled || !event.canBuild() -> true
+                else -> settlePlacement()
             }
 
+        private fun settlePlacement(): Boolean {
             val reason = rollbackReason ?: commitOrBeginRollback()
             return if (reason == null) {
                 refund?.let(itemUses::committed)
@@ -191,7 +195,7 @@ internal class MultipartBlockPlacement(
                 return finishUnresolved()
             }
 
-            val restored = restore.settle(remaining, reason.name)
+            restored = restore.settle(remaining, reason.name)
             return if (!restored) false else refund?.let(itemUses::settleRollback) ?: true
         }
 

@@ -19,6 +19,7 @@ public final class CreditProbe extends JavaPlugin {
                 check(sc != null && sc.isEnabled(), "ShareControl enabled");
                 checkStackAdapter();
                 var directory = Files.createDirectories(Bukkit.getServer().getLevelDirectory().resolve("players/data"));
+                if (stage.equals("hold")) new RefundFaults(sc, getLogger()).run(Files.createDirectories(getDataFolder().toPath()));
                 new RefundScenario(sc, getLogger()).run(directory, stage);
                 new SpectatorRecovery(getLogger()).run(directory, stage, sc);
                 check(Bukkit.getWorlds().stream().allMatch(w -> w.getEntitiesByClass(Item.class).isEmpty()), "no world items");

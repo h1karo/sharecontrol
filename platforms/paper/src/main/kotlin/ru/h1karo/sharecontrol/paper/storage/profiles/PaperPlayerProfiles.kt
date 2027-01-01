@@ -13,6 +13,7 @@ import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles.SaveException
 import ru.h1karo.sharecontrol.core.profiles.PlayerProfiles.SaveException.Reason
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
+import ru.h1karo.sharecontrol.paper.diagnostics.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
 import java.util.UUID
 
@@ -121,7 +122,7 @@ internal class PaperPlayerProfiles
                 val rollback = problem.suppressed.singleOrNull() as? RuntimeException
                 val cause = problem.cause as? Exception ?: rollback
                 if (cause != null) {
-                    diagnostics.report(operation, playerId, cause, rollback)
+                    diagnostics.report(operation, playerId, cause, rollback, recovery = "the previous bytes")
                 }
 
                 throw problem

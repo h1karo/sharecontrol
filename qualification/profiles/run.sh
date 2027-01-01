@@ -11,7 +11,7 @@ mkdir classes server
 prepare_server server
 classpath="$CANDIDATE:$(paper_libraries /paper-dist)"
 javac -proc:none -cp "$classpath" -d classes "$src/../BlockMarkFixture.java" "$src/ProfileProbe.java" "$src/InvalidTarget.java" "$src/CreditProbe.java" \
-    "$src/ProfileActor.java" "$src/RefundScenario.java" "$src/SpectatorRecovery.java"
+    "$src/ProfileActor.java" "$src/RefundScenario.java" "$src/RefundFaults.java" "$src/SpectatorRecovery.java"
 printf 'name: ProfileProbe\nversion: 1.0\nmain: qualification.ProfileProbe\napi-version: "26.3"\ndepend: [ShareControl]\n' > classes/profile.yml
 mkdir profile-jar
 cp -R classes/qualification profile-jar/

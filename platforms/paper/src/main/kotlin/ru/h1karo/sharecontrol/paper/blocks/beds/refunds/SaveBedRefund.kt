@@ -11,8 +11,10 @@ internal interface SaveBedRefund {
      * Accept this rollback or recognize the same outstanding debt.
      * @throws Conflict if a pending debt differs or an existing external rollback cannot be read
      * or matched during publication. Keep the original attempt for retry.
+     * @throws PublicationFailure on an unconfirmed write. Retry the identical debt even if a write took effect.
+     * The storage owner reports both failures, including final settlement after close.
      */
-    @Throws(Conflict::class)
+    @Throws(Conflict::class, PublicationFailure::class)
     fun enqueue(refund: PendingBedRefund)
 
     /**
@@ -35,6 +37,10 @@ internal interface SaveBedRefund {
     class Conflict(
         cause: RuntimeException? = null,
     ) : RuntimeException("Conflicting bed refund evidence", cause)
+
+    class PublicationFailure(
+        cause: RuntimeException,
+    ) : RuntimeException("Cannot publish bed refund", cause)
 
     class DebitFailure(
         cause: RuntimeException,

@@ -12,6 +12,9 @@ internal class SavedPlayerEvidence(
     private val player: CompoundBinaryTag?,
     val failure: Exception? = null,
 ) {
+    /** Only an absent primary file permits a first save without inspecting existing markers. */
+    val absent: Boolean get() = player == null && failure == null
+
     fun contains(
         key: NamespacedKey,
         expected: ByteArray,

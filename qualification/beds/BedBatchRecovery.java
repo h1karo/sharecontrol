@@ -61,6 +61,7 @@ final class BedBatchRecovery extends BedFixture {
         placement(true, true);
         placement(false, false);
         placement(false, true);
+        cancelledRollbacks();
         ambiguousPair();
         cleanup();
         plugin.getLogger().info("BED PASS partial mark, newer bed, withheld credit and deferred cleanup");
@@ -115,14 +116,58 @@ final class BedBatchRecovery extends BedFixture {
             check((mark(foot) != null) == creative && (mark(head) != null) == (!creative && replace), "one partial change");
             interrupted = false;
             if (replace) replaceBeforeRetry(creative);
+            var other = head.getRelative(BlockFace.EAST);
+            if (!creative) {
+                var state = other.getState();
+                other.setType(Material.WHITE_BED, false);
+                var second = event(List.of(state));
+                uses.captureItem(second);
+                var attempt = uses.findRefund(second);
+                attempt.observeItemUse(player, refunds);
+                other.setType(Material.AIR, false);
+                pending.reserve(List.of(other), () -> uses.settleRollback(attempt));
+            }
+            refunds.interruptPublication = !creative;
             pending.settle();
+            if (!creative) {
+                check(pending.contains(foot) && pending.contains(head) && !pending.contains(other) &&
+                    refunds.accepted.equals(List.of(refunds.debit)), "second reservation settled despite first publication failure");
+                verifyPlacement(false, replace, previous);
+            }
             pending.settle();
             check(!pending.contains(foot) && !pending.contains(head), "release settled pair");
-            check(refunds.credits == (creative ? 0 : 1), "one credit per confirmed debit");
+            check(refunds.credits == (creative ? 0 : 2), "one credit per confirmed debit");
             verifyPlacement(creative, replace, previous);
         } finally {
             pending.close();
         }
+    }
+
+    private void cancelledRollbacks() {
+        clear();
+        var refunds = new Debits();
+        var uses = itemUses(refunds);
+        var recorded = new ArrayList<PendingBedRefund>();
+        for (var block : List.of(foot, head)) {
+            var previous = block.getState();
+            block.setType(Material.WHITE_BED, false);
+            var event = event(List.of(previous));
+            uses.captureItem(event);
+            uses.findRefund(event).observeItemUse(player, refunds);
+            recorded.add(refunds.debit);
+            event.setCancelled(true);
+            uses.finishDispatch(event, plugin.getLogger());
+            block.setType(Material.AIR, false);
+        }
+        check(!recorded.getFirst().getId().equals(recorded.getLast().getId()), "independent debit IDs");
+        refunds.interruptPublication = true;
+        uses.finishTick();
+        check(refunds.accepted.equals(List.of(recorded.getLast())), "second cancellation published on same tick");
+        foot.setType(Material.STONE, false);
+        uses.finishTick();
+        uses.finishTick();
+        check(foot.getType() == Material.STONE && refunds.accepted.equals(List.of(recorded.getLast(), recorded.getFirst())),
+            "retry confirmed rollback once with original ID after position reuse");
     }
 
     private void replaceBeforeRetry(boolean creative) {
@@ -271,11 +316,19 @@ final class BedBatchRecovery extends BedFixture {
 
     private static final class Debits implements SaveBedRefund {
         private PendingBedRefund debit;
+        private final Map<UUID, PendingBedRefund> recorded = new HashMap<>();
+        private final List<PendingBedRefund> accepted = new ArrayList<>();
         private int credits;
-        public void record(Player player, PendingBedRefund refund) { debit = refund; }
+        private boolean interruptPublication;
+        public void record(Player player, PendingBedRefund refund) { debit = refund; recorded.put(refund.getId(), refund); }
         public void committed(PendingBedRefund refund) { throw new AssertionError("unexpected commit"); }
         public void enqueue(PendingBedRefund refund) {
-            check(debit == refund, "same recorded debit");
+            check(recorded.get(refund.getId()) == refund, "same recorded debit");
+            if (interruptPublication) {
+                interruptPublication = false;
+                throw new PublicationFailure(new IllegalStateException("unavailable rollback store"));
+            }
+            accepted.add(refund);
             credits++;
         }
     }
