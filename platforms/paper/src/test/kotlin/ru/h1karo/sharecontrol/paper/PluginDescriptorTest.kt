@@ -23,8 +23,11 @@ internal class PluginDescriptorTest {
 
         assertEquals(System.getProperty("sharecontrol.version"), descriptor.getString("version"))
 
-        assertEquals("op", descriptor.getString("permissions.${UpdatePermissions.UPDATE_CHECK}.default"))
-        assertEquals("op", descriptor.getString("permissions.${UpdatePermissions.NOTIFY_UPDATE}.default"))
+        val grants = UpdatePermissions.descriptorPermissions.map { it.node }.toSet()
+        assertEquals(setOf("sharecontrol.command.update-check", "sharecontrol.notify.update"), grants)
+        for (node in grants) {
+            assertEquals("op", descriptor.getString("permissions.$node.default"))
+        }
 
         for (command in listOf("locale-check", "locale-sync", "locale-approve", "reload")) {
             assertEquals("op", descriptor.getString("permissions.sharecontrol.command.$command.default"))

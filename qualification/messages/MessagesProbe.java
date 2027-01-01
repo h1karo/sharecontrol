@@ -51,7 +51,7 @@ public final class MessagesProbe extends JavaPlugin {
                     fixture.need(Files.readString(data.resolve("locales/en.properties")).contains("Disk English {version}"),
                         "edited English catalog preserved");
                     fixture.need(schedules() == 1 && updateJoins().size() == 1, "restart one schedule and listener");
-                    deniedJoin();
+                    deniedJoin(true);
                     command("sc version");
                     Bukkit.getPluginManager().disablePlugin(target);
                     fixture.need(!target.isEnabled() && allListeners() == 0 && schedules() == 0,
@@ -124,14 +124,15 @@ public final class MessagesProbe extends JavaPlugin {
             .filter(listener -> listener.getPlugin().getName().equals("ShareControl")).count();
     }
 
-    private void deniedJoin() throws Exception {
+    private void deniedJoin(boolean noticesEnabled) throws Exception {
         var permissionReads = new AtomicInteger();
         var messages = new AtomicInteger();
         var player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[] { Player.class },
             (proxy, method, args) -> switch (method.getName()) {
                 case "hasPermission" -> {
-                    if (args != null && args.length == 1 && "sharecontrol.notify.update".equals(args[0])) {
-                        permissionReads.incrementAndGet();
+                    permissionReads.incrementAndGet();
+                    if (args == null || args.length != 1 || !"sharecontrol.notify.update".equals(args[0])) {
+                        throw new AssertionError("Unexpected join permission");
                     }
                     yield false;
                 }
@@ -142,10 +143,12 @@ public final class MessagesProbe extends JavaPlugin {
                 default -> throw new UnsupportedOperationException(method.getName());
             });
         var event = new PlayerJoinEvent(player, (net.kyori.adventure.text.Component) null);
-        for (var listener : updateJoins()) {
-            listener.callEvent(event);
-        }
-        fixture.need(permissionReads.get() == 1 && messages.get() == 0, "denied update join reads permission once and stays silent");
+        var listeners = updateJoins();
+        fixture.need(listeners.size() == 1, "one installed update listener for join");
+        listeners.getFirst().callEvent(event);
+        fixture.need(permissionReads.get() == (noticesEnabled ? 1 : 0) && messages.get() == 0,
+            noticesEnabled ? "denied update join reads permission once and stays silent"
+                : "disabled update join skips permission and stays silent");
     }
 
     private void initial() throws Exception {
@@ -164,7 +167,7 @@ public final class MessagesProbe extends JavaPlugin {
             fixture.need(catalog.contains("base.usage=") && catalog.contains("updates.usage="), tag + " domain keys");
         }
         fixture.need(schedules() == 1 && updateJoins().size() == 1, "initial one schedule and update listener");
-        deniedJoin();
+        deniedJoin(true);
         command("sc version");
         command("sc update check");
         var installed = Path.of("plugins/ShareControl.jar");
@@ -232,6 +235,10 @@ public final class MessagesProbe extends JavaPlugin {
     }
 
     private void writeConfig(String mode, boolean background, int interval) throws Exception {
+        writeConfig(mode, background, interval, true);
+    }
+
+    private void writeConfig(String mode, boolean background, int interval, boolean notices) throws Exception {
         Files.writeString(data.resolve("config.yml"), """
             config-version: 1
             locale:
@@ -241,11 +248,11 @@ public final class MessagesProbe extends JavaPlugin {
             updates:
               background-checks: %s
               interval-minutes: %d
-              notify-on-join: true
+              notify-on-join: %s
             defaults:
               marked-block-break: dismantle-without-rewards
             worlds: {}
-            """.formatted(mode, background, interval));
+            """.formatted(mode, background, interval, notices));
     }
 
     private void denyOne(String subcommand, String allowed) {
@@ -375,7 +382,12 @@ public final class MessagesProbe extends JavaPlugin {
 
     private void enabledSchedule() throws Exception {
         fixture.need(schedules() == 1 && updateJoins().size() == 1, "enabled refresh one schedule");
+        writeConfig("auto", true, 1, false);
         command("sc reload");
+        deniedJoin(false);
+        writeConfig("auto", true, 1);
+        command("sc reload");
+        deniedJoin(true);
         writeConfig("forced", false, 0);
         command("sc reload");
     }
@@ -404,7 +416,7 @@ public final class MessagesProbe extends JavaPlugin {
             "reload new plugin loader");
         fixture.need(target.isEnabled() && schedules() == 1 && updateJoins().size() == 1, "reload one schedule and update listener");
         fixture.need(Long.toString(allListeners()).equals(previous.get(2)), "reload no accumulated listeners");
-        deniedJoin();
+        deniedJoin(true);
         getLogger().info("BEGIN messages re-enabled command");
         command("sc version");
         getLogger().info("PASS messages qualification complete");

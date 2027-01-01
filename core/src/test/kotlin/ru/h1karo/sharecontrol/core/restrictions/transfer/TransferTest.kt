@@ -71,7 +71,7 @@ internal class TransferTest {
         val allowed = chest.copy(permissions = grants)
         assertEquals(Decision.ALLOW, allowed.decide())
         assertEquals(Decision.DENY, allowed.copy(admitsCreative = false).decide())
-        val failure = ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE)
+        val failure = ActionAccessResult.Denied(AccessDenialReason.PROVIDER_FAILURE, IllegalStateException())
         val failed = chest.copy(permissions = mapOf(TransferGrant.CONTAINER to failure))
         assertEquals(Decision.DENY, failed.decide())
         val unknown = chest.transfer.copy(operation = Operation.UNKNOWN)

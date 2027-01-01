@@ -70,7 +70,8 @@ final class UpdateScenarios {
             lifecycle.start();
             Function1<String, Boolean> allow = node -> node.equals("sharecontrol.notify.update");
             Function1<String, Boolean> deny = node -> false;
-            probe.need(platform.join(allow) == null && requests.get() == 0, "empty cache join makes no request");
+            probe.need(platform.join(allow) == null && environmentReads.get() == 1 && requests.get() == 0,
+                "empty cache join makes no request");
             environmentReads.set(0);
             probe.need(platform.join(deny) == null && environmentReads.get() == 0 && requests.get() == 0,
                 "denied join reads no environment and makes no request");

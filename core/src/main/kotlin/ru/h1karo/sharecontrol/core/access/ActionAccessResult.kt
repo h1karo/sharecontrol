@@ -10,6 +10,12 @@ sealed interface ActionAccessResult {
         val reason: AccessDenialReason,
         val cause: RuntimeException? = null,
     ) : ActionAccessResult {
+        init {
+            require((reason == AccessDenialReason.PROVIDER_FAILURE) == (cause != null)) {
+                "Only a provider failure requires a cause"
+            }
+        }
+
         enum class AccessDenialReason {
             ACTION_NOT_REGISTERED,
             SENDER_NOT_ALLOWED,

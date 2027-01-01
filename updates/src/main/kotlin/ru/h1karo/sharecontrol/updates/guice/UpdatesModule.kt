@@ -10,11 +10,13 @@ import com.google.inject.multibindings.MapBinder
 import com.google.inject.multibindings.Multibinder
 import com.google.inject.name.Named
 import ru.h1karo.sharecontrol.command.CommandBranch
+import ru.h1karo.sharecontrol.command.DescriptorOperatorPermission
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
 import ru.h1karo.sharecontrol.updates.UpdateCheckService
 import ru.h1karo.sharecontrol.updates.UpdateMessages
+import ru.h1karo.sharecontrol.updates.UpdatePermissions
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
 import ru.h1karo.sharecontrol.updates.command.UpdateCheckCommand
 import ru.h1karo.sharecontrol.updates.github.GitHubReleaseClient
@@ -37,6 +39,11 @@ class UpdatesModule : AbstractModule() {
             .newSetBinder(binder(), MessageDomain::class.java)
             .addBinding()
             .toInstance(UpdateMessages.domain)
+
+        val permissions = Multibinder.newSetBinder(binder(), DescriptorOperatorPermission::class.java)
+        for (permission in UpdatePermissions.descriptorPermissions) {
+            permissions.addBinding().toInstance(permission)
+        }
 
         binder().bindLifecycle(StartupStage.ATTACH, UpdatesLifecycle::class.java)
     }

@@ -10,7 +10,6 @@ import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
@@ -68,12 +67,7 @@ internal class PaperUpdatePlatform
             @EventHandler(priority = EventPriority.MONITOR)
             fun onJoin(event: PlayerJoinEvent) {
                 val player = event.player
-                val message =
-                    notice { node ->
-                        val result = access.checkCommand(player, node)
-                        access.reportFailure(node, result)
-                        result == ActionAccessResult.Allowed
-                    } ?: return
+                val message = notice { node -> access.checkCommandAndReport(player, node) } ?: return
                 deliverMessage(messages.resolve(message, player.messageLocale()), player, plugin.logger)
             }
         }

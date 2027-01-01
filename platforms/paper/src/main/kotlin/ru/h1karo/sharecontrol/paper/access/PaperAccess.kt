@@ -9,6 +9,7 @@ import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.command.ProxiedCommandSender
 import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.entity.Player
+import ru.h1karo.sharecontrol.command.DescriptorOperatorPermission
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied
 import ru.h1karo.sharecontrol.core.access.ActionAccessResult.Denied.AccessDenialReason
@@ -19,13 +20,15 @@ import ru.h1karo.sharecontrol.core.access.ActionPermission.PermissionSender
 class PaperAccess(
     private val permissionProvider: PermissionProvider,
     private val findAction: (String) -> ActionPermission?,
+    grants: Set<DescriptorOperatorPermission> = emptySet(),
     private val reportProviderFailure: (String, RuntimeException) -> Unit,
 ) {
     constructor(
         permissionProvider: PermissionProvider,
         findAction: (String) -> ActionPermission?,
-    ) : this(permissionProvider, findAction, { _, _ -> })
+    ) : this(permissionProvider, findAction, emptySet(), { _, _ -> })
 
+    private val descriptorNodes = grants.mapTo(mutableSetOf()) { it.node }
     private var providerFailureReported = false
 
     /** Checks a registered action and denies it when the permission provider fails. */
@@ -39,13 +42,20 @@ class PaperAccess(
             checkSender(sender, action)
         }
 
-    /** Resolves a command permission, including nodes declared only in the plugin descriptor. */
-    fun checkCommand(
+    /** Checks an active action or an explicit descriptor grant before command or join work. */
+    fun checkCommandAndReport(
         sender: CommandSender,
         node: String,
-    ): ActionAccessResult {
-        val action = findAction(node) ?: return resolvePermission(sender, node)
-        return checkSender(sender, action)
+    ): Boolean {
+        val action = findAction(node)
+        val result =
+            when {
+                action != null -> checkSender(sender, action)
+                node in descriptorNodes -> resolvePermission(sender, node)
+                else -> return false
+            }
+        reportFailure(node, result)
+        return result == ActionAccessResult.Allowed
     }
 
     /** Resolves one gameplay action and reports provider failure before the caller rechecks player state. */
@@ -60,7 +70,7 @@ class PaperAccess(
 
     /** Reports only the first provider failure of this enablement. Ordinary denials stay silent. */
     @Suppress("TooGenericExceptionCaught")
-    fun reportFailure(
+    private fun reportFailure(
         node: String,
         result: ActionAccessResult,
     ) {
