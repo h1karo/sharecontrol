@@ -18,6 +18,8 @@ import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockLook
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarkBatches
 import ru.h1karo.sharecontrol.paper.blocks.marks.PaperBlockMarks
 import ru.h1karo.sharecontrol.paper.blocks.movement.journal.MovementJournal
+import ru.h1karo.sharecontrol.paper.blocks.placement.items.PaperPlacementItemChecks
+import ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemChecks
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.runtime.StartupStage
 import ru.h1karo.sharecontrol.runtime.bindLifecycle
@@ -32,6 +34,7 @@ internal class BlockOriginModule : AbstractModule() {
         bind(BlockMarks::class.java).to(PaperBlockMarks::class.java)
         bind(PaperBlockMarkBatches::class.java).`in`(Singleton::class.java)
         bind(BlockMarkBatches::class.java).to(PaperBlockMarkBatches::class.java)
+        bind(PlacementItemChecks.Resolver::class.java).toInstance(PaperPlacementItemChecks)
         bind(MovementJournal::class.java).`in`(Singleton::class.java)
         bind(PendingBlockLookup::class.java).to(PendingBlockChanges::class.java)
         binder().bindLifecycle(StartupStage.ATTACH, BlockOriginLifecycle::class.java)

@@ -109,13 +109,18 @@ final class PartialTransfer {
     private boolean exactJournal() {
         var data = source().getChunk().getPersistentDataContainer();
         var keys = data.getKeys().stream().filter(k -> k.toString().startsWith("sharecontrol:movement_")).toList();
-        return keys.size() == 1 && Arrays.equals(data.get(keys.getFirst(), BYTE_ARRAY), MovementCodec.INSTANCE.encode(intent()));
+        if (keys.size() != 1 || !data.has(keys.getFirst(), BYTE_ARRAY)) return false;
+        var bytes = data.get(keys.getFirst(), BYTE_ARRAY);
+        return bytes.length >= 4 && java.nio.ByteBuffer.wrap(bytes).getInt() == 1
+            && Arrays.equals(bytes, MovementCodec.INSTANCE.encode(intent()));
     }
 
     void resume(Runnable done) {
         fixture.load(X, Z);
         verifyGuard("after saved restart");
         fixture.put(target(), newer);
+        fixture.check(Arrays.equals(newer, fixture.bytes(target())) && exactJournal() &&
+            java.nio.ByteBuffer.wrap(newer).getInt(4) == 2, "v2 replacement alongside original v1 journal");
         fixture.later(25, () -> {
             fixture.check(Arrays.equals(newer, fixture.bytes(target())) && exactJournal() && fixture.empty(source()) &&
                 journal().contains(position(target())), "retry preserves intervening revision and original intent");

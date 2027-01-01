@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -36,6 +37,31 @@ final class PistonScenarios implements Listener {
     private NamespacedKey savedJournalKey;
     private byte[] savedJournalBytes;
     private boolean competingPush;
+    private Integer cancelledAt;
+    private int previousTickEnd;
+    private boolean firstMonitorSeen;
+    private Restoration firstRestoration;
+
+    private record Restoration(int serverTick, int tickEnd, boolean intact) {}
+
+    @EventHandler(priority=EventPriority.MONITOR)
+    public void observeRestoration(ServerTickEndEvent event) {
+        if (cancelledAt == null) {
+            previousTickEnd = event.getTickNumber();
+            return;
+        }
+        if (firstMonitorSeen) return;
+        // Consume the first observation even if a world read throws during dispatch.
+        firstMonitorSeen = true;
+        int now = Bukkit.getCurrentTick();
+        boolean intact = fixture.lane(132,142).getType() == Material.STICKY_PISTON
+            && fixture.lane(132,142).getBlockData() instanceof Piston base && base.isExtended()
+            && fixture.lane(133,142).getType() == Material.PISTON_HEAD
+            && fixture.lane(134,142).getType() == Material.STONE && fixture.marked(fixture.lane(134,142),"stone");
+        firstRestoration = new Restoration(now, event.getTickNumber(), intact);
+        fixture.plugin.getLogger().info("FIRST MONITOR cancelledAt=" + cancelledAt + " previousEnd=" + previousTickEnd
+            + " observation=" + firstRestoration);
+    }
     private boolean pendingBlast;
     private boolean pendingBlastSeen;
     private final Map<Integer,Integer> torchSpawns = new HashMap<>();
@@ -97,11 +123,32 @@ final class PistonScenarios implements Listener {
             return;
         }
         fixture.check(!fixture.world.isChunkLoaded(8,8),"same chunk saved and unloaded");
-        fixture.load(133,130);
+        checkUnloadedNeighbor();
         fixture.check(fixture.lane(133,130).getType()==Material.STONE && fixture.marked(fixture.lane(133,130),"stone"),
             "mark survives chunk reload");
         fixture.later(5,this::beginFailures);
     }
+    private void checkUnloadedNeighbor() {
+        // Only the neighbor beyond the destination (128, 200, 136) is in chunk 8/8.
+        var base = fixture.lane(125,136);
+        var source = fixture.lane(126,136);
+        var target = fixture.lane(127,136);
+        var piston = (Piston) Material.PISTON.createBlockData();
+        piston.setFacing(BlockFace.EAST);
+        base.setBlockData(piston, false);
+        source.setType(Material.STONE, false);
+        fixture.check(target.isEmpty() && !fixture.world.isChunkLoaded(8,8), "missing neighbor beyond loaded target");
+        var denied = new BlockPistonExtendEvent(base, java.util.List.of(source), BlockFace.EAST);
+        Bukkit.getPluginManager().callEvent(denied);
+        fixture.check(denied.isCancelled() && !fixture.world.isChunkLoaded(8,8) && fixture.journalCount(125,136) == 0,
+            "veto leaves unavailable neighbor unloaded");
+        fixture.load(133,130);
+        var allowed = new BlockPistonExtendEvent(base, java.util.List.of(source), BlockFace.EAST);
+        Bukkit.getPluginManager().callEvent(allowed);
+        fixture.check(!allowed.isCancelled() && fixture.journalCount(125,136) == 0,
+            "ordinary push admitted once neighbor is loaded");
+    }
+
     private void beginFailures() {
         fixture.check(fixture.journalCount(130)==0 && fixture.marked(fixture.lane(133,130),"stone") && fixture.empty(fixture.lane(134,130)),
             "already applied batch replays once after chunk reload");
@@ -180,6 +227,9 @@ final class PistonScenarios implements Listener {
             fixture.lane(133,141).setType(Material.GLASS,false);
             fixture.power(132,142,false);
             fixture.later(20, () -> {
+                fixture.check(firstRestoration != null && firstRestoration.serverTick() == cancelledAt
+                    && firstRestoration.tickEnd() == previousTickEnd + 1 && firstRestoration.intact(),
+                    "cancelled pull restored at first MONITOR without placement");
                 fixture.check(retractsSeen.getOrDefault(142,0)>0 &&
                     fixture.lane(132,142).getType()==Material.STICKY_PISTON &&
                     ((Piston)fixture.lane(132,142).getBlockData()).isExtended() &&
@@ -391,9 +441,11 @@ final class PistonScenarios implements Listener {
                 e.setCancelled(true);
                 fixture.lane(165,e.getBlock().getZ()).setType(Material.AIR,false);
             }
-            if (e.getBlock().getZ()==142) {
+            if (e.getBlock().equals(fixture.lane(132,142))) {
                 e.setCancelled(true);
-                fixture.plugin.getLogger().info("CANCEL competing target " + fixture.lane(133,142).getType() + " tick=" + Bukkit.getCurrentTick());
+                if (cancelledAt != null) return;
+                cancelledAt = Bukkit.getCurrentTick();
+                fixture.plugin.getLogger().info("CANCEL competing target " + fixture.lane(133,142).getType() + " tick=" + cancelledAt);
                 fixture.power(133,140,true);
             }
         }

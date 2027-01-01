@@ -25,9 +25,9 @@ internal class PaperPlacementItemChecks private constructor(
         return blockItem.isInstance(item.invoke(unwrap.invoke(null, stack)))
     }
 
-    companion object {
+    companion object : PlacementItemChecks.Resolver {
         /** Resolve the native API during ATTACH before registering any placement listener. */
-        fun resolve(): PaperPlacementItemChecks {
+        override fun resolve(): PaperPlacementItemChecks {
             val craftStack = Class.forName("org.bukkit.craftbukkit.inventory.CraftItemStack")
             val unwrap = craftStack.getMethod("unwrap", ItemStack::class.java)
             val item = unwrap.returnType.getMethod("getItem")

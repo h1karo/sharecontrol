@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package qualification;
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -23,6 +25,27 @@ final class BedBreaks extends NativeBedUse {
         this.next = next;
     }
 
+    private boolean placing, released, dismantling;
+    private ProfileInventoryUses inventoryUses;
+
+    @EventHandler(priority = EventPriority.LOW)
+    public void afterProfileRelease(ServerTickEndEvent event) {
+        if (placing) {
+            released = !inventoryUses.contains(player) && mark(nativeFoot) == null && mark(nativeHead) == null;
+            placing = false;
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void afterDismantling(ServerTickEndEvent event) {
+        if (dismantling) {
+            dismantling = false;
+            cleared = nativeFoot.getType().isAir() && nativeHead.getType().isAir()
+                && mark(nativeFoot) == null && mark(nativeHead) == null;
+        }
+    }
+
+    private boolean cleared;
     private boolean cancelBreak;
     private byte[] refillMark;
     private enum Attempt { FOOT, HEAD, REFILL }
@@ -43,12 +66,20 @@ final class BedBreaks extends NativeBedUse {
 
     private void place(Consumer<byte[]> onSurvival) {
         check(player.getGameMode() == GameMode.CREATIVE, "Creative builder ready");
+        inventoryUses = Arrays.stream(ServerTickEndEvent.getHandlerList().getRegisteredListeners())
+            .map(r -> r.getListener()).filter(ProfileInventoryUses.class::isInstance)
+            .map(ProfileInventoryUses.class::cast).findFirst().orElseThrow();
         useBed(ItemStack.of(Material.WHITE_BED));
+        check(inventoryUses.contains(player), "placement holds profile before tick end");
+        placing = true;
+        released = false;
         later(5, () -> returnToSurvival(onSurvival));
     }
 
     private void returnToSurvival(Consumer<byte[]> onSurvival) {
         checkPair();
+        check(released, "profile released at LOW before placement marks");
+        plugin.getLogger().info("BED PASS profile released at LOW before placement marks");
         var record = mark(nativeFoot);
         check(record != null && ByteBuffer.wrap(record).getInt(4) == 2 &&
             Arrays.equals(record, mark(nativeHead)), "shared revision on both halves");
@@ -108,6 +139,10 @@ final class BedBreaks extends NativeBedUse {
     private void finishBreak(Block target, org.bukkit.permissions.PermissionAttachment grant, int xp,
                              byte[] record) {
         check(player.breakBlock(target), "bypass permits removal");
+        if (attempt != Attempt.REFILL) {
+            dismantling = true;
+            cleared = false;
+        }
         player.removeAttachment(grant);
         later(20, () -> {
             if (attempt == Attempt.REFILL) {
@@ -115,6 +150,8 @@ final class BedBreaks extends NativeBedUse {
                 check(nativeHead.getType() == Material.STONE && refillMark != null &&
                     Arrays.equals(refillMark, mark(nativeHead)), "refill and new mark preserved");
             } else {
+                check(cleared, "both marks cleared at first tick end");
+                plugin.getLogger().info("BED PASS dismantled by first MONITOR " + attempt);
                 check(nativeFoot.getType().isAir() && nativeHead.getType().isAir(), "both halves removed");
                 check(mark(nativeFoot) == null && mark(nativeHead) == null, "both records cleared");
             }
