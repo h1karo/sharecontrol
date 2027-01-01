@@ -60,6 +60,8 @@ final class PartialTransfer {
     void interrupt(Runnable done) {
         var from = source();
         var to = target();
+        new JournalCallbacks(fixture, journal(), from, to, intent()).run();
+        new JournalRetirement(fixture, journal(), from, to, intent()).run();
         fixture.check(from.isEmpty() && to.isEmpty() && fixture.empty(from) && fixture.empty(to), "unused transfer lane");
         from.setType(Material.STONE, false);
         fixture.mark(from);
