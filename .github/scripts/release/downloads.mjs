@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prepareManifest, verifiedArtifact } from './manifest.mjs';
 
@@ -81,5 +81,11 @@ export async function prepareDownloadedArtifacts(adapters, directory, version, {
             throw new Error(`Conflicting prepared release asset: ${name}`);
         }
     }
-    return { assets, artifacts, missing };
+
+    async function writeMissingCompanions() {
+        for (const [name, bytes] of missing) {
+            await writeFile(join(directory, name), bytes, { flag: 'wx' });
+        }
+    }
+    return { assets, artifacts, writeMissingCompanions };
 }

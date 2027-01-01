@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - name: Install locked development tools
+        run: npm ci --ignore-scripts
       - name: Check Kotlin license headers
         uses: apache/skywalking-eyes/header@a196742f472feaffafea537ce5a2a4c3c53a8de4 # v0.9.0
         with:
@@ -45,7 +47,6 @@ jobs:
           TO_SHA: ${{ github.event.pull_request.head.sha || github.event.after }}
         run: |
           if [ "$FROM_SHA" = "$TO_SHA" ]; then exit 0; fi
-          npm ci --ignore-scripts
           node --test scripts/commitlint.test.mjs
           if [ "$FROM_SHA" != "0000000000000000000000000000000000000000" ]; then
             npm run commitlint -- --from "$FROM_SHA" --to "$TO_SHA"

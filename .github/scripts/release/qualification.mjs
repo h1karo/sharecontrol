@@ -39,8 +39,7 @@ export function parseQualification(input) {
 }
 
 // Compare with normalized evidence from the verified downloads, never with a second build.
-export function verifyQualification(input, commit, version, artifacts) {
-    const report = parseQualification(input);
+export function verifyQualification(report, commit, version, artifacts) {
     if (!/^[0-9a-f]{40}$/u.test(commit) || report?.commit !== commit || report.version !== version ||
         !Array.isArray(report.results) || report.results.length !== artifacts.length) {
         throw new Error('Qualification must cover this commit, version and every artifact');
