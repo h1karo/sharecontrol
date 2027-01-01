@@ -3,6 +3,7 @@
 package qualification;
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import ru.h1karo.sharecontrol.paper.blocks.changes.BlockChangeListener;
 import java.util.*;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -161,11 +162,18 @@ final class BedBatchRecovery extends BedFixture {
         }
         check(!recorded.getFirst().getId().equals(recorded.getLast().getId()), "independent debit IDs");
         refunds.interruptPublication = true;
-        uses.finishTick();
-        check(refunds.accepted.equals(List.of(recorded.getLast())), "second cancellation published on same tick");
-        foot.setType(Material.STONE, false);
-        uses.finishTick();
-        uses.finishTick();
+        try (var pending = new PendingBlockChanges(plugin, ignored -> false)) {
+            var changes = new BlockChangeListener(uses, pending);
+            pending.reserve(List.of(foot), () -> {
+                check(refunds.accepted.equals(List.of(recorded.getLast())), "cancellation published before settlement");
+                foot.setType(Material.STONE, false);
+                return true;
+            });
+            changes.onTickEnd(new ServerTickEndEvent(20, 1, 1));
+            check(!pending.contains(foot), "same tick settlement");
+            changes.onTickEnd(new ServerTickEndEvent(21, 1, 1));
+            changes.onTickEnd(new ServerTickEndEvent(22, 1, 1));
+        }
         check(foot.getType() == Material.STONE && refunds.accepted.equals(List.of(recorded.getLast(), recorded.getFirst())),
             "retry confirmed rollback once with original ID after position reuse");
     }

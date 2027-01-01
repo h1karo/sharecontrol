@@ -217,7 +217,11 @@ final class OfflineSettlement extends NativeBedUse {
                 verifyInterruptedSave(false);
                 verifyInterruptedSave(true);
                 verifyInventory(true);
-                Bukkit.shutdown();
+                var sc = (JavaPlugin) Bukkit.getPluginManager().getPlugin("ShareControl");
+                Bukkit.getPluginManager().registerEvents(new PeriodicSettlement(plugin, player, world, sc, () -> {
+                    verifyInventory(true);
+                    Bukkit.shutdown();
+                }), plugin);
             }
         });
     }

@@ -3,7 +3,6 @@
 
 package ru.h1karo.sharecontrol.paper.blocks.placement
 
-import com.destroystokyo.paper.event.server.ServerTickEndEvent
 import org.bukkit.GameEvent
 import org.bukkit.Material
 import org.bukkit.Statistic
@@ -164,11 +163,4 @@ internal class BlockPlacementListener(
                 throw BlockActionDeniedException(RulesMessages.creativeMaterialDenied(decision.denial, materialKey))
             }
         }
-
-    @EventHandler
-    @Suppress("UNUSED_PARAMETER")
-    fun onTickEnd(event: ServerTickEndEvent) {
-        itemUses.finishTick()
-        pending.settle()
-    }
 }

@@ -73,6 +73,9 @@ final class BlockStorageProbe {
     }
 
     static void check(JavaPlugin plugin, Injector first, Block reference) throws Exception {
+        BlockEnablement.checkOrder(plugin);
+        var resolver = first.getInstance(ru.h1karo.sharecontrol.paper.blocks.placement.items.PlacementItemChecks.Resolver.class);
+        BlockEnablement.checkStackAdapter(plugin, resolver.resolve());
         var world = reference.getWorld();
         Block left = world.getBlockAt(-17, world.getMaxHeight() - 2, -16);
         Block right = left.getRelative(1, 0, 0);
@@ -80,6 +83,7 @@ final class BlockStorageProbe {
         var key = new NamespacedKey(plugin, "movement_unreadable_probe");
         byte[] damaged = {0, 3, 5};
         require(!data.has(key) && left.isEmpty() && right.isEmpty(), "unused probe positions");
+        exercisePartialStart(plugin, left);
         exerciseMarks(first, left, right);
         new BatchStorageProbe(plugin).run(left);
         exerciseJournal(plugin, left);
@@ -98,6 +102,39 @@ final class BlockStorageProbe {
         plugin.getLogger().info("BLOCK PASS Guice mark ports, tickets, failed attach, failed stop and re-enable");
     }
 
+    private static void exercisePartialStart(JavaPlugin plugin, Block left) {
+        var other = plugin.getServer().getWorlds().stream().filter(w -> w != left.getWorld()).findFirst().orElseThrow();
+        var twin = other.getBlockAt(left.getX(), 64, left.getZ());
+        var chunks = List.of(left.getChunk(), twin.getChunk());
+        var fault = new IllegalStateException("placement resolution fault");
+        int[] resolutions = {0};
+        var injector = BlockEnablement.failResolutionOnce(plugin, fault, resolutions);
+        var lifecycle = injector.getInstance(BlockOriginLifecycle.class);
+        var pending = injector.getInstance(PendingBlockChanges.class);
+        var original = Set.copyOf(HandlerList.getRegisteredListeners(plugin));
+        int[] settled = {0};
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            require(chunks.stream().noneMatch(c -> c.getPluginChunkTickets().contains(plugin)), "unused twin tickets");
+            pending.reserve(List.of(left, twin), () -> {
+                require(original.equals(Set.copyOf(HandlerList.getRegisteredListeners(plugin))), "detach before settlement");
+                settled[0]++;
+                return true;
+            });
+            require(chunks.stream().allMatch(c -> c.getPluginChunkTickets().contains(plugin)), "both worlds ticketed");
+            try {
+                lifecycle.start();
+                require(attempt > 1 && HandlerList.getRegisteredListeners(plugin).size() > original.size(), "restart");
+                lifecycle.stop();
+            } catch (IllegalStateException failure) {
+                if (attempt != 1 || failure != fault) throw failure;
+            }
+            require(resolutions[0] == attempt && settled[0] == attempt, "one resolution and settlement per start");
+            require(chunks.stream().noneMatch(c -> c.getPluginChunkTickets().contains(plugin)), "both worlds released");
+            require(original.equals(Set.copyOf(HandlerList.getRegisteredListeners(plugin))), "restored registrations");
+        }
+        plugin.getLogger().info("BLOCK PASS failed placement resolution, two worlds at same X/Z and repeated attachment");
+    }
+
     private static void exerciseMarks(Injector injector, Block left, Block right) throws Exception {
         var single = injector.getInstance(BlockMarks.class);
         var batch = injector.getInstance(BlockMarkBatches.class);
@@ -109,6 +146,9 @@ final class BlockStorageProbe {
         var far = world.getBlockAt(-160001, left.getY(), 160000);
         var missing = BlockPositionsKt.position(far);
         require(!world.isChunkLoaded(-10001, 10000), "unloaded input");
+        var piston = new org.bukkit.event.block.BlockPistonExtendEvent(far, List.of(), org.bukkit.block.BlockFace.WEST);
+        org.bukkit.Bukkit.getPluginManager().callEvent(piston);
+        require(piston.isCancelled() && !world.isChunkLoaded(-10001, 10000), "unloaded piston veto without load");
         require(single.read(missing, "air") == BlockMarkReadResult.Unavailable.INSTANCE, "single unavailable");
         var unavailable = new BlockMarkBatchReadResult.Rejected(BlockMarkBatchRejection.UNAVAILABLE);
         require(batch.readBatch(List.of(a, missing)).equals(unavailable), "batch unavailable");
