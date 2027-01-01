@@ -25,7 +25,7 @@ final class BlockMeasurements implements Listener {
     private final BlockFixture fixture;
     private int benchmarkOrdinaryBytes;
     private int benchmarkDenseBytes;
-    private final Map<String, String> expectedDenseMarks = new TreeMap<>();
+    private Map<String, String> expectedDenseMarks;
     private int stableDenseBytes;
     private Map<String, String> stableDenseMarks;
     private int unload32;
@@ -115,17 +115,25 @@ final class BlockMeasurements implements Listener {
     }
 
     private void checkInitialMarks(String phase) {
-        stableDenseMarks = readChunkMarks(35);
+        var observedStableMarks = readChunkMarks(35);
         stableDenseBytes = chunkPdcBytes(35);
-        fixture.check(stableDenseMarks.size() == 256, "unchanged dense chunk has 256 marks " + phase);
+        fixture.check(observedStableMarks.size() == 256, "unchanged dense chunk has 256 marks " + phase);
         String seed = HexFormat.of().formatHex(BlockMarkFixture.v1("stone", fixture.builder.getUniqueId()));
-        for (int x = 528; x < 544; x++) {
-            for (int z = 512; z < 528; z++) {
-                expectedDenseMarks.put(BlockMarkFixture.key(fixture.block(x, z)).toString(), seed);
-            }
-        }
+        stableDenseMarks = expectedMarks(35, seed);
+        expectedDenseMarks = expectedMarks(33, seed);
+        fixture.check(stableDenseMarks.equals(observedStableMarks), "original marks in chunk 35 " + phase);
         fixture.check(chunkMarkCount(32) == 0 && expectedDenseMarks.equals(readChunkMarks(33)),
             "initial ordinary and dense marks " + phase);
+    }
+
+    private Map<String, String> expectedMarks(int cx, String seed) {
+        Map<String, String> marks = new TreeMap<>();
+        for (int x = cx * 16; x < cx * 16 + 16; x++) {
+            for (int z = 512; z < 528; z++) {
+                marks.put(BlockMarkFixture.key(fixture.block(x, z)).toString(), seed);
+            }
+        }
+        return marks;
     }
 
     private int chunkPdcBytes(int cx) {
