@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareDownloadedArtifacts } from '../downloads.mjs';
 import { publishPreparedRelease } from '../publish.mjs';
-import { prepareManifest, verifiedArtifact } from '../manifest.mjs';
 
 export const version = '1.2.3';
 export const tag = `v${version}`;
@@ -54,33 +53,41 @@ export const fabricArtifact = {
 };
 export const fabricEvidenceName = `${fabric.jar}.evidence.json`;
 export const fabricManifestName = `${fabric.jar}.manifest.json`;
-function paperFloorDownload(adapter, build, contents) {
+
+function manifestBytes(artifacts) {
+    return Buffer.from(JSON.stringify({
+        schemaVersion: 1, version, channel: 'stable', artifacts,
+    }, null, 2) + '\n');
+}
+
+function paperFloorDownload(adapter, build, javaRuntime, contents) {
     const files = buildFiles(adapter, contents);
     const environments = [{
-        minecraftVersion: '26.3', platform: { type: 'paper', version: String(build) },
-        javaRuntime: '25.0.5.1+2-LTS',
+        minecraftVersion: '26.3', platform: { type: 'paper', version: build }, javaRuntime,
     }];
     const releaseEvidence = {
         version, file: adapter.jar, sha256: files.digest, testedEnvironments: environments,
     };
-    const verified = verifiedArtifact(version, adapter, releaseEvidence, files.jar);
+    const artifact = { file: adapter.jar, sha256: files.digest, minimumJava: 25, testedEnvironments: environments };
     return {
-        artifact: verified,
+        artifact,
         files,
         downloads: [
             [adapter.jar, files.jar],
             [`${adapter.jar}.evidence.json`, JSON.stringify(releaseEvidence)],
-            [`${adapter.jar}.manifest.json`, prepareManifest(version, [verified])],
+            [`${adapter.jar}.manifest.json`, manifestBytes([artifact])],
         ],
     };
 }
-export const paper273Download = paperFloorDownload(paper273, 273, 'verified Paper build 273');
-export const paper280Download = paperFloorDownload(paper280, 280, 'verified Paper build 280');
+export const paper273Download = paperFloorDownload(paper273, '273', '25.0.5.1+2-LTS', 'verified Paper build 273');
+export const paper280Download = paperFloorDownload(paper280, '280', '25.0.6+7-LTS', 'verified Paper build 280');
+export const paperFloorsManifest = manifestBytes([paper273Download.artifact, paper280Download.artifact]);
+export const combinedManifest = manifestBytes([...JSON.parse(manifest).artifacts, fabricArtifact]);
 export const bothAdapters = [paper, fabric];
 export const paperDownload = [[paper.jar, jar], evidenceFile, validatedManifestFile];
 export const bothDownloads = [
     ...paperDownload, [fabric.jar, fabricFiles.jar], [fabricEvidenceName, JSON.stringify(fabricEvidence)],
-    [fabricManifestName, prepareManifest(version, [fabricArtifact])],
+    [fabricManifestName, manifestBytes([fabricArtifact])],
 ];
 export const jarAsset = { name: paper.jar, bytes: jar, digest };
 export const checksumAsset = { name: `${paper.jar}.sha256`, bytes: checksum, digest: createHash('sha256').update(checksum).digest('hex') };
