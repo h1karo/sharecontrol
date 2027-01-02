@@ -6,8 +6,6 @@ package ru.h1karo.sharecontrol.paper.event.profiles.admission
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent
 import org.bukkit.GameMode
 import org.bukkit.Location
-import org.bukkit.damage.DamageSource
-import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerRespawnEvent
 import org.bukkit.event.player.PlayerRespawnEvent.RespawnReason
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -20,14 +18,13 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
 import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer.Companion.INITIAL_EXPERIENCE
-import ru.h1karo.sharecontrol.paper.event.profiles.proxy
 
 internal class RespawnFallbackTest {
     @Test
     fun respawnBeforeTickConsumesOnlyTheVetoedAttempt() {
         withPendingFallback { fixture, order ->
-            die(fixture)
-            respawn(fixture)
+            fixture.die()
+            fixture.respawn()
             assertRolledBack(fixture, order)
             fixture.runNextTick()
             assertRolledBack(fixture, order)
@@ -38,11 +35,11 @@ internal class RespawnFallbackTest {
     @Test
     fun tickWhileDeadLeavesTheSameVisitForRespawn() {
         withPendingFallback { fixture, order ->
-            die(fixture)
+            fixture.die()
             fixture.runNextTick()
             assertPending(fixture, order, GameMode.SURVIVAL)
             assertTrue(fixture.recoveries.isEmpty())
-            respawn(fixture)
+            fixture.respawn()
             assertRolledBack(fixture, order)
             assertFalse(fixture.hasScheduledTransition())
         }
@@ -53,8 +50,8 @@ internal class RespawnFallbackTest {
         withPendingFallback { fixture, order ->
             fixture.runNextTick()
             assertRolledBack(fixture, order)
-            die(fixture)
-            respawn(fixture)
+            fixture.die()
+            fixture.respawn()
             assertFreshFallback(fixture, order, GameMode.SURVIVAL)
         }
     }
@@ -62,9 +59,9 @@ internal class RespawnFallbackTest {
     @Test
     fun vetoedAdventureStillChecksTheWorldAtRespawn() {
         withPendingFallback(GameMode.ADVENTURE) { fixture, order ->
-            die(fixture)
+            fixture.die()
             fixture.runNextTick()
-            respawn(fixture)
+            fixture.respawn()
             assertFreshFallback(fixture, order, GameMode.ADVENTURE)
         }
     }
@@ -73,12 +70,12 @@ internal class RespawnFallbackTest {
     fun returningToTheOriginalWorldBeforeRespawnStartsANewVisit() {
         withPendingFallback { fixture, order ->
             val original = fixture.player.world
-            die(fixture)
+            fixture.die()
             fixture.actor.enterRestrictedWorld()
             fixture.actor.enterWorld(original)
             fixture.runNextTick()
             assertPending(fixture, order, GameMode.SURVIVAL)
-            respawn(fixture)
+            fixture.respawn()
             assertFreshFallback(fixture, order, GameMode.SURVIVAL)
         }
     }
@@ -87,13 +84,13 @@ internal class RespawnFallbackTest {
     fun oldTickCannotRepeatAVetoedFallbackFromTheReturnVisit() {
         withPendingFallback { fixture, order ->
             val original = fixture.player.world
-            die(fixture)
+            fixture.die()
             fixture.actor.enterRestrictedWorld()
             fixture.actor.enterWorld(original)
             val retry = NestedSwitch(GameMode.SURVIVAL, vetoNested = false)
             fixture.events.register(retry)
 
-            respawn(fixture)
+            fixture.respawn()
             assertEquals(listOf(GameMode.SURVIVAL, GameMode.SURVIVAL), retry.requests)
             assertEquals(ProfileState.admitted(PlayerMode.CREATIVE), fixture.state())
             assertNull(fixture.records.saved?.transition)
@@ -113,11 +110,11 @@ internal class RespawnFallbackTest {
     fun lateEndPortalStartsAFreshAttemptThatTheOldTickCannotFinish() {
         withPendingFallback { fixture, order ->
             val original = fixture.records.saved
-            die(fixture)
-            respawn(fixture)
+            fixture.die()
+            fixture.respawn()
             assertRolledBack(fixture, order)
 
-            respawn(fixture, RespawnReason.END_PORTAL)
+            fixture.respawn(RespawnReason.END_PORTAL)
             assertEquals(original, fixture.records.saved)
             val writes = fixture.records.writes
             fixture.runNextTick()
@@ -144,9 +141,9 @@ internal class RespawnFallbackTest {
     fun failedRollbackKeepsTheJournalAndQuarantines() {
         withPendingFallback { fixture, order ->
             val prepared = fixture.records.saved
-            die(fixture)
+            fixture.die()
             fixture.records.failWrites = true
-            respawn(fixture)
+            fixture.respawn()
             fixture.runNextTick()
 
             assertEquals(listOf(GameMode.SURVIVAL, GameMode.SURVIVAL, GameMode.SPECTATOR), order.requests)
@@ -171,36 +168,6 @@ internal class RespawnFallbackTest {
             fixture.denied += PlayerMode.SURVIVAL
             scenario(fixture, order)
         }
-    }
-
-    private fun die(fixture: ModeFixture) {
-        val damage = proxy(DamageSource::class.java) { method, _ -> error("Unexpected damage call: $method") }
-        val death = PlayerDeathEvent(fixture.player, damage, mutableListOf(), 0, null, false)
-        fixture.events.dispatch(death)
-        assertFalse(death.isCancelled)
-        assertTrue(death.keepInventory)
-        assertTrue(death.keepLevel)
-        assertTrue(fixture.actor.protectedDeath)
-        fixture.actor.dead = true
-    }
-
-    private fun respawn(
-        fixture: ModeFixture,
-        reason: RespawnReason = RespawnReason.DEATH,
-    ) {
-        val player = fixture.player
-        val spawn = Location(player.world, 0.0, 64.0, 0.0)
-        fixture.events.dispatch(PlayerRespawnEvent(player, spawn, false, false, false, reason))
-        if (reason == RespawnReason.DEATH) {
-            fixture.actor.resetOnRespawn()
-            assertEquals(0, fixture.actor.experience)
-            assertFalse(fixture.state().ready)
-        }
-
-        fixture.events.dispatch(PlayerPostRespawnEvent(player, spawn, false, false, false, reason))
-        assertFalse(fixture.actor.protectedDeath)
-        assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
-        assertEquals(0, fixture.actor.inventoryWrites)
     }
 
     private fun assertPending(

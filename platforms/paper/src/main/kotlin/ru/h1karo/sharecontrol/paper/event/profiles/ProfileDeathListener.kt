@@ -136,7 +136,7 @@ internal class ProfileDeathListener
             }
 
             val attempt = profiles.completeRespawn(player)
-            admission.resume(player, if (protectedDeath) attempt?.nestedFallbackVisit else null)
+            admission.resume(player, if (protectedDeath) attempt?.fallbackVisit else null)
         }
 
         @EventHandler(priority = EventPriority.MONITOR)
