@@ -45,7 +45,7 @@ public final class TransferProbe extends JavaPlugin implements Listener {
                 case "machines" -> new MachineProduction(this, builder, observer, world, location, phase);
                 case "menus" -> new MenuAuthorization(this, builder, observer, world, location, phase);
                 case "nestedclose", "nestedfail", "nestedcancel", "nested",
-                     "death", "keepdeath", "keepcancel", "keepnested" ->
+                     "death", "keepdeath", "keepcancel", "keepnested", "keepnestedfail" ->
                     new MenuLifecycle(this, builder, observer, world, location, phase);
                 default -> throw new AssertionError(phase);
             };

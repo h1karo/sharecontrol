@@ -80,6 +80,11 @@ final class MenuLifecycle extends TransferScenario {
         work.getTopInventory().setItem(2, ItemStack.of(Material.LAPIS_LAZULI, 5));
         builder.setItemOnCursor(ItemStack.of(Material.APPLE, 3));
         checkInputs("open");
+        if (phase.equals("keepnestedfail")) {
+            builder.getInventory().clear();
+            check(builder.getInventory().isEmpty(), "room for all temporary inputs");
+            nested = true;
+        }
         armed = nested || phase.equals("nestedclose") || phase.equals("nestedfail");
         if (phase.equals("nestedclose")) builder.closeInventory();
         else builder.setHealth(0);
@@ -105,6 +110,14 @@ final class MenuLifecycle extends TransferScenario {
         plugin.getLogger().info("TRANSFER DEATH " + phase + " keep=" + keep + " callback=" + callback
             + " nestedClose=" + closedDuringPrepare + " dead=" + builder.isDead() + " cancelled=" + (death == null ? "none" : death.isCancelled())
             + " drops=" + drops + " orbs=" + orbs + " observerXP=" + observer.calculateTotalExperiencePoints());
+        if (phase.equals("keepnestedfail")) {
+            var drop = checkFailedNestedRetention("settled");
+            later(4, () -> {
+                check(drop.equals(checkFailedNestedRetention("rechecked")), "same replacement entity");
+                finish();
+            });
+            return;
+        }
         if (phase.equals("nestedclose") || phase.equals("nestedfail")) {
             check(callback, "nested callback");
             checkInterference();
@@ -183,6 +196,38 @@ final class MenuLifecycle extends TransferScenario {
         noDelivery();
     }
 
+    private UUID checkFailedNestedRetention(String stage) {
+        check(callback && closedDuringPrepare && builder.getOpenInventory() != work, "recursive close");
+        check(death != null && death.getKeepInventory() && death.isCancelled() && !builder.isDead()
+            && respawns == 0, "failed retention cancelled death");
+        var data = builder.getPersistentDataContainer();
+        var keys = data.getKeys().stream()
+            .filter(key -> key.getKey().startsWith("profiles_death_items_")).toList();
+        check(keys.size() == 1 && keys.getFirst().getKey().startsWith("profiles_death_items_unassigned/"),
+            "only a manual archive");
+        var archived = ItemStack.deserializeItemsFromBytes(data.get(keys.getFirst(), PersistentDataType.BYTE_ARRAY));
+        var items = world.getEntitiesByClass(Item.class);
+        plugin.getLogger().info("TRANSFER FAILED RETENTION " + stage + " archive=" + Arrays.toString(archived)
+            + " queue=" + Arrays.toString(queued()) + " grid=" + Arrays.toString(work.getTopInventory().getContents())
+            + " builder=" + Arrays.toString(builder.getInventory().getContents()) + " cursor=" + builder.getItemOnCursor()
+            + " observer=" + Arrays.toString(observer.getInventory().getContents()) + " cursor=" + observer.getItemOnCursor()
+            + " drops=" + items.stream().map(i -> i.getUniqueId() + " " + i.getItemStack() + " at " + i.getLocation()).toList());
+        check(archived.length == 2 && Arrays.asList(archived).containsAll(List.of(
+            ItemStack.of(Material.APPLE, 3), ItemStack.of(Material.LAPIS_LAZULI, 11))), "cleared inputs archived once");
+        check(builder.getInventory().isEmpty() && builder.getItemOnCursor().isEmpty()
+            && work.getTopInventory().isEmpty() && queued().length == 0, "no live or queued copies");
+        check(observer.getGameMode() == GameMode.SURVIVAL && observer.getInventory().isEmpty()
+            && observer.getItemOnCursor().isEmpty() && observer.calculateTotalExperiencePoints() == 0,
+            "Survival observer unchanged");
+        checkExperience(stage, 12);
+        check(orbs == 0 && world.getEntitiesByClass(ExperienceOrb.class).isEmpty(), "no XP release");
+        check(drops == 1 && items.size() == 1, "one native menu drop");
+        var drop = items.iterator().next();
+        check(drop.getItemStack().equals(ItemStack.of(Material.BRICK, 2))
+            && drop.getLocation().distanceSquared(location) <= 36, "only the replacement dropped near the workbench");
+        return drop.getUniqueId();
+    }
+
     private void checkInterference() {
         check(!builder.isDead(), "failed clear prevents death");
         var data = builder.getPersistentDataContainer();
@@ -255,6 +300,9 @@ final class MenuLifecycle extends TransferScenario {
         if (phase.equals("nestedfail") || phase.equals("nestedclose")) {
             event.getView().getTopInventory().setItem(1, ItemStack.of(Material.BRICK, 2));
         } else {
+            if (phase.equals("keepnestedfail")) {
+                work.getTopInventory().setItem(2, ItemStack.of(Material.BRICK, 2));
+            }
             closing = true;
             builder.closeInventory();
             closing = false;
