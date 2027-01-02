@@ -38,8 +38,12 @@ final class UpdateScenarios {
         this.probe = probe;
     }
 
-    void run() throws Exception {
-        new CachedUpdateNotices(probe).run(input(), availableUpdate());
+    void run(PaperJoinNotices joinNotices) throws Exception {
+        var input = input();
+        var update = availableUpdate();
+        joinNotices.run(input, update);
+        new CachedUpdateNotices(probe).run(input, update);
+
         var config = overlapConfiguration();
         var messages = new MessageService(config);
         new ScheduleRecovery(probe).run(messages);
