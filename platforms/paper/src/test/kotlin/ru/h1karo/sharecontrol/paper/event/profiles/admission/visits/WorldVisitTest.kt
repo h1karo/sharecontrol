@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles.admission
+package ru.h1karo.sharecontrol.paper.event.profiles.admission.visits
 
 import org.bukkit.GameMode
 import org.bukkit.event.EventHandler
@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer
 
 internal class WorldVisitTest {
     @Test
