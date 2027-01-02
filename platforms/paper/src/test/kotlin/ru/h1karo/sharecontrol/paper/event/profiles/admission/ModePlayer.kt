@@ -5,6 +5,7 @@ package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
+import org.bukkit.Location
 import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.entity.Player
@@ -14,11 +15,13 @@ import org.bukkit.event.player.PlayerGameModeChangeEvent.Cause
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerQuitEvent.QuitReason
+import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataType
+import org.junit.jupiter.api.Assertions.assertFalse
 import ru.h1karo.sharecontrol.core.profiles.inventory.InventorySnapshot
 import ru.h1karo.sharecontrol.paper.event.profiles.TestProfileEvents
 import ru.h1karo.sharecontrol.paper.event.profiles.proxy
@@ -156,6 +159,25 @@ internal class ModePlayer(
         }
 
         return !event.isCancelled
+    }
+
+    fun teleport(destination: World) {
+        val event = teleportEvent(destination)
+        events.dispatch(event)
+        assertFalse(event.isCancelled)
+        enterWorld(destination)
+    }
+
+    fun cancelTeleport(destination: World) {
+        val event = teleportEvent(destination)
+        event.isCancelled = true
+        events.dispatch(event)
+    }
+
+    private fun teleportEvent(destination: World): PlayerTeleportEvent {
+        val from = Location(player.world, 0.0, 64.0, 0.0)
+        val to = Location(destination, 0.0, 64.0, 0.0)
+        return PlayerTeleportEvent(player, from, to, PlayerTeleportEvent.TeleportCause.PLUGIN)
     }
 
     fun enterOrdinaryWorld() = enterWorld(createWorld("ordinary"))

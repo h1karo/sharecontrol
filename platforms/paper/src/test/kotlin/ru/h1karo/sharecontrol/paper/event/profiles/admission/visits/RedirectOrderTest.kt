@@ -1,23 +1,21 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles.admission
+package ru.h1karo.sharecontrol.paper.event.profiles.admission.visits
 
 import org.bukkit.GameMode
-import org.bukkit.Location
-import org.bukkit.World
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
-import org.bukkit.event.player.PlayerTeleportEvent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture
 
 internal class RedirectOrderTest {
     @Test
@@ -66,10 +64,10 @@ internal class RedirectOrderTest {
     fun observedDepartureIdentifiesASecondReturnBeforeTheOuterChangeArrives() {
         withRedirects { trip ->
             val first = trip.player.world
-            trip.teleport(trip.home)
-            trip.teleport(first)
-            trip.redirect { trip.teleport(first) }
-            trip.teleport(trip.home)
+            trip.actor.teleport(trip.home)
+            trip.actor.teleport(first)
+            trip.redirect { trip.actor.teleport(first) }
+            trip.actor.teleport(trip.home)
             assertEquals(2, trip.requests)
         }
     }
@@ -80,12 +78,12 @@ internal class RedirectOrderTest {
             val first = trip.player.world
             trip.redirect {
                 trip.redirect {
-                    trip.teleport(trip.home)
-                    trip.teleport(first)
+                    trip.actor.teleport(trip.home)
+                    trip.actor.teleport(first)
                 }
-                trip.teleport(first)
+                trip.actor.teleport(first)
             }
-            trip.teleport(trip.home)
+            trip.actor.teleport(trip.home)
             assertEquals(1, trip.requests)
         }
     }
@@ -96,12 +94,12 @@ internal class RedirectOrderTest {
             val first = trip.player.world
             trip.restrictHome()
             trip.redirect {
-                trip.cancelTeleport(first)
+                trip.actor.cancelTeleport(first)
                 assertEquals(0, trip.requests)
             }
-            trip.teleport(trip.home)
+            trip.actor.teleport(trip.home)
             assertEquals(1, trip.requests)
-            trip.cancelTeleport(first)
+            trip.actor.cancelTeleport(first)
             assertEquals(1, trip.requests)
         }
     }
@@ -135,25 +133,6 @@ internal class RedirectOrderTest {
 
         fun redirect(action: () -> Unit) {
             next = action
-        }
-
-        fun cancelTeleport(destination: World) {
-            val event = teleportEvent(destination)
-            event.isCancelled = true
-            fixture.events.dispatch(event)
-        }
-
-        private fun teleportEvent(destination: World): PlayerTeleportEvent {
-            val from = Location(player.world, 0.0, 64.0, 0.0)
-            val to = Location(destination, 0.0, 64.0, 0.0)
-            return PlayerTeleportEvent(player, from, to, PlayerTeleportEvent.TeleportCause.PLUGIN)
-        }
-
-        fun teleport(destination: World) {
-            val event = teleportEvent(destination)
-            fixture.events.dispatch(event)
-            assertFalse(event.isCancelled)
-            actor.enterWorld(destination)
         }
 
         @EventHandler(priority = EventPriority.LOWEST)

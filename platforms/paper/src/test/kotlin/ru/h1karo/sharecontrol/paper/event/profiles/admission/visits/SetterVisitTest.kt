@@ -1,16 +1,14 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles.admission
+package ru.h1karo.sharecontrol.paper.event.profiles.admission.visits
 
 import org.bukkit.GameMode
-import org.bukkit.Location
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
-import org.bukkit.event.player.PlayerTeleportEvent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -19,6 +17,7 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture
 
 internal class SetterVisitTest {
     @Test
@@ -125,12 +124,7 @@ internal class SetterVisitTest {
                         fixture.actor.activeItem = true
                         fixture.actor.onUseFinished = { fixture.player.gameMode = GameMode.SURVIVAL }
                     } else {
-                        val from = Location(restricted, 0.0, 64.0, 0.0)
-                        val to = Location(home, 0.0, 64.0, 0.0)
-                        val cause = PlayerTeleportEvent.TeleportCause.PLUGIN
-                        val cancelled = PlayerTeleportEvent(event.player, from, to, cause)
-                        cancelled.isCancelled = true
-                        fixture.events.dispatch(cancelled)
+                        fixture.actor.cancelTeleport(home)
                         fixture.player.gameMode = GameMode.SURVIVAL
                     }
                 }

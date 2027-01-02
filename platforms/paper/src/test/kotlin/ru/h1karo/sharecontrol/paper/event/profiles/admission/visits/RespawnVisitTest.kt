@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 ShareControl
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package ru.h1karo.sharecontrol.paper.event.profiles.admission
+package ru.h1karo.sharecontrol.paper.event.profiles.admission.visits
 
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent
 import org.bukkit.GameMode
 import org.bukkit.Location
-import org.bukkit.World
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
@@ -14,7 +13,6 @@ import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerRespawnEvent
 import org.bukkit.event.player.PlayerRespawnEvent.RespawnReason
-import org.bukkit.event.player.PlayerTeleportEvent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -22,6 +20,10 @@ import org.junit.jupiter.api.Test
 import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.core.profiles.ProfileTransition
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModeFixture
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.ModePlayer
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.die
+import ru.h1karo.sharecontrol.paper.event.profiles.admission.respawn
 
 internal class RespawnVisitTest {
     @Test
@@ -79,19 +81,19 @@ internal class RespawnVisitTest {
 
         fun start(leave: Boolean) {
             this.leave = leave
-            teleport(intermediate)
+            fixture.actor.teleport(intermediate)
         }
 
         @EventHandler(priority = EventPriority.LOWEST)
         fun redirect(event: PlayerChangedWorldEvent) {
             when (event.player.world.uid) {
                 intermediate.uid -> {
-                    teleport(restricted)
+                    fixture.actor.teleport(restricted)
                     assertEquals(1, requests.count)
                     val pending = checkNotNull(fixture.records.saved?.transition)
                     assertEquals(ProfileTransition.Phase.PREPARED, pending.phase)
                     if (leave) {
-                        teleport(other)
+                        fixture.actor.teleport(other)
                     } else {
                         fixture.die()
                         fixture.respawn()
@@ -102,15 +104,6 @@ internal class RespawnVisitTest {
                     respawnInRestrictedWorld()
                 }
             }
-        }
-
-        private fun teleport(destination: World) {
-            val from = Location(player.world, 0.0, 64.0, 0.0)
-            val to = Location(destination, 0.0, 64.0, 0.0)
-            val event = PlayerTeleportEvent(player, from, to, PlayerTeleportEvent.TeleportCause.PLUGIN)
-            fixture.events.dispatch(event)
-            assertFalse(event.isCancelled)
-            fixture.actor.enterWorld(destination)
         }
 
         private fun respawnInRestrictedWorld() {
