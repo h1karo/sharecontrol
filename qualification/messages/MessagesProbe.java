@@ -34,6 +34,7 @@ import ru.h1karo.sharecontrol.updates.release.SelectionResult;
 /** Exercises a disposable server using only Bukkit events and the shipped feature contracts. */
 public final class MessagesProbe extends JavaPlugin {
     private final MessageFixture fixture = new MessageFixture(this);
+    private final PaperJoinNotices joinNotices = new PaperJoinNotices(fixture);
     private Path data;
     private Plugin target;
     private int step;
@@ -85,7 +86,7 @@ public final class MessagesProbe extends JavaPlugin {
                 switch (step++) {
                     case 0 -> initial();
                     case 1 -> {
-                        fixture.joinNotices.checkAfterDelivery();
+                        joinNotices.checkAfterDelivery();
                         configure();
                     }
                     case 2 -> disabledSchedule();
@@ -176,7 +177,7 @@ public final class MessagesProbe extends JavaPlugin {
         var installed = Path.of("plugins/ShareControl.jar");
         String before = fixture.fingerprint(installed, "before compatible notice");
         offlineClient();
-        new UpdateScenarios(fixture).run();
+        new UpdateScenarios(fixture).run(joinNotices);
         fixture.need(fixture.fingerprint(installed, "after compatible notice").equals(before) &&
             Files.mismatch(installed, Path.of(System.getenv("CANDIDATE"))) == -1, "installed candidate unchanged");
         new CatalogUpgrade(fixture).run();

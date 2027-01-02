@@ -37,7 +37,6 @@ final class CachedUpdateNotices {
     }
 
     void run(SelectionInput input, SelectionResult.Update result) throws Exception {
-        probe.joinNotices.run(input, result);
         var messages = noticeMessages();
         var environment = new AtomicReference<>(input);
         var service = new UpdateCheckService(
