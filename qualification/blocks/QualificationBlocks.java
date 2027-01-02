@@ -87,7 +87,7 @@ public final class QualificationBlocks extends JavaPlugin {
         if (plugin == null || !plugin.isEnabled()) throw new AssertionError("ShareControl inactive");
         try {
             var first = BlockEnablement.assemble(plugin);
-            InspectProbe.checkCommands(plugin, first);
+            RootCommandProbe.check(plugin, first);
             InspectProbe.check(plugin, this, fixture.miner, fixture.builder.getUniqueId(), target);
             BlockStorageProbe.checkEditConflicts(plugin, first, target);
             BlockStorageProbe.check(plugin, first, target);
