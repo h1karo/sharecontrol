@@ -77,11 +77,11 @@ internal class ProfileSession(
     class Attempt(
         val membership: Membership,
     ) {
-        var nestedFallbackVisit: Membership.WorldVisit? = null
+        var fallbackVisit: Membership.WorldVisit? = null
             private set
 
-        fun bindNestedFallback(visit: Membership.WorldVisit) {
-            nestedFallbackVisit = visit
+        fun bindFallback(visit: Membership.WorldVisit) {
+            fallbackVisit = visit
         }
     }
 
