@@ -24,7 +24,7 @@ import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore;
 import ru.h1karo.sharecontrol.messages.MessageDomain;
 import ru.h1karo.sharecontrol.messages.MessageService;
 import ru.h1karo.sharecontrol.paper.updates.PaperBuildCompatibility;
-import ru.h1karo.sharecontrol.paper.updates.PaperUpdatePlatform;
+import ru.h1karo.sharecontrol.paper.updates.UpdateJoinListener;
 import ru.h1karo.sharecontrol.paper.ShareControlPlugin;
 import ru.h1karo.sharecontrol.updates.github.GitHubReleaseClient;
 import ru.h1karo.sharecontrol.updates.release.PlatformVersion;
@@ -118,7 +118,7 @@ public final class MessagesProbe extends JavaPlugin {
     private List<org.bukkit.plugin.RegisteredListener> updateJoins() {
         return java.util.Arrays.stream(PlayerJoinEvent.getHandlerList().getRegisteredListeners())
             .filter(handler -> handler.getPlugin() == target)
-            .filter(handler -> handler.getListener() instanceof PaperUpdatePlatform.JoinListener)
+            .filter(handler -> handler.getListener() instanceof UpdateJoinListener)
             .toList();
     }
 
