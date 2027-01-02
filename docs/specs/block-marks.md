@@ -41,6 +41,14 @@ Survival placement of a white bed with a custom `minecraft:use_remainder` is
 cancelled before the server grants that item. A later rollback cannot safely
 recover it from the player.
 
+When an allowed break of a marked bed finishes without cancellation,
+ShareControl checks whether removal of both halves was confirmed. Without
+confirmation, ShareControl restores the bed when each position still holds
+its original half or is empty as expected. Once removal is confirmed, the bed
+stays dismantled even if clearing its marks fails. ShareControl retries
+removing only the original bed's marks, preserving any replacement block
+and its newer mark.
+
 If another block replaces a dismantled half while a record is unreadable, the server
 keeps the replacement and saves the pending cleanup in that chunk. Once both records
 are readable, it removes only records matching the dismantled bed. Cleanup resumes
