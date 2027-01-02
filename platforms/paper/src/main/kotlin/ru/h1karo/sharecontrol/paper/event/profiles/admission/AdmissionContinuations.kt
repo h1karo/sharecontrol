@@ -27,7 +27,10 @@ internal class AdmissionContinuations(
     }
 
     /** A setter may detach and reattach the feature without replacing the player or membership. */
-    fun findLoginGuard(player: Player): (() -> Boolean)? {
+    fun findGuard(
+        player: Player,
+        sameVisit: Boolean,
+    ): (() -> Boolean)? {
         val token = attachment
         val membership = profiles.findMembership(player)
         if (token == null || membership == null) {
@@ -35,7 +38,8 @@ internal class AdmissionContinuations(
         }
 
         // Death during dispatch still needs a refusal on respawn.
-        return { currentLogin(token, player, membership) }
+        val visit = membership.visit
+        return { currentLogin(token, player, membership) && (!sameVisit || membership.visit === visit) }
     }
 
     fun finishNextTick(
@@ -61,15 +65,18 @@ internal class AdmissionContinuations(
 
     fun retryWorldNextTick(
         player: Player,
+        isCurrent: () -> Boolean,
         checkWorld: () -> Unit,
     ) {
         val token = attachment ?: return
         val membership = profiles.findMembership(player) ?: return
         nextTick {
-            if (current(token, player, membership)) {
+            if (isCurrent() && !player.isDead) {
                 checkWorld()
-                recoverIfCurrent(token, player, membership)
             }
+
+            // Temporary item recovery belongs to the login even if this visit has ended.
+            recoverIfCurrent(token, player, membership)
         }
     }
 

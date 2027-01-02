@@ -92,6 +92,18 @@ internal class ModeRequests(
         return Decision(outcome, origin)
     }
 
+    /** Only the first matching event uses the exception. A nested personal request shares settlement only. */
+    fun worldExceptionExpired(
+        player: Player,
+        completion: Completion,
+    ): Boolean {
+        if (completion !is Completion.NextTick || !completion.forcedSurvival) {
+            return false
+        }
+
+        return profiles.findMembership(player)?.visit !== completion.attempt.fallbackVisit
+    }
+
     private fun prepare(
         player: Player,
         mode: GameMode,
@@ -225,7 +237,7 @@ internal class ModeRequests(
             when {
                 outcome !is TransitionOutcome.Started || origin !is Origin.Request -> Completion.None
                 origin.login != null -> Completion.AfterDispatch(origin.login, outcome.attempt)
-                else -> Completion.NextTick(outcome.attempt)
+                else -> Completion.NextTick(outcome.attempt, origin.forcedSurvival)
             }
     }
 
@@ -243,6 +255,7 @@ internal class ModeRequests(
 
         class NextTick(
             val attempt: ProfileSession.Attempt,
+            val forcedSurvival: Boolean,
         ) : Completion {
             fun needsWorldCheck(claimed: ProfileSession.Attempt?): Boolean {
                 val visit = attempt.fallbackVisit ?: return true
