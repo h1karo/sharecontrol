@@ -4,10 +4,14 @@
 package ru.h1karo.sharecontrol.paper.blocks.placement.items
 
 import org.bukkit.Material
+import org.bukkit.block.Block
+import org.bukkit.block.data.BlockData
 import org.bukkit.entity.Player
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatchSnapshot
+import ru.h1karo.sharecontrol.core.blocks.marks.batch.BlockMarkBatches.BlockMarkBatchReadResult
 import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.inventory.ItemData
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
@@ -32,12 +36,21 @@ internal class BedPlacementRefund private constructor(
     private var debit: PendingBedRefund? = null
     private var queued = false
     private var owner: ProfileMode? = null
-    private var vetoMarks: (() -> Boolean)? = null
+    private var vetoMarks: VetoMarks? = null
 
     val consumed: Boolean get() = debit != null
 
-    fun watchBedMarks(unchanged: () -> Boolean) {
-        vetoMarks = unchanged
+    // A missing snapshot still requires a final veto check and a recovery warning on cancellation.
+    private class VetoMarks(
+        val expected: BlockMarkBatchSnapshot?,
+        val readAfterRollback: () -> BlockMarkBatchReadResult,
+    )
+
+    fun watchBedMarks(
+        expected: BlockMarkBatchSnapshot?,
+        readAfterRollback: () -> BlockMarkBatchReadResult,
+    ) {
+        vetoMarks = VetoMarks(expected, readAfterRollback)
     }
 
     /** Transfer the one post-dispatch check to the tick and shutdown owner. */
@@ -45,34 +58,57 @@ internal class BedPlacementRefund private constructor(
         event: BlockMultiPlaceEvent,
         logger: Logger,
         vetoed: Boolean,
-    ): (() -> Boolean)? {
-        val marksUnchanged = vetoMarks
+    ): (() -> BedPlacementRefund?)? {
+        val marks = vetoMarks
         vetoMarks = null
 
         // A detached debit can outlive a late veto. An earlier veto may have skipped reservation entirely.
-        if (!consumed || (!vetoed && marksUnchanged == null)) {
+        if (!consumed || (!vetoed && marks == null)) {
             return null
         }
 
         val states = event.replacedBlockStates.map { it.block to it.blockData }
         val positions = states.map { it.first.position() }
         val pair = positions.size == 2 && positions.first() != positions.last()
-        val complete = if (earlyDebit) pair && marksUnchanged != null else states.isNotEmpty()
+        val complete = if (earlyDebit) pair && marks != null else states.isNotEmpty()
         val reference = "Bed rollback $id for $playerId at $positions"
         return confirm@{
             // A final approval belongs to multipart settlement, even if an earlier listener saw a veto.
             if (!event.isCancelled && event.canBuild()) {
-                return@confirm false
+                return@confirm null
             }
 
-            val result =
-                runCatching {
-                    val restored = complete && states.all { (block, previous) -> block.blockData == previous }
-                    restored && marksUnchanged?.invoke() != false
-                }
+            val result = runCatching { if (complete) confirmRollback(states, marks) else false }
             val restored = result.getOrDefault(false)
             reportVeto(logger, reference, restored, result.exceptionOrNull())
-            restored
+            if (restored) this else null
+        }
+    }
+
+    private fun confirmRollback(
+        states: List<Pair<Block, BlockData>>,
+        marks: VetoMarks?,
+    ): Boolean {
+        for ((block, previous) in states) {
+            val current = block.blockData
+            if (current != previous) {
+                return false
+            }
+        }
+
+        return when {
+            marks == null -> {
+                true
+            }
+
+            marks.expected == null -> {
+                false
+            }
+
+            else -> {
+                val current = marks.readAfterRollback()
+                current is BlockMarkBatchReadResult.Available && current.snapshot.marks == marks.expected.marks
+            }
         }
     }
 

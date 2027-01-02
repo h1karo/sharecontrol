@@ -27,7 +27,7 @@ internal class PlacementItemUses(
     private val captures = mutableMapOf<BlockMultiPlaceEvent, Capture>()
     private val interactions = mutableMapOf<UUID, BedInteraction>()
     private val itemUses = mutableMapOf<UUID, BedPlacementRefund>()
-    private val pendingVetoes = mutableMapOf<BedPlacementRefund, () -> Boolean>()
+    private val pendingVetoes = mutableMapOf<BedPlacementRefund, () -> BedPlacementRefund?>()
 
     private class Capture(
         val mode: GameMode,
@@ -162,14 +162,12 @@ internal class PlacementItemUses(
         itemUses.clear()
 
         for (refund in pendingVetoes.keys.toList()) {
-            val confirmRollback = pendingVetoes.remove(refund) ?: continue
-            val restored = confirmRollback()
-            if (restored) {
-                val settled = settleRollback(refund)
-                if (!settled) {
-                    // Once confirmed, only publication remains. A later placement can reuse the position.
-                    pendingVetoes[refund] = { true }
-                }
+            val confirmRollback = pendingVetoes.remove(refund)
+            val confirmed = confirmRollback?.invoke() ?: continue
+            val settled = settleRollback(confirmed)
+            if (!settled) {
+                // Once confirmed, only publication remains. A later placement can reuse the position.
+                pendingVetoes[confirmed] = { confirmed }
             }
         }
     }

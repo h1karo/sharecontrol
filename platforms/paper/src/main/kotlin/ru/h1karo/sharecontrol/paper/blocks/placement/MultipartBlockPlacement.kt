@@ -57,14 +57,8 @@ internal class MultipartBlockPlacement(
         val positions = blocks.map(Block::position)
         val complete = blocks.size == 2 && isCompleteBed(event, blocks) && blocks.none(pending::contains)
         val before = if (complete) batches.readBatch(positions) else null
-        refund.watchBedMarks {
-            if (before is BlockMarkBatchReadResult.Available) {
-                val current = batches.readBatch(positions)
-                current is BlockMarkBatchReadResult.Available && current.snapshot.marks == before.snapshot.marks
-            } else {
-                false
-            }
-        }
+        val expected = (before as? BlockMarkBatchReadResult.Available)?.snapshot
+        refund.watchBedMarks(expected) { batches.readBatch(positions) }
     }
 
     /**
