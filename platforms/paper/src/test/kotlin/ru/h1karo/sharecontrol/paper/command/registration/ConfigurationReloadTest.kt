@@ -187,23 +187,19 @@ internal class ConfigurationReloadTest {
         active.initialize()
         val messages = injector.getInstance(MessageService::class.java)
 
-        fun version() = messages.resolve(BaseMessages.version("7"), null).plainText()
-
-        assertEquals("Installed ShareControl version: 7.", version())
-        val english = dataDirectory.resolve("locales/en.properties")
-        Files.writeString(english, Files.readString(english).replace("Installed ShareControl version", "New version"))
+        assertEquals("Installed ShareControl version: 7.", messages.versionText())
         val events = mutableListOf<String>()
 
         fun subscriber(name: String) =
             ConfigurationReloadListener {
                 assertEquals(5, active.current.updates.intervalMinutes)
-                assertEquals("New version: 7.", version())
+                assertEquals("New version: 7.", messages.versionText())
                 events += name
             }
 
         val reload = ReloadConfiguration(active, linkedSetOf(subscriber("first"), subscriber("second")))
         active.onUpdates { updates -> TestUpdateChange { events += updates.intervalMinutes.toString() } }.use {
-            Files.writeString(file, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
+            writeNewIntervalAndTranslation(dataDirectory)
             assertEquals(0, reload.reload())
             assertEquals(listOf("360", "5", "first", "second"), events)
         }
@@ -216,25 +212,49 @@ internal class ConfigurationReloadTest {
         val file = directory.resolve("config.yml")
         Files.writeString(file, settings(mode = "auto", breakPolicy = "protect"))
         val failure = IOException("subscriber unavailable")
-        val injector = createInjector(directory) { throw failure }
-        val active = injector.getInstance(PaperConfiguration::class.java)
+        var interval = 0
+        lateinit var active: PaperConfiguration
+        lateinit var messages: MessageService
+
+        fun assertPublishedPair() {
+            assertEquals(5, interval)
+            assertEquals(5, active.current.updates.intervalMinutes)
+            assertEquals("New version: 7.", messages.versionText())
+        }
+
+        val injector =
+            createInjector(directory) {
+                assertPublishedPair()
+                throw failure
+            }
+        active = injector.getInstance(PaperConfiguration::class.java)
         active.initialize()
         val root = injector.getInstance(PaperCommands::class.java)
-        val allowed = RecordingContext(injector.getInstance(MessageService::class.java), RELOAD_PERMISSION)
-        var interval = 0
+        messages = injector.getInstance(MessageService::class.java)
+        val allowed = RecordingContext(messages, RELOAD_PERMISSION)
 
         active.onUpdates { updates -> TestUpdateChange { interval = updates.intervalMinutes } }.use {
-            Files.writeString(file, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
+            assertEquals(360, interval)
+            assertEquals("Installed ShareControl version: 7.", messages.versionText())
+            writeNewIntervalAndTranslation(directory)
             val thrown =
                 assertThrows(IOException::class.java) {
                     root.execute(allowed.invocation(), listOf("reload"))
                 }
 
             assertSame(failure, thrown)
-            assertEquals(5, interval)
-            assertEquals(5, active.current.updates.intervalMinutes)
+            assertPublishedPair()
             assertTrue(allowed.replies.isEmpty())
         }
+    }
+
+    private fun MessageService.versionText() = resolve(BaseMessages.version("7"), null).plainText()
+
+    private fun writeNewIntervalAndTranslation(directory: Path) {
+        val english = directory.resolve("locales/en.properties")
+        Files.writeString(english, Files.readString(english).replace("Installed ShareControl version", "New version"))
+        val yaml = directory.resolve("config.yml")
+        Files.writeString(yaml, settings(mode = "auto", breakPolicy = "protect", updateInterval = 5))
     }
 
     private fun createInjector(
