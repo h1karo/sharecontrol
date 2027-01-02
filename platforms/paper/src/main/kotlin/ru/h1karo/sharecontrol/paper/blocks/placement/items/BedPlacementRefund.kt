@@ -163,12 +163,13 @@ internal class BedPlacementRefund private constructor(
             checks: PlacementItemChecks,
         ): BedPlacementRefund? {
             val stack = event.itemInHand
-            val initial = interaction?.debitItem ?: stack.clone()
+            val initial = if (interaction == null) stack.clone() else interaction.findDebitItem(event)
             val player = event.player
             // A listener can replace the hand with another material. Paper still places the white
             // bed from the receiver but consumes the item from the detached context.
             val detached = interaction?.detached == true
-            if (initial.isEmpty || (!detached && initial.type != Material.WHITE_BED)) {
+            val wrongReceiver = !detached && initial?.type != Material.WHITE_BED
+            if (initial == null || initial.isEmpty || wrongReceiver) {
                 return null
             }
 

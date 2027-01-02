@@ -23,7 +23,20 @@ Set `defaults.marked-block-break` to `protect` or `dismantle-without-rewards`. C
 | [Production](../specs/production.md) | Attacking a filled frame to take an item requires both `sharecontrol.production.damage` and `sharecontrol.production.frame`. A protected half can block a whole double chest. A golem may keep its load. Cancel crafts before spending inputs. Vetoing only the later transfer can spend ingredients and eject the result into the world. No automatic refund covers that case. |
 | [Administration](../specs/commands-and-messages.md) | Grant reload, locale check, sync and approval separately. `sharecontrol.command.update-check` permits manual checks. `sharecontrol.notify.update` controls cached join notices. The server owner installs updates. |
 
-These guarantees depend on normal Paper events. Direct inventory or world writes, later plugins undoing cancellation, modifying private records or replacing the final item after checks, and third-party markets require separate validation. The bed adapter depends on `CraftItemStack.unwrap(ItemStack)`, the returned stack's `getItem()` and `BlockItem`. Recheck those against a new server build. Use a stopped restart to replace a plugin. Re-enabling a disabled instance with a closed class loader is unsupported.
+These guarantees depend on normal Paper events. Direct inventory or world writes, later plugins undoing cancellation, modifying private records or replacing the final item after checks, and third-party markets require separate validation.
+
+Stop Paper before replacing a plugin and restart it afterward. Re-enabling a disabled instance with a closed class loader is unsupported.
+
+### Check a new Paper build
+
+The [bed adapter](../../platforms/paper/src/main/kotlin/ru/h1karo/sharecontrol/paper/blocks/placement/items/PaperPlacementItemChecks.kt) needs native access to identify block items, read the original inventory slot and copy a depleted stack with its components. It must read the private integer field `ItemStack.count` because `getCount()` reports both zero and −1 as zero.
+
+On a disposable server, check startup and run the [bed placement veto checks](../../qualification/README.md#map-observations-to-the-release-criteria).
+
+- **Startup** — Verify that ShareControl enables. A missing binding or denied access to `count` can stop startup during ATTACH.
+- **SINGLE** — Confirm that one item returns after rollback.
+- **CLEARED** — Confirm that the slot stays empty and no debit is recorded.
+- **COMPONENT** — Confirm that one item returns with the updated stack limit of 8.
 
 ## Recover a matching save
 
