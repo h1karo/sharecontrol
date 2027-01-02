@@ -138,6 +138,7 @@ internal class LoginDisableTest {
             fixture.actor.rejoin()
 
             assertTrue(fixture.actor.replies.isEmpty())
+
             if (death) {
                 assertTrue(listener.requests.isEmpty())
                 fixture.actor.protectExperience()
@@ -151,6 +152,7 @@ internal class LoginDisableTest {
             }
 
             assertEquals(1, listener.requests.count { it == GameMode.SURVIVAL })
+
             if (disable) {
                 assertPreparedSource(fixture)
             } else {
@@ -172,6 +174,7 @@ internal class LoginDisableTest {
         fun observe(event: PlayerGameModeChangeEvent) {
             requests += event.newGameMode
             assertFalse(event.isCancelled)
+
             if (event.newGameMode == GameMode.ADVENTURE) {
                 event.isCancelled = true
             } else if (disable) {
@@ -272,6 +275,7 @@ internal class LoginDisableTest {
         }
         fixture.actor.onUseFinished = {
             assertTrue(fixture.records.quarantined)
+
             if (stop == Stop.CLEANUP) {
                 fixture.disable()
             }

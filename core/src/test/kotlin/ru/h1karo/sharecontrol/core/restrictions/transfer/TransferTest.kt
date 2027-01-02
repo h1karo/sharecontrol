@@ -78,6 +78,7 @@ internal class TransferTest {
         assertEquals(Decision.DENY, allowed.copy(transfer = unknown).decide())
         val unrecognized = chest.transfer.copy(scope = Scope.UNKNOWN)
         assertEquals(Decision.DENY, allowed.copy(transfer = unrecognized).decide())
+
         for (profile in listOf(creative, survival)) {
             val pending = ProfileState.Unavailable(profile.activeMode)
             assertEquals(Decision.DENY, allowed.copy(profile = pending).decide())

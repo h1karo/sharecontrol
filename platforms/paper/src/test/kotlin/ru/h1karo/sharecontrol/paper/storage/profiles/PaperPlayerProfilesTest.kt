@@ -373,6 +373,7 @@ internal class PaperPlayerProfilesTest {
                 assertEquals(listOfNotNull(rollback.takeUnless { it === failure }), thrown.suppressed.toList())
                 assertFalse(fixture.data.has(key))
             }
+
             assertTrue(failure.suppressed.isEmpty())
         }
     }
@@ -390,6 +391,7 @@ internal class PaperPlayerProfilesTest {
         }
 
         assertEquals(players.size, fixture.diagnostics.size)
+
         for ((id, warning) in players.zip(fixture.diagnostics)) {
             assertTrue(warning.message.contains(id.toString()))
         }

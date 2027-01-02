@@ -66,6 +66,7 @@ internal class ProfileRulesTest {
         val denial = ActionAccessResult.Denied(AccessDenialReason.PERMISSION_NOT_GRANTED)
         val nodes = ProfileMode.entries.map { ProfilePermissions.forMode(it).node }
         assertEquals(ProfileMode.entries.size, nodes.toSet().size)
+
         for (mode in ProfileMode.entries) {
             assertTrue(ModeAdmission(world, mode, ActionAccessResult.Allowed, creativeAllowed = true).allowed())
             assertFalse(ModeAdmission(world, mode, denial, creativeAllowed = true).allowed())

@@ -46,6 +46,7 @@ internal class RespawnSettlementTest {
             fixture.respawn()
             assertEquals(1, order.survival)
             assertNull(fixture.records.saved?.transition)
+
             if (!tickFirst) {
                 fixture.runNextTick()
                 assertEquals(1, order.survival)

@@ -111,6 +111,7 @@ internal class SettleBlockMovementTest {
         ): BlockMarkBatchWriteResult {
             attempts++
             assertEquals(records, snapshot.marks)
+
             if (fail) {
                 return BlockMarkBatchWriteResult.Rejected(BlockMarkBatchRejection.CONFLICTING_MARK)
             }

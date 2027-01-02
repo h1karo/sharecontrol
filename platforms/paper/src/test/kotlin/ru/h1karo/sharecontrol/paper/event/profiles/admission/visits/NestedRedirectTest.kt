@@ -72,12 +72,14 @@ internal class NestedRedirectTest {
         veto: Veto,
     ) {
         assertEquals(1, order.survival)
+
         if (veto != Veto.EARLY) {
             assertPrepared(fixture, PlayerMode.SURVIVAL)
             fixture.runNextTick()
         }
 
         assertEquals(1, order.survival)
+
         if (veto != Veto.NONE) {
             assertCreative(fixture)
             val restricted = fixture.player.world

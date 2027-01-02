@@ -52,6 +52,7 @@ internal class RespawnVisitTest {
             val saved = fixture.records.saved
             fixture.runNextTick()
             assertEquals(saved, fixture.records.saved)
+
             if (leave && !vetoReturn) {
                 assertEquals(PlayerMode.SURVIVAL, saved?.transition?.target)
                 fixture.runNextTick()
@@ -92,6 +93,7 @@ internal class RespawnVisitTest {
                     assertEquals(1, requests.count)
                     val pending = checkNotNull(fixture.records.saved?.transition)
                     assertEquals(ProfileTransition.Phase.PREPARED, pending.phase)
+
                     if (leave) {
                         fixture.actor.teleport(other)
                     } else {
