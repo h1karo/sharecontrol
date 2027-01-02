@@ -47,7 +47,8 @@ javac -proc:none -classpath "$CANDIDATE:$classpath" -d "$root/classes" "$script_
     "$script_dir/MiningScenario.java" "$script_dir/PistonScenario.java" \
     "$script_dir/ExplosionScenario.java" "$script_dir/BlockMeasurements.java" \
     "$script_dir/../BatchFaults.java" "$script_dir/BatchStorageProbe.java" \
-    "$script_dir/BlockEnablement.java" "$script_dir/InspectProbe.java" "$script_dir/BlockStorageProbe.java"
+    "$script_dir/BlockEnablement.java" "$script_dir/RootCommandProbe.java" \
+    "$script_dir/InspectProbe.java" "$script_dir/BlockStorageProbe.java"
 jar --create --file "$server/plugins/QualificationBlocks.jar" \
     -C "$root/classes" . -C "$script_dir" plugin.yml
 printf 'Candidate SHA-256 %s\nPaper SHA-256 %s\n%s\n' "$candidate_sha" "$paper_sha" "$version" \
