@@ -36,7 +36,7 @@ During `LOAD`, `PaperConfiguration` initializes the active pair without resolvin
 
 Paper listeners and command adapters collect server facts and convert them into core values. Core operations return typed decisions and reasons. The Paper adapter applies decisions through the server API and coordinates persistence with confirmed world or inventory changes. Paper objects such as `Player`, `Block`, and `ItemStack` stay inside the adapter.
 
-For block placement, record a mark only after the final event outcome accepts the placement and the resulting block matches the operation. A cancelled event leaves the previous world and mark state intact. For mining, keep a mark when another listener cancels the event. Remove it only after the marked block is actually removed. A protected break keeps the block and mark. A permitted dismantle suppresses both drops and experience.
+For block placement, record a mark only after the final event outcome accepts the placement and the resulting block matches the operation. A cancelled event leaves the previous world and mark state intact. For mining, keep a mark when another listener cancels the event. Remove it only after the marked block is actually removed. For [marked beds](../specs/block-marks.md#white-beds-and-transformations), this assumes no listener cancels destruction of the other half after ShareControl observes it at `MONITOR`. A protected break keeps the block and mark. A permitted dismantle suppresses both drops and experience.
 
 ## Module responsibilities and dependencies
 

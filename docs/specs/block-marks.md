@@ -28,7 +28,7 @@ World policy determines the result of a Survival break.
 - Under **protected break**, a Survival player without the relevant bypass cannot break the marked block. The block and mark remain.
 - Under **dismantle**, an allowed Survival break removes the marked block without dropping items or experience. An unmarked control mined under the same conditions retains its ordinary drops and experience.
 
-When another plugin cancels placement or breaking, ShareControl preserves the previous block and mark state. If a supported mechanic could move, transform, or grant a resource from marked state but that mechanic's mark behavior is not implemented, reject the affected operation before the world changes or a resource is granted. Unrelated world actions continue normally.
+When another plugin cancels placement or breaking, ShareControl preserves the previous block and mark state. During an allowed [bed break](#white-beds-and-transformations), this guarantee does not cover a plugin cancelling destruction of the other half after ShareControl observes it at `MONITOR`. If a supported mechanic could move, transform, or grant a resource from marked state but that mechanic's mark behavior is not implemented, reject the affected operation before the world changes or a resource is granted. Unrelated world actions continue normally.
 
 ## White beds and transformations
 
@@ -44,10 +44,14 @@ recover it from the player.
 When an allowed break of a marked bed finishes without cancellation,
 ShareControl checks whether removal of both halves was confirmed. Without
 confirmation, ShareControl restores the bed when each position still holds
-its original half or is empty as expected. Once removal is confirmed, the bed
-stays dismantled even if clearing its marks fails. ShareControl retries
-removing only the original bed's marks, preserving any replacement block
-and its newer mark.
+its original half or is empty as expected. This applies when destruction of
+the other half is already cancelled at ShareControl's `MONITOR` handler.
+If another plugin cancels that event after ShareControl observes it at `MONITOR`,
+restoration is not guaranteed. One half may remain without a mark.
+
+Once removal is confirmed, the bed stays dismantled even if clearing its
+marks fails. ShareControl retries removing only the original bed's marks,
+preserving any replacement block and its newer mark.
 
 If another block replaces a dismantled half while a record is unreadable, the server
 keeps the replacement and saves the pending cleanup in that chunk. Once both records
