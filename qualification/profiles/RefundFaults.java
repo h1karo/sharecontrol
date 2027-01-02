@@ -20,6 +20,7 @@ import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.codec.BedRefundRecordCodec;
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundQueue;
+import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.processing.BedRefundRecipients;
 import ru.h1karo.sharecontrol.paper.blocks.changes.reservations.PendingBlockChanges;
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard;
 
@@ -428,6 +429,7 @@ final class RefundFaults extends ProfileActor {
         checkRecipientIsolation();
         checkEligibilityAfterSave(true);
         checkEligibilityAfterSave(false);
+        checkSessionAfterCheckpoint();
         checkFinalPublication(false);
         checkFinalPublication(true);
     }
@@ -443,7 +445,7 @@ final class RefundFaults extends ProfileActor {
     private BedRefundQueue queue(PersistentDataContainer world, Function1<UUID, Player> find) {
         ProfileAccess access = id -> blocked ? new ProfileState.Unavailable(mode) : ProfileState.admitted(mode);
         var guard = new ProfileActionGuard(access, () -> ru.h1karo.sharecontrol.paper.config.PluginSettingsSnapshot.Companion.recovery());
-        var recipients = new BedRefundQueue.Recipients(access, guard, find);
+        var recipients = new BedRefundRecipients(access, guard, find);
         return BedRefundQueue.Companion.load(sc, recipients, files, world);
     }
 
@@ -678,6 +680,35 @@ final class RefundFaults extends ProfileActor {
         check(paid(7) && count() == 1 && data.isEmpty() && world.isEmpty(), "original profile remains eligible");
         queue.close();
         slots[7] = null;
+        save();
+    }
+
+    private void checkSessionAfterCheckpoint() throws Exception {
+        var world = emptyContainer();
+        var current = new HashMap<UUID, Player>();
+        current.put(owner, player);
+        var queue = queue(world, current::get);
+        var replacement = new ProfileActor(owner, mode, log) {};
+        var refund = debt(7);
+        queue.record(player, refund);
+        duringCredit = false;
+        saveFault = Fault.SILENT;
+        queue.enqueue(refund);
+        afterSave = () -> {
+            replacement.prepare(file.getParent());
+            current.put(owner, replacement.player);
+        };
+        queue.retry();
+        check(replacement.player != null && count() == 0 && replacement.slots[7] == null &&
+            replacement.data.has(key("due")) && !replacement.data.has(key("receipt")),
+            "checkpoint session change stops the active credit");
+        queue.retry();
+        queue.retry();
+        check(count() == 0 && ItemStack.of(Material.WHITE_BED).equals(replacement.slots[7]) &&
+            replacement.data.isEmpty() && world.isEmpty(), "only the replacement session receives one bed");
+        verifySavedCredit(refund, "replacement session saves the matching bed and receipt");
+        queue.close();
+        data = emptyContainer();
         save();
     }
 
