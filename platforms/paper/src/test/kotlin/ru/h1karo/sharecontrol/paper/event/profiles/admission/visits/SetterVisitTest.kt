@@ -48,10 +48,13 @@ internal class SetterVisitTest {
             fixture.events.register(order)
             fixture.actor.enterRestrictedWorld()
             assertTrue(order.requests.first().isCancelled)
+
             if (fixture.hasScheduledTransition()) {
                 fixture.runNextTick()
             }
+
             assertEquals(2, order.requests.size)
+
             if (veto == Veto.NONE) {
                 assertSurvival(fixture)
             } else {
@@ -93,7 +96,9 @@ internal class SetterVisitTest {
                 assertEquals(ProfileTransition.Phase.PREPARED, transition.phase)
                 fixture.runNextTick()
             }
+
             assertEquals(3, order.requests.size)
+
             if (allowed && !veto) {
                 assertSurvival(fixture)
             } else {

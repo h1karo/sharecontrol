@@ -70,6 +70,7 @@ internal class PreparedWorldVisitTest {
             assertEquals(GameMode.CREATIVE, fixture.actor.mode)
             fixture.runNextTick()
             assertEquals(listOf(GameMode.SURVIVAL, GameMode.SURVIVAL), order.requests)
+
             if (veto) {
                 assertEquals(original, fixture.records.saved)
                 assertEquals(ProfileState.admitted(PlayerMode.CREATIVE), fixture.state())

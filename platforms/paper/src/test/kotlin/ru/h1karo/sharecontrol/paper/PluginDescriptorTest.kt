@@ -25,6 +25,7 @@ internal class PluginDescriptorTest {
 
         val grants = UpdatePermissions.descriptorPermissions.map { it.node }.toSet()
         assertEquals(setOf("sharecontrol.command.update-check", "sharecontrol.notify.update"), grants)
+
         for (node in grants) {
             assertEquals("op", descriptor.getString("permissions.$node.default"))
         }

@@ -18,6 +18,7 @@ internal class VisitRequests(
     @EventHandler(priority = EventPriority.LOWEST)
     fun observe(event: PlayerGameModeChangeEvent) {
         assertEquals(PlayerGameModeChangeEvent.Cause.PLUGIN, event.cause)
+
         if (event.newGameMode == GameMode.SURVIVAL) {
             survival++
             if (survival == 1 && veto == Veto.EARLY) {

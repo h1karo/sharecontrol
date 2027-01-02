@@ -263,6 +263,7 @@ internal class InstalledCatalogsTest {
         val single = reportLines(service.approve("es", LocaleApprovalScope.Key("installed.coded")))
         assertEquals("0", single.last().arguments["count"])
         assertEquals("2", single.last().arguments["diagnostics"])
+
         for (scope in listOf(LocaleApprovalScope.Domain("installed"), LocaleApprovalScope.All)) {
             val result = reportLines(service.approve("es", scope))
             assertEquals(findings, result.dropLast(1))

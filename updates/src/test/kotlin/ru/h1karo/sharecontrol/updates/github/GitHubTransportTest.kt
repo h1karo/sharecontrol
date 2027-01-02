@@ -51,6 +51,7 @@ internal class GitHubTransportTest {
                 listOf(path, "$path/exact", "/$target/exact", "$path/large", "/$target/large"),
                 requests.map { it.uri().path },
             )
+
             for (request in requests) {
                 assertEquals(accept, request.headers().firstValue("Accept").get(), request.uri().toString())
                 assertEquals(Duration.ofSeconds(15), request.timeout().get())

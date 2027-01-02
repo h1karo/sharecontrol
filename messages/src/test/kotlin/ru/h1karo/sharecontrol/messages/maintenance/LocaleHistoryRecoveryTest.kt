@@ -284,6 +284,7 @@ internal class LocaleHistoryRecoveryTest {
         val remaining = backups()
         assertEquals("Backup bytes differ from the original history", failure.cause?.message)
         assertTrue(failure.message.orEmpty().contains("Original history was not replaced"))
+
         if (damageAfterPublication) {
             val damaged = remaining.single()
             assertEquals("damaged", Files.readString(damaged))

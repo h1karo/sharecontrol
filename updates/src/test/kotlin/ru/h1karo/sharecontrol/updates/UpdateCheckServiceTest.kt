@@ -194,6 +194,7 @@ internal class UpdateCheckServiceTest {
         service.use {
             val previous = it.check(input).toCompletableFuture().get(5, TimeUnit.SECONDS)
             assertSame(SelectionResult.NoCompatibleBuild, previous)
+
             for (cause in listOf(cancelled, interrupted)) {
                 val request = it.check(input).toCompletableFuture()
                 val failure = assertThrows<ExecutionException> { request.get(5, TimeUnit.SECONDS) }
@@ -344,6 +345,7 @@ internal class UpdateCheckServiceTest {
             } finally {
                 allowWorkerExit.countDown()
             }
+
             closing.get(5, TimeUnit.SECONDS)
 
             service.close()
