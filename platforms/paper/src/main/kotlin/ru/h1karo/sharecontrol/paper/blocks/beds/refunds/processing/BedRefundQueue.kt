@@ -7,7 +7,6 @@ import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.plugin.java.JavaPlugin
-import ru.h1karo.sharecontrol.core.context.PlayerMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileAccess
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.PendingBedRefund
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.SaveBedRefund
@@ -20,7 +19,6 @@ import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundSaves.Reads
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundStore
 import ru.h1karo.sharecontrol.paper.blocks.beds.refunds.storage.BedRefundStore.Credit
-import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.diagnostics.PlayerStorageDiagnostics
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileActionGuard
 import ru.h1karo.sharecontrol.paper.storage.saves.PlayerFiles
@@ -30,7 +28,7 @@ import java.util.logging.Level
 /** Owns bed refunds on the server thread independently of the block reservation. */
 internal class BedRefundQueue private constructor(
     private val log: BedRefundLog,
-    private val recipients: Recipients,
+    private val recipients: BedRefundRecipients,
     private val store: BedRefundStore,
     private val saves: BedRefundSaves,
     private val evidence: BedRefundEvidence,
@@ -335,7 +333,7 @@ internal class BedRefundQueue private constructor(
                 return false
             }
 
-            return recipients.findReady(refund.playerId, refund.mode) === player
+            return recipients.isStillReady(refund.playerId, refund.mode, player)
         }
 
         private fun advance(player: Player): Result {
@@ -383,27 +381,6 @@ internal class BedRefundQueue private constructor(
         }
     }
 
-    class Recipients(
-        private val profiles: ProfileAccess,
-        private val actions: ProfileActionGuard,
-        private val findPlayer: (UUID) -> Player?,
-    ) {
-        fun find(id: UUID): Player? = findPlayer(id)
-
-        fun findReady(
-            id: UUID,
-            requested: PlayerMode?,
-        ): Player? {
-            val mode = requested ?: return null
-            val state = profiles.state(id)
-            val ready = state.readyFor(mode)
-            return find(id)?.takeIf { player ->
-                val connectedProfile = player.isConnected && !player.isDead && player.gameMode.playerMode() == mode
-                ready && connectedProfile && !actions.blocks(player)
-            }
-        }
-    }
-
     companion object {
         /** Load the primary world's rollback records and check their player saves before attaching listeners. */
         fun load(
@@ -414,13 +391,13 @@ internal class BedRefundQueue private constructor(
             findPlayer: (UUID) -> Player?,
         ): BedRefundQueue {
             val primary = requireNotNull(plugin.server.getWorld(NamespacedKey.minecraft("overworld")))
-            val recipients = Recipients(profiles, actions, findPlayer)
+            val recipients = BedRefundRecipients(profiles, actions, findPlayer)
             return load(plugin, recipients, files, primary.persistentDataContainer)
         }
 
         fun load(
             plugin: JavaPlugin,
-            recipients: Recipients,
+            recipients: BedRefundRecipients,
             files: PlayerFiles,
             worldData: PersistentDataContainer,
         ): BedRefundQueue {
