@@ -98,7 +98,7 @@ internal class LocaleApprovalWriteFailureTest {
         val originalHistory = Files.readAllBytes(history)
 
         val failing = createService(root, currentReference)
-        val failure = assertThrows(LocaleResult.Failure::class.java) { failing.approve("es", scope) }
+        val failure = assertThrows(LocaleMaintenanceException::class.java) { failing.approve("es", scope) }
         assertEquals(history, failure.path)
         val result = failure.lines()
         assertEquals(listOf("file-error", "approved"), result.takeLast(2).map { it.key })

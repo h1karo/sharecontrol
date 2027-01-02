@@ -59,10 +59,4 @@ sealed class LocaleResult {
         val approved: Int,
         val catalogUnavailable: Boolean = false,
     ) : LocaleResult()
-
-    class Failure internal constructor(
-        val path: Path,
-        override val cause: IOException,
-        internal val partial: Approval? = null,
-    ) : Exception("Locale operation failed for $path", cause)
 }

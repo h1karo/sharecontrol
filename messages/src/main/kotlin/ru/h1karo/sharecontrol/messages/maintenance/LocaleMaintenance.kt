@@ -16,7 +16,6 @@ import ru.h1karo.sharecontrol.messages.history.warnHistory
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleCatalogSync.syncCatalog
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult.Approval
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult.Checked
-import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult.Failure
 import ru.h1karo.sharecontrol.messages.parseLocaleTag
 import ru.h1karo.sharecontrol.messages.toLocaleKey
 import java.io.IOException
@@ -58,9 +57,9 @@ class LocaleMaintenance internal constructor(
         }
     }
 
-    /** @throws Failure if discovery or reading the selected catalog fails. History errors remain advisory. */
+    /** @throws LocaleMaintenanceException if catalog discovery or reading fails. History errors remain advisory. */
     @Synchronized
-    @Throws(Failure::class)
+    @Throws(LocaleMaintenanceException::class)
     fun check(tag: String): LocaleResult =
         withTarget(tag) { target ->
             val document = readInstalledCatalog(target.path)
@@ -98,9 +97,9 @@ class LocaleMaintenance internal constructor(
         return Checked(target, status, assessment.diagnostics, reviews, pending)
     }
 
-    /** @throws Failure if the selected file cannot be read, safely edited or published. */
+    /** @throws LocaleMaintenanceException if the selected file cannot be read, safely edited or published. */
     @Synchronized
-    @Throws(Failure::class)
+    @Throws(LocaleMaintenanceException::class)
     fun sync(tag: String): LocaleResult =
         withTarget(tag) { target ->
             val original =
@@ -120,9 +119,9 @@ class LocaleMaintenance internal constructor(
             LocaleResult.Synced(target, updated.additions, updated.annotated, updated.cleared)
         }
 
-    /** @throws Failure with scoped findings and zero confirmations if the operation cannot complete. */
+    /** @throws LocaleMaintenanceException with zero approvals and any findings if catalog or history I/O fails. */
     @Synchronized
-    @Throws(Failure::class)
+    @Throws(LocaleMaintenanceException::class)
     fun approve(
         tag: String,
         scope: LocaleApprovalScope,
@@ -155,9 +154,9 @@ class LocaleMaintenance internal constructor(
         scope: LocaleApprovalScope,
         assessment: CatalogAssessment,
         failure: IOException,
-    ): Failure {
+    ): LocaleMaintenanceException {
         logger.warnHistory("Cannot record translation approvals in ${metadata.path}.", failure)
-        return Failure(metadata.path, failure, assessment.approval(target, scope, approved = 0))
+        return LocaleMaintenanceException(metadata.path, failure, assessment.approval(target, scope, approved = 0))
     }
 
     private fun CatalogAssessment.approval(
@@ -204,7 +203,7 @@ class LocaleMaintenance internal constructor(
                 approvalScope?.let {
                     Approval(target, it, emptyList(), awaiting = 0, approved = 0, catalogUnavailable = true)
                 }
-            throw Failure(target.path, failure, partial)
+            throw LocaleMaintenanceException(target.path, failure, partial)
         }
     }
 }

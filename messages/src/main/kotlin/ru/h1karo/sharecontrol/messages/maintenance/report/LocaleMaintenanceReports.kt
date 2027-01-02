@@ -4,6 +4,7 @@
 package ru.h1karo.sharecontrol.messages.maintenance.report
 
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleApprovalScope
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenanceException
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleTarget
 import java.io.IOException
@@ -27,7 +28,7 @@ private fun LocaleResult.Synced.syncLine(): LocaleReportLine =
         "cleared" to cleared.toString(),
     )
 
-fun LocaleResult.Failure.lines(): List<LocaleReportLine> {
+fun LocaleMaintenanceException.lines(): List<LocaleReportLine> {
     val error = fileFailure(path, cause)
     return partial?.approvalLines(error) ?: listOf(error)
 }

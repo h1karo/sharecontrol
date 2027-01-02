@@ -16,6 +16,7 @@ import ru.h1karo.sharecontrol.messages.Message
 import ru.h1karo.sharecontrol.messages.MessageDomain
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleApprovalScope
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenanceException
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult
 import ru.h1karo.sharecontrol.messages.maintenance.report.LocaleMaintenanceMessages
 import ru.h1karo.sharecontrol.messages.maintenance.report.lines
@@ -50,7 +51,7 @@ internal class LocaleCommandsModule : AbstractModule() {
                 val lines =
                     try {
                         reportLines(request.execute(maintenance.get()))
-                    } catch (failure: LocaleResult.Failure) {
+                    } catch (failure: LocaleMaintenanceException) {
                         failure.lines()
                     }
                 for (line in lines) {
