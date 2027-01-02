@@ -4,10 +4,6 @@
 package ru.h1karo.sharecontrol.paper.updates
 
 import com.google.inject.Inject
-import org.bukkit.event.EventHandler
-import org.bukkit.event.EventPriority
-import org.bukkit.event.Listener
-import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
 import ru.h1karo.sharecontrol.messages.Message
@@ -15,8 +11,6 @@ import ru.h1karo.sharecontrol.messages.MessageService
 import ru.h1karo.sharecontrol.paper.access.PaperAccess
 import ru.h1karo.sharecontrol.paper.config.runtime.PaperConfiguration
 import ru.h1karo.sharecontrol.paper.config.runtime.UpdateScheduleException
-import ru.h1karo.sharecontrol.paper.delivery.deliverMessage
-import ru.h1karo.sharecontrol.paper.delivery.messageLocale
 import ru.h1karo.sharecontrol.paper.lifecycle.ListenerGroup
 import ru.h1karo.sharecontrol.updates.PreparedUpdateChange
 import ru.h1karo.sharecontrol.updates.UpdatePlatform
@@ -56,21 +50,10 @@ internal class PaperUpdatePlatform
         }
 
         override fun onJoin(notice: (checkPermission: (String) -> Boolean) -> Message?): AutoCloseable {
-            val listener = JoinListener(notice)
+            val listener = UpdateJoinListener(notice, access, messages, plugin::getLogger)
             val group = ListenerGroup(plugin)
             group.attach { listOf(listener) }
             return group
-        }
-
-        inner class JoinListener(
-            private val notice: (checkPermission: (String) -> Boolean) -> Message?,
-        ) : Listener {
-            @EventHandler(priority = EventPriority.MONITOR)
-            fun onJoin(event: PlayerJoinEvent) {
-                val player = event.player
-                val message = notice { node -> access.checkCommandAndReport(player, node) } ?: return
-                deliverMessage(messages.resolve(message, player.messageLocale()), player, plugin.logger)
-            }
         }
 
         private companion object {
