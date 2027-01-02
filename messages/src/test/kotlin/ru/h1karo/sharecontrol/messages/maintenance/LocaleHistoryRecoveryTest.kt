@@ -214,7 +214,7 @@ internal class LocaleHistoryRecoveryTest {
         Files.delete(history)
         Files.createDirectory(history)
         completion.onStarted()
-        val refused = assertThrows(LocaleResult.Failure::class.java) { running.approve("es", key) }.lines()
+        val refused = assertThrows(LocaleMaintenanceException::class.java) { running.approve("es", key) }.lines()
         assertTrue(refused.any { it.key == "file-error" })
         assertEquals("0", refused.last().arguments["count"])
         val failure = records.last().thrown
@@ -250,7 +250,7 @@ internal class LocaleHistoryRecoveryTest {
         }
         val running = service(publishBackup = collide)
 
-        val result = assertThrows(LocaleResult.Failure::class.java) { running.approve("es", key) }.lines()
+        val result = assertThrows(LocaleMaintenanceException::class.java) { running.approve("es", key) }.lines()
         assertTrue(result.any { it.key == "file-error" })
         assertEquals("0", result.last().arguments["count"])
         val earlier = backups().single()

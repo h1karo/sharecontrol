@@ -18,7 +18,7 @@ import ru.h1karo.sharecontrol.messages.ReferenceTemplate
 import ru.h1karo.sharecontrol.messages.catalog.MessageCatalogStore
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleApprovalScope
 import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenance
-import ru.h1karo.sharecontrol.messages.maintenance.LocaleResult
+import ru.h1karo.sharecontrol.messages.maintenance.LocaleMaintenanceException
 import ru.h1karo.sharecontrol.messages.maintenance.report.lines
 import ru.h1karo.sharecontrol.messages.maintenance.report.reportLines
 import java.nio.file.Files
@@ -109,7 +109,7 @@ internal class InstalledCatalogEncodingTest {
 
         val check = reportLines(maintenance.check("es"))
         assertTrue(check.any { it.key == "invalid-entry" && it.arguments["reason"] == "Malformed UTF-8" })
-        val failure = assertThrows(LocaleResult.Failure::class.java) { maintenance.sync("es") }
+        val failure = assertThrows(LocaleMaintenanceException::class.java) { maintenance.sync("es") }
         assertEquals("The file contains an unreadable property key", failure.cause.message)
         assertEquals("file-error", failure.lines().single().key)
         assertArrayEquals(bytes, Files.readAllBytes(spanish))

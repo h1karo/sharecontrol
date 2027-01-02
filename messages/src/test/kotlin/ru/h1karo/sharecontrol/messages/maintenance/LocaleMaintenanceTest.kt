@@ -264,9 +264,10 @@ internal class LocaleMaintenanceTest {
         val spanish = install("es", "base.ok=first")
         val invalid = byteArrayOf(0xff.toByte())
         Files.write(spanish, invalid)
-        val check = assertThrows(LocaleResult.Failure::class.java) { service.check("es") }
-        val sync = assertThrows(LocaleResult.Failure::class.java) { service.sync("es") }
-        val approval = assertThrows(LocaleResult.Failure::class.java) { service.approve("es", LocaleApprovalScope.All) }
+        val check = assertThrows(LocaleMaintenanceException::class.java) { service.check("es") }
+        val sync = assertThrows(LocaleMaintenanceException::class.java) { service.sync("es") }
+        val approval =
+            assertThrows(LocaleMaintenanceException::class.java) { service.approve("es", LocaleApprovalScope.All) }
         assertEquals("file-error", check.lines().single().key)
         assertEquals("file-error", sync.lines().single().key)
         assertEquals("0", approval.lines().last().arguments["count"])
@@ -279,7 +280,7 @@ internal class LocaleMaintenanceTest {
         val english = install("en", "base.usage=Edited by owner\n")
         val oldEnglish = Files.readAllBytes(english)
 
-        val missing = assertThrows(LocaleResult.Failure::class.java) { service.check("es") }
+        val missing = assertThrows(LocaleMaintenanceException::class.java) { service.check("es") }
         assertTrue(missing.lines().containsLine("missing-file"))
         assertEquals("1", reportLines(service.sync("es")).single().arguments["added"])
         val pending = reportLines(service.check("es")).single { it.key == "awaiting" }
@@ -387,7 +388,7 @@ internal class LocaleMaintenanceTest {
 
         val scopes = mapOf(LocaleApprovalScope.All to "--all", LocaleApprovalScope.Domain("base") to "--domain base")
         for ((scope, name) in scopes) {
-            val result = assertThrows(LocaleResult.Failure::class.java) { service.approve("es", scope) }.lines()
+            val result = assertThrows(LocaleMaintenanceException::class.java) { service.approve("es", scope) }.lines()
             assertEquals(listOf("file-error", "approved"), result.map { it.key })
             val summary = result.last().arguments
             assertEquals(name, summary["scope"])
@@ -434,7 +435,7 @@ internal class LocaleMaintenanceTest {
             Files.createDirectories(directory.resolve("locales"))
             val english = mapOf("base.one" to ReferenceTemplate("Hello", emptySet()))
             val running = LocaleMaintenance(directory, english, Logger.getAnonymousLogger())
-            val failure = assertThrows(LocaleResult.Failure::class.java) { running.sync("es") }
+            val failure = assertThrows(LocaleMaintenanceException::class.java) { running.sync("es") }
 
             val path = directory.resolve("locales/es.properties")
             assertEquals(path, failure.path)
