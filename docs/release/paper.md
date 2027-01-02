@@ -23,7 +23,7 @@ Set `defaults.marked-block-break` to `protect` or `dismantle-without-rewards`. C
 | [Production](../specs/production.md) | Attacking a filled frame to take an item requires both `sharecontrol.production.damage` and `sharecontrol.production.frame`. A protected half can block a whole double chest. A golem may keep its load. Cancel crafts before spending inputs. Vetoing only the later transfer can spend ingredients and eject the result into the world. No automatic refund covers that case. |
 | [Administration](../specs/commands-and-messages.md) | Grant reload, locale check, sync and approval separately. `sharecontrol.command.update-check` permits manual checks. `sharecontrol.notify.update` controls cached join notices. The server owner installs updates. |
 
-These guarantees depend on normal Paper events. Direct inventory or world writes, later plugins undoing cancellation, modifying private records or replacing the final item after checks, and third-party markets require separate validation.
+These guarantees depend on normal Paper events. If another plugin cancels destruction of the other half of a marked bed after ShareControl observes it at `MONITOR`, one half may remain without a mark. Direct inventory or world writes, later plugins undoing cancellation, modifying private records or replacing the final item after checks, and third-party markets require separate validation.
 
 Stop Paper before replacing a plugin and restart it afterward. Re-enabling a disabled instance with a closed class loader is unsupported.
 
