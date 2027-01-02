@@ -6,6 +6,10 @@ package ru.h1karo.sharecontrol.paper.event.profiles.admission
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent
 import org.bukkit.GameMode
 import org.bukkit.Location
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerRespawnEvent
 import org.bukkit.event.player.PlayerRespawnEvent.RespawnReason
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -103,6 +107,40 @@ internal class RespawnFallbackTest {
             assertEquals(INITIAL_EXPERIENCE, fixture.actor.experience)
             assertEquals(0, fixture.actor.inventoryWrites)
             assertFalse(fixture.hasScheduledTransition())
+        }
+    }
+
+    @Test
+    fun endPortalArrivalAndPostRespawnShareOneCheck() {
+        ModeFixture(GameMode.CREATIVE, PlayerMode.SURVIVAL).runCase { fixture ->
+            fixture.registerDeathListener()
+            val requests = mutableListOf<GameMode>()
+            fixture.events.register(
+                object : Listener {
+                    @EventHandler(priority = EventPriority.LOWEST)
+                    fun vetoFirst(event: PlayerGameModeChangeEvent) {
+                        requests += event.newGameMode
+                        event.isCancelled = requests.size == 1
+                    }
+                },
+            )
+            val player = fixture.player
+            val spawn = Location(fixture.actor.createWorld("restricted"), 0.0, 64.0, 0.0)
+            val reason = RespawnReason.END_PORTAL
+            fixture.events.dispatch(PlayerRespawnEvent(player, spawn, false, false, false, reason))
+            fixture.actor.enterWorld(checkNotNull(spawn.world))
+            assertEquals(listOf(GameMode.SURVIVAL), requests)
+            fixture.events.dispatch(PlayerPostRespawnEvent(player, spawn, false, false, false, reason))
+
+            assertEquals(listOf(GameMode.SURVIVAL), requests)
+            assertFalse(fixture.hasScheduledTransition())
+            assertEquals(ProfileState.admitted(PlayerMode.CREATIVE), fixture.state())
+            assertNull(fixture.records.saved?.transition)
+            assertEquals(1, fixture.actor.replies.size)
+            fixture.respawn(reason)
+            assertEquals(listOf(GameMode.SURVIVAL, GameMode.SURVIVAL), requests)
+            fixture.runNextTick()
+            assertEquals(ProfileState.admitted(PlayerMode.SURVIVAL), fixture.state())
         }
     }
 

@@ -68,7 +68,7 @@ internal class ModeFixture(
     private val admission by lazy {
         ProfileAdmission(profiles, settings, access, modeMessages(), logger, inventoryUses, continuations, requests)
     }
-    private val modes by lazy { ProfileModeListener(admission, settings, requests) }
+    private val modes by lazy { ProfileModeListener(admission, settings, requests, profiles) }
 
     fun disable() {
         enabled = false

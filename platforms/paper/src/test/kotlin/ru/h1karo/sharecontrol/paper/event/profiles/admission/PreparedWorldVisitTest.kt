@@ -102,6 +102,31 @@ internal class PreparedWorldVisitTest {
         }
     }
 
+    @Test
+    fun respawnInsideTheCheckpointKeepsTheVetoOnTheSameVisit() {
+        ModeFixture(GameMode.CREATIVE, PlayerMode.SURVIVAL).runCase { fixture ->
+            fixture.registerDeathListener()
+            val order = RestartUse(fixture.actor)
+            fixture.events.register(order)
+            fixture.actor.onUseFinished = {
+                val transition = checkNotNull(fixture.records.saved?.transition)
+                assertEquals(ProfileTransition.Phase.PREPARED, transition.phase)
+                order.first.isCancelled = true
+                fixture.die()
+                fixture.respawn()
+                assertEquals(listOf(GameMode.SURVIVAL), order.requests)
+            }
+            fixture.actor.enterRestrictedWorld()
+            fixture.runNextTick()
+
+            assertEquals(listOf(GameMode.SURVIVAL), order.requests)
+            assertEquals(ProfileState.admitted(PlayerMode.CREATIVE), fixture.state())
+            assertNull(fixture.records.saved?.transition)
+            assertEquals(ModePlayer.INITIAL_EXPERIENCE, fixture.actor.experience)
+            assertFalse(fixture.hasScheduledTransition())
+        }
+    }
+
     private fun assertSurvival(fixture: ModeFixture) {
         assertEquals(GameMode.SURVIVAL, fixture.actor.mode)
         fixture.runNextTick()
@@ -131,11 +156,13 @@ internal class PreparedWorldVisitTest {
     ) : Listener {
         val requests = mutableListOf<GameMode>()
         var vetoSecond = false
+        lateinit var first: PlayerGameModeChangeEvent
 
         @EventHandler(priority = EventPriority.LOW)
         fun onRequest(event: PlayerGameModeChangeEvent) {
             requests += event.newGameMode
             if (requests.size == 1) {
+                first = event
                 actor.activeItem = true
             } else if (vetoSecond) {
                 event.isCancelled = true

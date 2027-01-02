@@ -9,6 +9,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileMode
 import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
 import ru.h1karo.sharecontrol.paper.context.playerMode
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileMembership.Attempt
 import ru.h1karo.sharecontrol.paper.storage.profiles.InvalidProtectedExperienceException
 import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath
 import java.util.logging.Level
@@ -58,41 +59,24 @@ internal class ProfileSession(
 
     fun completeRespawn() {
         respawning = false
+        val pending = (status as? Status.Pending)?.attempt
+        membership.setPolicyRecheck(pending?.takeIf { it.fallbackVisit == null })
     }
 
-    class Membership {
-        class WorldVisit
-
-        var visit = WorldVisit()
-            private set
-
-        fun beginWorldVisit() {
-            visit = WorldVisit()
-        }
-    }
-
-    val membership = Membership()
-
-    /** Vetoed attempts can reuse both the generation and the exact journal contents. */
-    class Attempt(
-        val membership: Membership,
-    ) {
-        var fallbackVisit: Membership.WorldVisit? = null
-            private set
-
-        fun bindFallback(visit: Membership.WorldVisit) {
-            fallbackVisit = visit
-        }
-    }
+    val membership = ProfileMembership()
 
     class Reconciliation(
         val record: ProfileRecord,
         val attempt: Attempt,
     )
 
-    fun markPending(record: ProfileRecord): Attempt {
+    fun markPending(
+        record: ProfileRecord,
+        fallbackVisit: WorldVisits.WorldVisit? = null,
+    ): Attempt {
         requireNotNull(record.transition)
-        val attempt = Attempt(membership)
+        membership.setPolicyRecheck(null)
+        val attempt = Attempt(membership, fallbackVisit)
         status = Status.Pending(record, attempt)
         return attempt
     }

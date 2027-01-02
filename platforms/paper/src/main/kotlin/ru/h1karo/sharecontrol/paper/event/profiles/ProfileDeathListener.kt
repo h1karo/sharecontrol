@@ -101,7 +101,11 @@ internal class ProfileDeathListener
         @EventHandler(priority = EventPriority.LOWEST)
         fun beforeRespawn(event: PlayerRespawnEvent) {
             val player = event.player
+            // Death can interrupt an earlier world listener before it reports this visit.
+            val visits = profiles.findMembership(player)?.visits
+            visits?.observeLiveWorld(player.world.uid)
             if (event.respawnReason == PlayerRespawnEvent.RespawnReason.END_PORTAL) {
+                visits?.beginEndPortal()
                 return
             }
 
@@ -116,7 +120,9 @@ internal class ProfileDeathListener
             val player = event.player
             val effects = retainedEffects.remove(player).orEmpty()
             if (event.respawnReason == PlayerRespawnEvent.RespawnReason.END_PORTAL) {
-                admission.resume(player)
+                val visits = profiles.findMembership(player)?.visits
+                visits?.observeLiveWorld(player.world.uid)
+                admission.resume(player, visits?.finishEndPortal())
                 return
             }
 
