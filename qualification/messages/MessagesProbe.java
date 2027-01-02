@@ -84,7 +84,10 @@ public final class MessagesProbe extends JavaPlugin {
             try {
                 switch (step++) {
                     case 0 -> initial();
-                    case 1 -> configure();
+                    case 1 -> {
+                        fixture.joinNotices.checkAfterDelivery();
+                        configure();
+                    }
                     case 2 -> disabledSchedule();
                     case 3 -> enableSchedule();
                     case 4 -> enabledSchedule();

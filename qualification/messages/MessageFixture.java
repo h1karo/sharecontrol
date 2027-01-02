@@ -10,6 +10,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 final class MessageFixture {
     final JavaPlugin plugin;
+    final PaperJoinNotices joinNotices = new PaperJoinNotices(this);
 
     MessageFixture(JavaPlugin plugin) {
         this.plugin = plugin;
