@@ -15,8 +15,8 @@ import ru.h1karo.sharecontrol.paper.context.playerMode
 import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
-import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession
-import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession.Membership.WorldVisit
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileMembership
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.WorldVisits.WorldVisit
 import java.util.IdentityHashMap
 
 /** One-shot markers are scoped to the synchronous game mode setter, including nested callbacks. */
@@ -61,7 +61,7 @@ internal class ModeRequests(
         val requested = mode.playerMode()
         val quarantine = pluginRequest && profiles.consumeQuarantineRequest(player, requested)
         if (quarantine) {
-            return Decision(TransitionOutcome.Allowed, Origin.Quarantine)
+            return Decision.Evaluated(TransitionOutcome.Allowed, Origin.Quarantine)
         }
 
         val setter = setters[player]
@@ -76,20 +76,7 @@ internal class ModeRequests(
                 creativeAllowed = creativeAllowed,
                 forceSurvival = origin.forcedSurvival,
             )
-        val outcome = prepare(player, mode, request)
-        return if (disabled) null else bindCompletion(outcome, origin, setter?.findFallbackVisit(event))
-    }
-
-    private fun bindCompletion(
-        outcome: TransitionOutcome,
-        origin: Origin.Request,
-        visit: WorldVisit?,
-    ): Decision {
-        if (visit != null && outcome is TransitionOutcome.Started) {
-            outcome.attempt.bindFallback(visit)
-        }
-
-        return Decision(outcome, origin)
+        return prepare(event, request, origin, setter?.findFallbackVisit(event))
     }
 
     /** Only the first matching event uses the exception. A nested personal request shares settlement only. */
@@ -101,20 +88,38 @@ internal class ModeRequests(
             return false
         }
 
-        return profiles.findMembership(player)?.visit !== completion.attempt.fallbackVisit
+        val membership = profiles.findMembership(player)
+        return membership?.visits?.current !== completion.attempt.fallbackVisit
     }
 
     private fun prepare(
-        player: Player,
-        mode: GameMode,
+        event: PlayerGameModeChangeEvent,
         request: ModeAdmission,
-    ): TransitionOutcome {
-        val switching = player.gameMode != mode
-        if (switching && inventoryUses.recordSwitchConflictIfReserved(player)) {
-            return TransitionOutcome.Refusal.PENDING
+        origin: Origin.Request,
+        fallbackVisit: WorldVisit?,
+    ): Decision? {
+        val player = event.player
+        val visit =
+            if (origin.login != null) {
+                fallbackVisit
+            } else {
+                // A matching personal request shares settlement only after this visit issued a setter.
+                val visits = fallbackVisit?.let { profiles.findMembership(player)?.visits }
+                visits?.current?.takeIf { it.check?.requested == true }
+            }
+        if (origin.forcedSurvival && visit !== fallbackVisit) {
+            // The setter lost its exception before preparation. The new visit owns its own decision.
+            return Decision.Expired
         }
 
-        return profiles.prepare(player, request)
+        val switching = player.gameMode != event.newGameMode
+        val outcome =
+            if (switching && inventoryUses.recordSwitchConflictIfReserved(player)) {
+                TransitionOutcome.Refusal.PENDING
+            } else {
+                profiles.prepare(player, request, visit)
+            }
+        return if (disabled) null else Decision.Evaluated(outcome, origin)
     }
 
     /** Report whether dispatch applied the mode before reconciliation. A disabled login stops here. */
@@ -170,7 +175,10 @@ internal class ModeRequests(
     ) {
         val fallbackVisit =
             if (origin.forcedSurvival) {
-                (origin.login?.membership ?: profiles.findMembership(player))?.visit
+                val membership = origin.login?.membership ?: profiles.findMembership(player)
+                val visit = membership?.visits?.current
+                visit?.check?.recordRequest()
+                visit
             } else {
                 null
             }
@@ -195,7 +203,7 @@ internal class ModeRequests(
     ) {
         private var bound: PlayerGameModeChangeEvent? = null
 
-        fun cancelLogin(): ProfileSession.Membership? {
+        fun cancelLogin(): ProfileMembership? {
             val login = origin.login ?: return null
             bound?.isCancelled = true
             return login.membership
@@ -215,9 +223,9 @@ internal class ModeRequests(
     }
 
     class LoginRequest(
-        val membership: ProfileSession.Membership,
+        val membership: ProfileMembership,
     ) {
-        var attempt: ProfileSession.Attempt? = null
+        var attempt: ProfileMembership.Attempt? = null
     }
 
     sealed interface Origin {
@@ -229,16 +237,28 @@ internal class ModeRequests(
         ) : Origin
     }
 
-    class Decision(
-        val outcome: TransitionOutcome,
-        origin: Origin,
-    ) {
-        val completion =
-            when {
-                outcome !is TransitionOutcome.Started || origin !is Origin.Request -> Completion.None
-                origin.login != null -> Completion.AfterDispatch(origin.login, outcome.attempt)
-                else -> Completion.NextTick(outcome.attempt, origin.forcedSurvival)
-            }
+    sealed interface Decision {
+        val outcome: TransitionOutcome?
+        val completion: Completion
+        val cancelsEvent: Boolean
+            get() = this is Expired || outcome is TransitionOutcome.Refusal
+
+        data object Expired : Decision {
+            override val outcome: TransitionOutcome? = null
+            override val completion = Completion.None
+        }
+
+        class Evaluated(
+            override val outcome: TransitionOutcome,
+            origin: Origin,
+        ) : Decision {
+            override val completion =
+                when {
+                    outcome !is TransitionOutcome.Started || origin !is Origin.Request -> Completion.None
+                    origin.login != null -> Completion.AfterDispatch(origin.login, outcome.attempt)
+                    else -> Completion.NextTick(outcome.attempt, origin.forcedSurvival)
+                }
+        }
     }
 
     sealed interface Completion {
@@ -246,7 +266,7 @@ internal class ModeRequests(
 
         class AfterDispatch(
             private val login: LoginRequest,
-            private val attempt: ProfileSession.Attempt,
+            private val attempt: ProfileMembership.Attempt,
         ) : Completion {
             fun bindToLogin() {
                 login.attempt = attempt
@@ -254,12 +274,17 @@ internal class ModeRequests(
         }
 
         class NextTick(
-            val attempt: ProfileSession.Attempt,
+            val attempt: ProfileMembership.Attempt,
             val forcedSurvival: Boolean,
         ) : Completion {
-            fun needsWorldCheck(claimed: ProfileSession.Attempt?): Boolean {
-                val visit = attempt.fallbackVisit ?: return true
-                return claimed === attempt && visit !== attempt.membership.visit
+            fun needsWorldCheck(claimed: ProfileMembership.Attempt?): Boolean {
+                val visit = attempt.fallbackVisit
+                if (claimed !== attempt) {
+                    // A change of policy after an unrestricted respawn still matters to this attempt.
+                    return visit == null && attempt.membership.canRecheck(attempt)
+                }
+
+                return visit !== attempt.membership.visits.current
             }
         }
     }

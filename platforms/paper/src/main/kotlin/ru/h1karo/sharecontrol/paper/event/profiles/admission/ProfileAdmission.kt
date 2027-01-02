@@ -15,7 +15,7 @@ import ru.h1karo.sharecontrol.paper.event.profiles.access.ProfileInventoryUses
 import ru.h1karo.sharecontrol.paper.event.profiles.access.restrictsCreative
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
-import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession.Membership.WorldVisit
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.WorldVisits.WorldVisit
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -52,6 +52,8 @@ internal class ProfileAdmission(
 
         awaitingAdmission += player
         profiles.join(player)
+        val visits = profiles.findMembership(player)?.visits
+        visits?.observeLiveWorld(player.world.uid)
         if (!player.isDead) {
             resume(player)
         }
@@ -59,9 +61,9 @@ internal class ProfileAdmission(
 
     fun resume(
         player: Player,
-        settledVisit: WorldVisit? = null,
+        checkedVisit: WorldVisit? = null,
     ) {
-        val isCurrent = continuations.findGuard(player, sameVisit = false) ?: return
+        val isCurrent = continuations.findGuard(player) ?: return
 
         val loginMode = deferredLoginModes.find { it.player.refersTo(player) }?.mode
         deferredLoginModes.removeAll { it.expiredOrOwnedBy(player) }
@@ -72,15 +74,15 @@ internal class ProfileAdmission(
         if (profiles.state(player.uniqueId).pendingOrQuarantined) {
             notify(player, ProfileMessages.unavailable())
         } else {
-            continueLogin(player, loginMode, isCurrent, settledVisit)
+            continueLogin(player, loginMode, isCurrent, checkedVisit)
         }
     }
 
     private fun continueLogin(
         player: Player,
         loginMode: GameMode?,
-        isCurrent: () -> Boolean,
-        settledVisit: WorldVisit?,
+        isCurrent: AdmissionContinuations.Guard,
+        checkedVisit: WorldVisit?,
     ) {
         if (loginMode != null && loginMode != player.gameMode) {
             requests.requestLoginMode(player, loginMode)
@@ -101,7 +103,7 @@ internal class ProfileAdmission(
         }
 
         if (isCurrent()) {
-            val sameVisit = settledVisit != null && profiles.findMembership(player)?.visit === settledVisit
+            val sameVisit = checkedVisit != null && isCurrent.membership.visits.current === checkedVisit
             if (!sameVisit) {
                 enforceWorld(player, loginGuard = if (joining) isCurrent else null)
             }
@@ -116,20 +118,10 @@ internal class ProfileAdmission(
     }
 
     fun changedWorld(player: Player) {
-        val membership = profiles.findMembership(player) ?: return
-        membership.beginWorldVisit()
-
         // A nested world change must not bypass the personal admission still being decided.
         if (player !in awaitingAdmission) {
             enforceWorld(player)
         }
-    }
-
-    fun reportDenial(
-        player: Player,
-        outcome: TransitionOutcome.Refusal,
-    ) {
-        notify(player, ProfileMessages.modeDenied(outcome))
     }
 
     fun finishNextTick(
@@ -138,33 +130,42 @@ internal class ProfileAdmission(
     ) {
         continuations.finishNextTick(player, completion) { claimed ->
             if (player in awaitingAdmission) {
-                resume(player)
+                if (claimed != null) {
+                    resume(player)
+                }
             } else if (completion.needsWorldCheck(claimed)) {
                 enforceWorld(player)
             }
         }
     }
 
+    private val Player.readyForWorldCheck: Boolean
+        get() = !isDead && !profiles.state(uniqueId).pendingOrQuarantined
+
     private fun enforceWorld(
         player: Player,
-        loginGuard: (() -> Boolean)? = null,
+        loginGuard: AdmissionContinuations.Guard? = null,
     ) {
-        fun ready() = !player.isDead && !profiles.state(player.uniqueId).pendingOrQuarantined
-
-        val isCurrent = loginGuard ?: continuations.findGuard(player, sameVisit = true)
-        if (isCurrent != null && settings.restrictsCreative(player) && ready()) {
-            if (player in inventoryUses) {
-                continuations.retryWorldNextTick(player, isCurrent) {
-                    if (loginGuard == null || player in awaitingAdmission) {
-                        enforceWorld(player, loginGuard)
-                    }
+        fun retryWorldCheck(isCurrent: () -> Boolean) {
+            continuations.retryWorldNextTick(player, isCurrent) {
+                if (loginGuard == null || player in awaitingAdmission) {
+                    enforceWorld(player, loginGuard)
                 }
+            }
+        }
+
+        val guard = loginGuard ?: continuations.findGuard(player)
+        if (guard != null && settings.restrictsCreative(player) && player.readyForWorldCheck) {
+            val isCurrent = guard.beginWorldCheck(joining = loginGuard != null)
+            if (player in inventoryUses) {
+                retryWorldCheck(isCurrent)
                 return
             }
 
             // ITEM_INTERACT_FINISH can transfer control to a new visit, respawn or another attempt.
-            player.clearActiveItem()
-            if (requests.disabled || !isCurrent() || !ready()) {
+            val visit = guard.membership.visits.current
+            visit.duringItemCleanup { player.clearActiveItem() }
+            if (requests.disabled || !isCurrent() || !player.readyForWorldCheck) {
                 return
             }
 
@@ -190,6 +191,13 @@ internal class ProfileAdmission(
         if (!requests.disabled && isCurrent() && settings.restrictsCreative(player)) {
             notify(player, ProfileMessages.worldRestricted())
         }
+    }
+
+    fun reportDenial(
+        player: Player,
+        outcome: TransitionOutcome.Refusal,
+    ) {
+        notify(player, ProfileMessages.modeDenied(outcome))
     }
 
     private fun notify(

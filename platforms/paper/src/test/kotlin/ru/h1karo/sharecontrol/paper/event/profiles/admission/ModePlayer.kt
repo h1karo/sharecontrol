@@ -48,7 +48,7 @@ internal class ModePlayer(
     private var progress = 0f
     var experience = INITIAL_EXPERIENCE
         private set
-    private var world = world(initialWorld)
+    private var world = createWorld(initialWorld)
     var onClose: () -> Unit = {}
     var inventoryReads = 0
         private set
@@ -158,9 +158,9 @@ internal class ModePlayer(
         return !event.isCancelled
     }
 
-    fun enterOrdinaryWorld() = enterWorld(world("ordinary"))
+    fun enterOrdinaryWorld() = enterWorld(createWorld("ordinary"))
 
-    fun enterRestrictedWorld() = enterWorld(world("restricted"))
+    fun enterRestrictedWorld() = enterWorld(createWorld("restricted"))
 
     fun enterWorld(destination: World) {
         val from = world
@@ -207,7 +207,7 @@ internal class ModePlayer(
         inventoryWrites++
     }
 
-    private fun world(name: String): World {
+    fun createWorld(name: String): World {
         val id = UUID.randomUUID()
         return proxy(World::class.java) { method, _ ->
             when (method) {

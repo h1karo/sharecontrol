@@ -13,6 +13,7 @@ import ru.h1karo.sharecontrol.core.profiles.ProfileRecord
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules
 import ru.h1karo.sharecontrol.core.profiles.ProfileRules.Preparation
 import ru.h1karo.sharecontrol.core.profiles.ProfileState
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.WorldVisits.WorldVisit
 import ru.h1karo.sharecontrol.paper.storage.profiles.hasProtectedProfileDeath
 import ru.h1karo.sharecontrol.paper.storage.profiles.recoverInterruptedProfileRespawn
 import java.util.Collections
@@ -89,7 +90,7 @@ internal class ProfileCoordinator(
         findSession(player)?.beginRespawn()
     }
 
-    fun completeRespawn(player: Player): ProfileSession.Attempt? {
+    fun completeRespawn(player: Player): ProfileMembership.Attempt? {
         val session = findSession(player) ?: return null
         session.completeRespawn()
         return if (player.hasProtectedProfileDeath() && !player.isDead) {
@@ -104,7 +105,7 @@ internal class ProfileCoordinator(
         data object Allowed : TransitionOutcome
 
         class Started(
-            val attempt: ProfileSession.Attempt,
+            val attempt: ProfileMembership.Attempt,
         ) : TransitionOutcome
 
         enum class Refusal : TransitionOutcome {
@@ -118,21 +119,23 @@ internal class ProfileCoordinator(
     fun prepare(
         player: Player,
         request: ModeAdmission,
+        fallbackVisit: WorldVisit?,
     ): TransitionOutcome {
         val session = findSession(player) ?: return TransitionOutcome.Refusal.PENDING
+        val quarantined = TransitionOutcome.Refusal.QUARANTINED
         return when {
-            session.blocked -> TransitionOutcome.Refusal.QUARANTINED
+            session.blocked -> quarantined
             !session.canPrepare || player.isDead -> TransitionOutcome.Refusal.PENDING
             player.world.uid != request.world.value || !request.allowed() -> TransitionOutcome.Refusal.DENIED
-            else -> session.runOrQuarantine(TransitionOutcome.Refusal.QUARANTINED) { begin(session, request.requested) }
+            else -> session.runOrQuarantine(quarantined) { begin(session, request.requested, fallbackVisit) }
         }
     }
 
     /** Returns the attempt claimed for reconciliation, including when its journal requires quarantine. */
     fun finish(
         player: Player,
-        expected: ProfileSession.Attempt? = null,
-    ): ProfileSession.Attempt? {
+        expected: ProfileMembership.Attempt? = null,
+    ): ProfileMembership.Attempt? {
         val session = findSession(player)
         val pending = session?.beginReconciliation(expected) ?: return null
 
@@ -151,6 +154,7 @@ internal class ProfileCoordinator(
     private fun begin(
         session: ProfileSession,
         requested: ProfileMode,
+        fallbackVisit: WorldVisit?,
     ): TransitionOutcome {
         val live = LiveProfile(session.player)
         val record = (session.read() as? PlayerProfiles.Read.Valid)?.record
@@ -162,7 +166,7 @@ internal class ProfileCoordinator(
             requiresRecovery -> session.quarantineChange("profile requires recovery")
             requested == actual -> TransitionOutcome.Allowed
             live.hasTemporaryItems() -> TransitionOutcome.Refusal.TEMPORARY_ITEMS
-            else -> startTransition(session, live, record, requested)
+            else -> startTransition(session, live, record, requested, fallbackVisit)
         }
     }
 
@@ -171,6 +175,7 @@ internal class ProfileCoordinator(
         live: LiveProfile,
         record: ProfileRecord,
         requested: ProfileMode,
+        fallbackVisit: WorldVisit?,
     ): TransitionOutcome {
         val target =
             ProfileRules.findTarget(record, requested, live.size)
@@ -186,7 +191,7 @@ internal class ProfileCoordinator(
                 Preparation.Blocked -> session.quarantineChange("profile requires recovery")
                 Preparation.TargetChanged -> session.quarantineChange("target profile changed")
                 Preparation.Exhausted -> session.quarantineChange("profile generation cannot advance")
-                is Preparation.Prepared -> checkpointPending(session, decision.record)
+                is Preparation.Prepared -> checkpointPending(session, decision.record, fallbackVisit)
             }
         }
     }
@@ -199,8 +204,9 @@ internal class ProfileCoordinator(
     private fun checkpointPending(
         session: ProfileSession,
         pending: ProfileRecord,
+        fallbackVisit: WorldVisit?,
     ): TransitionOutcome {
-        val attempt = session.markPending(pending)
+        val attempt = session.markPending(pending, fallbackVisit)
         if (!session.saveIfAttached(pending)) {
             return TransitionOutcome.Refusal.QUARANTINED
         }
@@ -214,7 +220,7 @@ internal class ProfileCoordinator(
     /** Retire only the session that issued the interrupted setter. Leave its checkpoint for login. */
     fun detachLogin(
         player: Player,
-        membership: ProfileSession.Membership,
+        membership: ProfileMembership,
     ) {
         val session = findSession(player) ?: return
         if (session.membership === membership) {
@@ -222,7 +228,7 @@ internal class ProfileCoordinator(
         }
     }
 
-    fun findMembership(player: Player): ProfileSession.Membership? = findSession(player)?.membership
+    fun findMembership(player: Player): ProfileMembership? = findSession(player)?.membership
 
     private fun findSession(player: Player): ProfileSession? {
         val session = sessions[player.uniqueId]

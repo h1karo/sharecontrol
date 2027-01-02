@@ -12,8 +12,11 @@ import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerPortalEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerTeleportEvent
 import ru.h1karo.sharecontrol.paper.config.PluginSettings
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator.TransitionOutcome
 import java.util.WeakHashMap
 
@@ -24,6 +27,7 @@ internal class ProfileModeListener
         private val admission: ProfileAdmission,
         private val settings: PluginSettings,
         private val requests: ModeRequests,
+        private val profiles: ProfileCoordinator,
     ) : Listener {
         private val decisions = WeakHashMap<PlayerGameModeChangeEvent, ModeRequests.Decision>()
 
@@ -50,10 +54,10 @@ internal class ProfileModeListener
             }
 
             val decision = decisions.remove(event) ?: handleReopened(event) ?: return
-            when (decision.outcome) {
-                is TransitionOutcome.Started -> completeStarted(event, decision.completion)
-                TransitionOutcome.Allowed -> Unit
-                is TransitionOutcome.Refusal -> event.isCancelled = true
+            if (decision.cancelsEvent) {
+                event.isCancelled = true
+            } else if (decision.outcome is TransitionOutcome.Started) {
+                completeStarted(event, decision.completion)
             }
         }
 
@@ -62,9 +66,13 @@ internal class ProfileModeListener
 
         private fun handleModeRequest(event: PlayerGameModeChangeEvent): ModeRequests.Decision? {
             val decision = requests.prepareModeChange(event) ?: return null
-            if (decision.outcome is TransitionOutcome.Refusal) {
+            if (decision.cancelsEvent) {
                 event.isCancelled = true
-                admission.reportDenial(event.player, decision.outcome)
+            }
+
+            val outcome = decision.outcome
+            if (outcome is TransitionOutcome.Refusal) {
+                admission.reportDenial(event.player, outcome)
             }
 
             return decision
@@ -96,11 +104,22 @@ internal class ProfileModeListener
         @EventHandler(priority = EventPriority.MONITOR)
         fun onQuit(event: PlayerQuitEvent) = admission.quit(event.player)
 
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onTeleport(event: PlayerTeleportEvent) {
+            val player = event.player
+            val membership = profiles.findMembership(player) ?: return
+            membership.visits.observeLiveWorld(player.world.uid)
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR)
+        fun onPortal(event: PlayerPortalEvent) = onTeleport(event)
+
         @EventHandler(priority = EventPriority.LOWEST)
         fun onChangedWorld(event: PlayerChangedWorldEvent) {
             val player = event.player
-            // An earlier listener may already have returned the player to the source world.
-            if (event.from.uid != player.world.uid) {
+            val membership = profiles.findMembership(player) ?: return
+            val needsWorldCheck = membership.visits.handleWorldNotification(event.from.uid, player.world.uid)
+            if (needsWorldCheck) {
                 admission.changedWorld(player)
             }
         }

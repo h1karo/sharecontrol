@@ -5,7 +5,7 @@ package ru.h1karo.sharecontrol.paper.event.profiles.admission
 
 import org.bukkit.entity.Player
 import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileCoordinator
-import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileSession
+import ru.h1karo.sharecontrol.paper.event.profiles.transition.ProfileMembership
 import java.util.UUID
 
 /** Tick delivery belongs to one listener attachment and one login, even when Paper reuses the player. */
@@ -26,11 +26,21 @@ internal class AdmissionContinuations(
         attachment = null
     }
 
+    class Guard(
+        val membership: ProfileMembership,
+        private val current: () -> Boolean,
+    ) : () -> Boolean {
+        override fun invoke(): Boolean = current()
+
+        /** A new world check supersedes cleanup and reserved retries, even within the same visit. */
+        fun beginWorldCheck(joining: Boolean): () -> Boolean {
+            val check = membership.visits.current.beginCheck()
+            return { current() && (joining || membership.visits.current.check === check) }
+        }
+    }
+
     /** A setter may detach and reattach the feature without replacing the player or membership. */
-    fun findGuard(
-        player: Player,
-        sameVisit: Boolean,
-    ): (() -> Boolean)? {
+    fun findGuard(player: Player): Guard? {
         val token = attachment
         val membership = profiles.findMembership(player)
         if (token == null || membership == null) {
@@ -38,14 +48,13 @@ internal class AdmissionContinuations(
         }
 
         // Death during dispatch still needs a refusal on respawn.
-        val visit = membership.visit
-        return { currentLogin(token, player, membership) && (!sameVisit || membership.visit === visit) }
+        return Guard(membership) { currentLogin(token, player, membership) }
     }
 
     fun finishNextTick(
         player: Player,
         completion: ModeRequests.Completion.NextTick,
-        continueAdmission: (ProfileSession.Attempt?) -> Unit,
+        continueAdmission: (ProfileMembership.Attempt?) -> Unit,
     ) {
         val token = attachment ?: return
         val membership = completion.attempt.membership
@@ -83,7 +92,7 @@ internal class AdmissionContinuations(
     private fun recoverIfCurrent(
         token: Any,
         player: Player,
-        membership: ProfileSession.Membership,
+        membership: ProfileMembership,
     ) {
         if (current(token, player, membership)) {
             scheduleRecovery(player)
@@ -93,13 +102,13 @@ internal class AdmissionContinuations(
     private fun current(
         token: Any,
         player: Player,
-        membership: ProfileSession.Membership,
+        membership: ProfileMembership,
     ): Boolean = currentLogin(token, player, membership) && !player.isDead
 
     private fun currentLogin(
         token: Any,
         player: Player,
-        membership: ProfileSession.Membership,
+        membership: ProfileMembership,
     ): Boolean = token === attachment && registeredAndEnabled(player) && profiles.findMembership(player) === membership
 
     private fun registeredAndEnabled(player: Player): Boolean = registered(player.uniqueId) === player && enabled()
