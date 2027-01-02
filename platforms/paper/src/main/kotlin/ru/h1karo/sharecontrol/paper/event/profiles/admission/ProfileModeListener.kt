@@ -74,8 +74,11 @@ internal class ProfileModeListener
             event: PlayerGameModeChangeEvent,
             completion: ModeRequests.Completion,
         ) {
+            // Cleanup after the checkpoint can end the visit. The journal still needs settlement.
             val world = event.player.world
-            if (event.newGameMode == GameMode.CREATIVE && !settings.current.worlds.admitsCreative(world.name)) {
+            val deniedCreative =
+                event.newGameMode == GameMode.CREATIVE && !settings.current.worlds.admitsCreative(world.name)
+            if (deniedCreative || requests.worldExceptionExpired(event.player, completion)) {
                 event.isCancelled = true
             }
 
@@ -94,7 +97,13 @@ internal class ProfileModeListener
         fun onQuit(event: PlayerQuitEvent) = admission.quit(event.player)
 
         @EventHandler(priority = EventPriority.LOWEST)
-        fun onChangedWorld(event: PlayerChangedWorldEvent) = admission.changedWorld(event.player)
+        fun onChangedWorld(event: PlayerChangedWorldEvent) {
+            val player = event.player
+            // An earlier listener may already have returned the player to the source world.
+            if (event.from.uid != player.world.uid) {
+                admission.changedWorld(player)
+            }
+        }
     }
 
 private fun PlayerGameModeChangeEvent.isInitialModeAssignment(): Boolean =

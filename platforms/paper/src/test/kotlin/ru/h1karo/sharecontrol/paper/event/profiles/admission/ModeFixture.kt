@@ -105,6 +105,10 @@ internal class ModeFixture(
         replacement = PluginConfigurationReader().read(restricted)
     }
 
+    fun restoreWorldPolicy() {
+        replacement = null
+    }
+
     private fun createSettings(): PluginSettings =
         object : PluginSettings {
             override val current: PluginSettingsSnapshot
