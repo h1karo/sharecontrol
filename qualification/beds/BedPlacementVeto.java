@@ -9,6 +9,7 @@ import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.block.*;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.world.GenericGameEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import static org.bukkit.persistence.PersistentDataType.BYTE_ARRAY;
@@ -17,11 +18,13 @@ import static org.bukkit.persistence.PersistentDataType.BYTE_ARRAY;
 final class BedPlacementVeto extends NativeBedUse {
     private enum Trial {
         RECEIVER, HIGH_CANCEL, HIGH_BUILD, HIGH_REPLACED, HIGH_MARK, EARLY, EARLY_BUILD,
-        LATE, BUILD, COMMIT, REOPEN, RETRY, REPLACED, MARK_CHANGED
+        LATE, BUILD, COMMIT, REOPEN, RETRY, REPLACED, MARK_CHANGED,
+        COPY_EARLY, COPY_LATE, COPY_BUILD, SINGLE, COPY_SINGLE, RESIZED, COMPONENT, TAGGED, HOTBAR, CLEARED
     }
     private final Runnable next;
     private Trial trial;
     private BlockMultiPlaceEvent request;
+    private ItemStack context;
     private NamespacedKey debit;
     private byte[] evidence;
     private byte[] replacementMark;
@@ -57,22 +60,35 @@ final class BedPlacementVeto extends NativeBedUse {
     private void use(Trial current) {
         trial = current;
         request = null;
+        context = null;
         player.getInventory().clear();
+        player.getInventory().setHeldItemSlot(0);
         check(records(player).isEmpty() && records(world).isEmpty(), "clean refund state");
         nativeFoot.setType(Material.AIR, false);
         nativeHead.setType(Material.AIR, false);
         useBed(ItemStack.of(Material.WHITE_BED));
-        boolean buildDenied = trial == Trial.BUILD || trial == Trial.EARLY_BUILD || trial == Trial.HIGH_BUILD;
+        boolean buildDenied = trial == Trial.BUILD || trial == Trial.COPY_BUILD ||
+            trial == Trial.EARLY_BUILD || trial == Trial.HIGH_BUILD;
         check(request != null && request.canBuild() != buildDenied &&
             request.isCancelled() == (!buildDenied && !accepted()), "final dispatch " + trial);
         var keys = records(player);
-        check(keys.size() == (trial == Trial.RECEIVER ? 0 : 1) && records(world).isEmpty(), "initial debit " + trial);
+        int expectedKeys = trial == Trial.RECEIVER || copied() || trial == Trial.CLEARED ? 0 : 1;
+        if (keys.size() != expectedKeys || !records(world).isEmpty()) failures.add(trial);
         debit = keys.isEmpty() ? null : keys.getFirst();
         if (debit != null) {
             evidence = player.getPersistentDataContainer().get(debit, BYTE_ARRAY);
             check(debit.getKey().startsWith("bed_refund_debit_") && evidence != null, "recorded debit");
         }
-        check(balance("immediate", false) == 1, "one remaining item");
+        int immediate = switch (trial) {
+            case SINGLE, COMPONENT, CLEARED -> 0;
+            case COPY_EARLY, COPY_LATE, COPY_BUILD, RESIZED -> 2;
+            default -> 1;
+        };
+        check(balance("immediate", false) == immediate, "post-use balance " + trial);
+        if (observeContext()) {
+            check(context != null && context.getAmount() == (trial == Trial.RESIZED ? 2 : initialCount() - 1),
+                "Paper consumed from the observed context " + trial);
+        }
         if (trial == Trial.RETRY) interruptPublication();
         if (trial == Trial.REPLACED || trial == Trial.HIGH_REPLACED) nativeHead.setType(Material.STONE, false);
         if (changedMark()) {
@@ -80,7 +96,7 @@ final class BedPlacementVeto extends NativeBedUse {
             replacementMark = mark(nativeFoot);
             check(replacementMark != null, "injected record");
         }
-        later(4, () -> {
+        later(copied() ? 1 : 4, () -> {
             verify("settled");
             // Keep the shared actor online for offline settlement. Cross a full queue retry interval
             // for the late vetoes, blocked publication and both sides of the early cancellation guard.
@@ -112,7 +128,67 @@ final class BedPlacementVeto extends NativeBedUse {
         if (event.getPlayer() == player && trial != Trial.RECEIVER &&
             nativeFoot.getRelative(BlockFace.DOWN).equals(event.getClickedBlock())) {
             check(event.getMaterial() == Material.WHITE_BED, "original receiver");
-            player.getInventory().setItemInMainHand(ItemStack.of(Material.DIAMOND, 2));
+            player.getInventory().setItemInMainHand(ItemStack.of(Material.DIAMOND, initialCount()));
+        }
+    }
+
+    private boolean copied() {
+        return switch (trial) {
+            case COPY_EARLY, COPY_LATE, COPY_BUILD, COPY_SINGLE -> true;
+            default -> false;
+        };
+    }
+
+    private boolean observeContext() {
+        return switch (trial) {
+            case SINGLE, RESIZED, COMPONENT, TAGGED, HOTBAR, CLEARED -> true;
+            default -> copied();
+        };
+    }
+
+    private int initialCount() {
+        return switch (trial) {
+            case SINGLE, COPY_SINGLE, COMPONENT, CLEARED -> 1;
+            default -> 2;
+        };
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void beforeObservation(GenericGameEvent event) {
+        if (event.getEntity() != player || event.getEvent() != GameEvent.BLOCK_PLACE) return;
+        if (!observeContext()) return;
+        check(context == null && !event.isAsynchronous(), "one synchronous placement");
+        context = player.getInventory().getItemInMainHand();
+        check(context.equals(ItemStack.of(Material.DIAMOND, initialCount())), "before consumption");
+        if (trial == Trial.COPY_EARLY) player.getInventory().setItemInMainHand(context.clone());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void afterObservation(GenericGameEvent event) {
+        if (event.getEntity() != player || event.getEvent() != GameEvent.BLOCK_PLACE || !observeContext()) return;
+        var listeners = event.getHandlers().getRegisteredListeners();
+        int owner = -1, probe = -1;
+        for (int i = 0; i < listeners.length; i++) {
+            var listener = listeners[i];
+            if (listener.getPriority() != EventPriority.MONITOR) continue;
+            if (listener.getPlugin().getName().equals("ShareControl")) owner = i;
+            if (listener.getListener() == this) probe = i;
+        }
+        check(owner >= 0 && probe > owner, "consumption observer before edit");
+        switch (trial) {
+            case COPY_LATE, COPY_BUILD, COPY_SINGLE -> player.getInventory().setItemInMainHand(context.clone());
+            case RESIZED -> context.setAmount(3);
+            case CLEARED -> context.setAmount(0);
+            case COMPONENT, TAGGED -> context.editMeta(meta -> meta.setMaxStackSize(8));
+            case HOTBAR -> player.getInventory().setHeldItemSlot(2);
+            default -> { }
+        }
+    }
+
+    @EventHandler
+    public void vibration(BlockReceiveGameEvent event) {
+        if (event.getEntity() == player && event.getEvent() == GameEvent.BLOCK_PLACE && observeContext()) {
+            throw new AssertionError("unexpected later observation");
         }
     }
 
@@ -150,9 +226,10 @@ final class BedPlacementVeto extends NativeBedUse {
         check(event.isCancelled() == cancelled && event.canBuild() != denied, "before late veto");
         request = event;
         switch (trial) {
-            case BUILD -> event.setBuild(false);
+            case BUILD, COPY_BUILD -> event.setBuild(false);
             case REOPEN -> event.setCancelled(false);
-            case RECEIVER, LATE, RETRY, REPLACED, MARK_CHANGED -> event.setCancelled(true);
+            case RECEIVER, LATE, RETRY, REPLACED, MARK_CHANGED, SINGLE, COPY_SINGLE,
+                 COPY_EARLY, COPY_LATE, RESIZED, COMPONENT, TAGGED, HOTBAR, CLEARED -> event.setCancelled(true);
             default -> { }
         }
     }
@@ -176,10 +253,20 @@ final class BedPlacementVeto extends NativeBedUse {
         check(Arrays.equals(mark(nativeFoot), expectedMark) && mark(nativeHead) == null, "preserved target marks");
         check(world.getEntitiesByClass(Item.class).isEmpty() && player.getItemOnCursor().isEmpty(), "no extra item");
         var items = Arrays.stream(player.getInventory().getContents()).filter(i -> i != null && !i.isEmpty()).toList();
+        if (items.isEmpty()) {
+            plugin.getLogger().info("BED VETO " + trial + " " + stage + " empty player=" + records(player)
+                + " world=" + records(world) + " blocks=" + nativeFoot.getType() + "/" + nativeHead.getType());
+            return 0;
+        }
         check(items.size() == 1, "single stack");
         var stack = items.getFirst();
-        check(stack.asOne().equals(ItemStack.of(trial == Trial.RECEIVER ? Material.WHITE_BED : Material.DIAMOND)),
-            "matching item");
+        var expected = ItemStack.of(trial == Trial.RECEIVER ? Material.WHITE_BED : Material.DIAMOND);
+        if (trial == Trial.COMPONENT || trial == Trial.TAGGED) expected.editMeta(meta -> meta.setMaxStackSize(8));
+        if (trial == Trial.HOTBAR) {
+            check(player.getInventory().getHeldItemSlot() == 2 && stack.equals(player.getInventory().getItem(0)),
+                "original hotbar slot");
+        }
+        check(stack.asOne().equals(expected), "matching item " + trial);
         plugin.getLogger().info("BED VETO " + trial + " " + stage + " " + stack + " player=" + records(player)
             + " world=" + records(world) + " blocks=" + nativeFoot.getType() + "/" + nativeHead.getType());
         return stack.getAmount();
@@ -187,7 +274,9 @@ final class BedPlacementVeto extends NativeBedUse {
 
     private void verify(String stage) {
         boolean conflict = trial == Trial.HIGH_REPLACED || trial == Trial.REPLACED || changedMark();
-        int expected = trial == Trial.RECEIVER || accepted() || conflict ? 1 : 2;
+        int expected = trial == Trial.RECEIVER || accepted() || conflict ? 1 : initialCount();
+        if (trial == Trial.RESIZED) expected = 3;
+        if (trial == Trial.CLEARED) expected = 0;
         int amount = balance(stage, true);
         var keys = records(player);
         if (amount != expected || !records(world).isEmpty() || keys.size() != (conflict ? 1 : 0)) failures.add(trial);
@@ -207,6 +296,7 @@ final class BedPlacementVeto extends NativeBedUse {
             use(Trial.values()[index]);
             return;
         }
+        player.getInventory().setHeldItemSlot(0);
         HandlerList.unregisterAll(this);
         check(failures.isEmpty(), "unexpected bed balances " + failures);
         plugin.getLogger().info("BED PASS native placement veto balances");

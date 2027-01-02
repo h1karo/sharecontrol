@@ -99,6 +99,41 @@ internal class PlacementItemUsesTest {
     }
 
     @Test
+    fun replacingTheContextAfterObservationCannotCreateADebitEvenWithTheExpectedCount() {
+        held = Stack(2)
+        val event = capture(Stack(1), afterObservation = { held = Stack(1) })
+        assertEquals(1, held.amount)
+        tracker.finishDispatch(event, Logger.getAnonymousLogger())
+        tracker.confirmBedDebit(player)
+        assertTrue(refunds.debits.isEmpty())
+        assertTrue(refunds.requests.isEmpty())
+    }
+
+    @Test
+    fun aModeChangeBeforeConsumptionCannotChargeTheEarlierProfile() {
+        held = Stack(2)
+        val event = capture(Stack(1), afterObservation = { mode = GameMode.CREATIVE })
+        assertTrue(tracker.requiresVeto(event))
+        assertEquals(2, held.amount)
+        tracker.finishDispatch(event, Logger.getAnonymousLogger())
+        tracker.confirmBedDebit(player)
+        assertTrue(refunds.debits.isEmpty())
+    }
+
+    @Test
+    fun aRealDebitSurvivesReplacementByAnEarlierPlacementListener() {
+        held = Stack(2)
+        val event = capture(Stack(1), beforeCapture = { held = Stack(7) })
+        assertEquals(7, held.amount)
+        val debit = refunds.debits.single()
+        assertEquals(4, debit.mainHandSlot)
+        assertEquals(ProfileMode.SURVIVAL, debit.mode)
+        tracker.finishDispatch(event, Logger.getAnonymousLogger())
+        tracker.confirmBedDebit(player)
+        assertEquals(listOf(debit), refunds.debits)
+    }
+
+    @Test
     fun detachedOffhandKeepsItsOriginalOwnerWhenTheModeChanges() {
         val event = capture(Stack(1), EquipmentSlot.OFF_HAND)
         val debit = refunds.debits.single()
@@ -118,18 +153,38 @@ internal class PlacementItemUsesTest {
     private fun capture(
         receiver: Stack,
         hand: EquipmentSlot = EquipmentSlot.HAND,
+        afterObservation: () -> Unit = {},
+        beforeCapture: () -> Unit = {},
     ): BlockMultiPlaceEvent {
         val block = proxy(Block::class.java) { if (it == "getType") Material.WHITE_BED else error(it) }
         val state = proxy(BlockState::class.java) { if (it == "getBlock") block else error(it) }
         val use = PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, receiver, block, BlockFace.UP, hand)
         tracker.beforePlacement(use)
+        val context = held
         tracker.beforeConsumption(player)
-        val event = BlockMultiPlaceEvent(listOf(state), block, receiver, player, true, hand)
+        afterObservation()
+
+        // Paper stages the receiver but shrinks a substituted context before creating the event.
+        if (context !== receiver && mode != GameMode.CREATIVE) {
+            context.amount--
+        }
+
+        val event = BlockMultiPlaceEvent(listOf(state), block, held, player, true, hand)
+        beforeCapture()
         tracker.captureItem(event)
         return event
     }
 
     private object Checks : PlacementItemChecks {
+        override fun findDepletedItem(
+            inventory: PlayerInventory,
+            mainHandSlot: Int?,
+            context: ItemStack,
+        ): ItemStack? {
+            val slot = if (mainHandSlot == null) inventory.itemInOffHand else inventory.getItem(mainHandSlot)
+            return if (slot === context) context.asOne() else null
+        }
+
         override fun isBlockItem(stack: ItemStack?): Boolean = stack is Stack
 
         override fun isSameNativeStack(
@@ -139,17 +194,23 @@ internal class PlacementItemUsesTest {
     }
 
     private class Stack(
-        private val value: Int,
+        private var value: Int,
     ) : ItemStack() {
         override fun getType(): Material = Material.WHITE_BED
 
-        override fun isEmpty(): Boolean = false
+        override fun isEmpty(): Boolean = value == 0
+
+        override fun getAmount(): Int = value
+
+        override fun setAmount(amount: Int) {
+            value = amount
+        }
 
         override fun hasItemMeta(): Boolean = false
 
         override fun clone(): Stack = Stack(value)
 
-        override fun asOne(): ItemStack = clone()
+        override fun asOne(): ItemStack = Stack(1)
 
         override fun serializeAsBytes(): ByteArray = byteArrayOf(value.toByte())
 

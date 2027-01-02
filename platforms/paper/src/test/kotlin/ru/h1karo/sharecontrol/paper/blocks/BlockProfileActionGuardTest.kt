@@ -267,6 +267,12 @@ internal class BlockProfileActionGuardTest {
             second: ItemStack,
         ): Boolean = first === second
 
+        override fun findDepletedItem(
+            inventory: PlayerInventory,
+            mainHandSlot: Int?,
+            context: ItemStack,
+        ): ItemStack = error("Unexpected debit")
+
         override fun isBlockItem(stack: ItemStack?): Boolean = stack?.type == checkNotNull(material)
     }
 
