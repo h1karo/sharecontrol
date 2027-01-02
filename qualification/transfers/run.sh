@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-phases=(menus direct pickup machines nestedclose nestedcancel nested nestedfail death keepdeath keepcancel keepnested)
+phases=(menus direct pickup machines nestedclose nestedcancel nested nestedfail death keepdeath keepcancel keepnested keepnestedfail)
 if (( $# > 1 )); then
     echo "Usage: $0 [phase]" >&2
     exit 2
@@ -67,6 +67,10 @@ for phase in "${phases[@]}"; do
     finish_phase "$log"
     grep -Fq "TRANSFER PASS $phase" "$log" || { tail -100 "$log"; exit 1; }
     check_server_log "$log"
+    if [[ "$phase" == keepnestedfail ]]; then
+        [[ $(grep -Fc "Cannot preserve temporary profile items" "$log") == 1 ]]
+        [[ $(grep -Fc "A temporary input changed during retention" "$log") == 1 ]]
+    fi
     grep -q 'Disabling ShareControl' "$log"
     grep -q 'All RegionFile I/O tasks to complete' "$log"
     grep -E 'Running Java|Paper version|TRANSFER PASS|ShareControl.*(Enabling|Disabling)' "$log"

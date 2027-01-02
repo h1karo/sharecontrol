@@ -55,6 +55,7 @@ internal class TemporaryProfileInventory private constructor(
     ): T {
         try {
             clearRemaining()
+            clearFailure?.let { throw it }
             check(inputs.all { read(it.slot).present() == null }) { "A temporary slot was refilled during retention" }
             return store()
         } catch (failure: RuntimeException) {
@@ -63,6 +64,7 @@ internal class TemporaryProfileInventory private constructor(
         }
     }
 
+    /** Nested closes share the drain. Only clearAnd can recover and propagate its failure. */
     @Suppress("TooGenericExceptionCaught")
     fun clearRemaining() {
         try {
@@ -74,11 +76,14 @@ internal class TemporaryProfileInventory private constructor(
                 nextInput++
                 set(slot, null)
             }
-
-            clearFailure?.let { throw it }
         } catch (failure: RuntimeException) {
-            clearFailure = failure
-            throw failure
+            val primary = clearFailure
+            clearFailure =
+                if (primary == null || primary === failure) {
+                    failure
+                } else {
+                    IllegalStateException("Temporary input clearing failed", primary).apply { addSuppressed(failure) }
+                }
         }
     }
 

@@ -9,7 +9,7 @@ import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.event.inventory.InventoryCloseEvent
-import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.CraftingInventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
@@ -212,6 +212,72 @@ internal class ProfileTemporaryItemsTest {
     }
 
     @Test
+    fun creativeKeepInventoryOwnsTheFailedDrainAcrossBothCloseHandlers() {
+        val fixture = Fixture(ProfileMode.CREATIVE)
+        val escaped = mutableListOf<Throwable>()
+        fixture.prepareCrafting {
+            fixture.matrix[1] = fixture.replacementStack
+            runCatching { fixture.nestedOverflow() }.onFailure { escaped += it }
+            runCatching { fixture.nestedClose() }.onFailure { escaped += it }
+            assertTrue(fixture.failures.isEmpty())
+        }
+
+        val failure =
+            assertThrows<ProfileTemporaryItems.SettlementFailure> {
+                fixture.items.retain(fixture.player, ProfileMode.CREATIVE)
+            }
+
+        assertSame(failure.cause, fixture.failures.single())
+        assertEquals("A temporary input changed during retention", failure.cause?.message)
+        assertSame(fixture.stack, fixture.matrix[0])
+        assertSame(fixture.replacementStack, fixture.matrix[1])
+        assertFalse(fixture.archived)
+        assertEquals(0, fixture.writes)
+        assertTrue(fixture.tasks.isEmpty())
+        assertEquals(emptyList<Throwable>(), escaped)
+    }
+
+    @Test
+    fun aLaterSetterFailureDoesNotReplaceTheNestedFailure() {
+        val fixture = Fixture(ProfileMode.CREATIVE)
+        val later = IllegalStateException("setter failed after close")
+        fixture.prepareCrafting {
+            fixture.matrix[1] = fixture.replacementStack
+            fixture.nestedClose()
+            throw later
+        }
+
+        assertThrows<ProfileTemporaryItems.SettlementFailure> {
+            fixture.items.retain(fixture.player, ProfileMode.CREATIVE)
+        }
+
+        val diagnostic = fixture.failures.single()
+        assertEquals("A temporary input changed during retention", diagnostic.cause?.message)
+        assertSame(later, diagnostic.suppressed.single())
+        assertSame(fixture.stack, fixture.matrix[0])
+        assertSame(fixture.replacementStack, fixture.matrix[1])
+    }
+
+    @Test
+    fun nestedCreativeCloseDrainsBeforeReturnEvenWithFreeSpaceAndOnlyTheOwnerQueues() {
+        val fixture = Fixture(ProfileMode.CREATIVE)
+        fixture.bytes = null
+        fixture.prepareCrafting {
+            fixture.nestedOverflow()
+            assertNull(fixture.matrix[1])
+            fixture.nestedClose()
+            assertEquals(0, fixture.writes)
+        }
+
+        fixture.items.retain(fixture.player, ProfileMode.CREATIVE)
+
+        assertEquals(1, fixture.writes)
+        assertEquals(listOf(1.toByte(), 2.toByte()), fixture.bytes?.toList())
+        assertTrue(fixture.tasks.isEmpty())
+        assertTrue(fixture.failures.isEmpty())
+    }
+
+    @Test
     fun nestedCloseCannotScheduleAnOldQueueWhenBothNewWritesFail() {
         val fixture = Fixture(ProfileMode.CREATIVE)
         fixture.failWrite = true
@@ -379,7 +445,7 @@ internal class ProfileTemporaryItemsTest {
                     }
 
                     "getStorageContents" -> {
-                        arrayOf(slot)
+                        if (matrix.isEmpty()) arrayOf(slot) else arrayOf(slot, null)
                     }
 
                     "addItem" -> {
@@ -406,7 +472,38 @@ internal class ProfileTemporaryItemsTest {
                     }
                 }
             }
-        private val top = proxy<Inventory> { method, _ -> error(method) }
+        var matrix = emptyArray<ItemStack?>()
+        private var onFirstInputCleared: () -> Unit = {}
+
+        fun prepareCrafting(onClear: () -> Unit) {
+            matrix = arrayOf(stack, extra)
+            onFirstInputCleared = onClear
+        }
+
+        private val top =
+            proxy<CraftingInventory> { method, args ->
+                when (method) {
+                    "getMatrix" -> {
+                        matrix
+                    }
+
+                    "getItem" -> {
+                        matrix[(args.first() as Int) - 1]
+                    }
+
+                    "setItem" -> {
+                        val index = (args.first() as Int) - 1
+                        matrix[index] = args.last() as ItemStack?
+                        if (index == 0 && matrix[index] == null) {
+                            onFirstInputCleared()
+                        }
+                    }
+
+                    else -> {
+                        error(method)
+                    }
+                }
+            }
         private val view =
             proxy<InventoryView> { method, args ->
                 when (method) {
@@ -490,6 +587,10 @@ internal class ProfileTemporaryItemsTest {
 
         init {
             recovery.attach()
+        }
+
+        fun nestedOverflow() {
+            items.closeCreativeOverflow(player, view, scheduleRecovery = true) { error("Unexpected retry") }
         }
 
         fun nestedClose() {
