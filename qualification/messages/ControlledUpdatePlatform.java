@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function0;
 import kotlin.jvm.functions.Function1;
@@ -133,12 +134,16 @@ final class ControlledUpdatePlatform implements UpdatePlatform {
 
     void deliverAll(ExecutorService worker) throws Exception {
         // The single lookup worker queues the warning and completes the request before this task.
-        var batch = worker.submit(() -> {
-            var pending = new ArrayList<Runnable>();
-            deliveries.drainTo(pending);
-            return pending;
-        }).get(5, TimeUnit.SECONDS);
-        batch.forEach(Runnable::run);
+        worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+
+        // A delivery can enqueue another delivery on the server thread.
+        long start = System.nanoTime();
+        for (Runnable task = deliveries.poll(); task != null; task = deliveries.poll()) {
+            if (System.nanoTime() - start >= TimeUnit.SECONDS.toNanos(5)) {
+                throw new TimeoutException("Update deliveries still pending after 5 seconds");
+            }
+            task.run();
+        }
     }
 
     Runnable poll() throws InterruptedException {
